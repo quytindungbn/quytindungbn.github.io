@@ -3,7 +3,7 @@ import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
 import { openModal, confirmDialog } from '../../components/modal.js';
 import { escapeHtml, maskViDate, toDateInputValue } from '../../utils.js';
-import { rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, parseMonthsText, todayIsoOf, isoToVi, viToIso } from '../../lib/rateTable.js';
+import { rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote, parseMonthsText, todayIsoOf, isoToVi, viToIso } from '../../lib/rateTable.js';
 
 export function rateTableCardHtml() {
   return '<div class="card card-pad mb-16 rt" id="rt-card"></div>';
@@ -14,8 +14,7 @@ const SOON_DAYS = 30;
 function readRowHtml(r) {
   const status = r.state === 'next' ? `<span class="rt-s next">Sắp tới · còn ${r.daysLeft} ngày</span>`
     : r.state === 'now' ? '<span class="rt-s now">Đang áp dụng</span>' : '<span class="rt-s past">Đã qua</span>';
-  const edit = r.state === 'past' ? '<span class="rt-a"></span>'
-    : `<span class="rt-a"><button type="button" class="rt-ib" data-rt-edit="${r.from}" aria-label="Sửa mức áp dụng từ ${isoToVi(r.from)}" title="Sửa">${icon('edit')}</button></span>`;
+  const edit = `<span class="rt-a"><button type="button" class="rt-ib" data-rt-edit="${r.from}" aria-label="Sửa hoặc xóa mức áp dụng từ ${isoToVi(r.from)}" title="Sửa / xóa">${icon('edit')}</button></span>`;
   return `<div class="rt-row is-${r.state}"><b class="rt-d">${isoToVi(r.from)}</b>
     <div class="rt-rr">
       <span class="rt-r"><small class="lb">Có TSBĐ</small><b class="rt-n">${r.secured}<em>%</em></b></span>
@@ -24,18 +23,16 @@ function readRowHtml(r) {
 }
 
 function editRowHtml(draft, original) {
-  const isCurrent = original && original.state === 'now';
-  const del = original && !isCurrent ? `<button type="button" class="rt-del" data-rt-del>${icon('trash')}Xóa mức này</button>` : '';
-  const note = isCurrent ? '<span class="rt-hint">Mức đang áp dụng</span>' : '';
-  return `<div class="rt-row is-edit"><span class="rt-d"><span class="rt-in${isCurrent ? ' is-ro' : ''}">
-        <input data-rt-f="from" value="${escapeHtml(draft.from)}" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="ngày/tháng/năm" aria-label="Áp dụng từ ngày" ${isCurrent ? 'readonly' : ''}/>
-        ${isCurrent ? '' : `<button type="button" class="rt-cal" data-rt-cal aria-label="Chọn ngày trên lịch">${icon('calendar')}</button><input type="date" class="rt-native" data-rt-native tabindex="-1" aria-hidden="true"/>`}
+  const del = original ? `<button type="button" class="rt-del" data-rt-del>${icon('trash')}Xóa mức này</button>` : '';
+  return `<div class="rt-row is-edit"><span class="rt-d"><span class="rt-in">
+        <input data-rt-f="from" value="${escapeHtml(draft.from)}" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="ngày/tháng/năm" aria-label="Áp dụng từ ngày"/>
+        <button type="button" class="rt-cal" data-rt-cal aria-label="Chọn ngày trên lịch">${icon('calendar')}</button><input type="date" class="rt-native" data-rt-native tabindex="-1" aria-hidden="true"/>
       </span></span>
     <div class="rt-rr">
       <label class="rt-r"><small class="lb">Có TSBĐ</small><span class="rt-in"><input data-rt-f="secured" value="${escapeHtml(draft.secured)}" inputmode="decimal" autocomplete="off" aria-label="Lãi suất Có tài sản bảo đảm (%/năm)"/><em>%</em></span></label>
       <label class="rt-r"><small class="lb">Không TSBĐ</small><span class="rt-in"><input data-rt-f="unsecured" value="${escapeHtml(draft.unsecured)}" inputmode="decimal" autocomplete="off" aria-label="Lãi suất Không có tài sản bảo đảm (%/năm)"/><em>%</em></span></label>
     </div>
-    <span class="rt-sx">${del}${note}</span>
+    <span class="rt-sx">${del}</span>
     <span class="rt-a"><button type="button" class="btn btn-primary btn-sm" data-rt-save>Lưu</button><button type="button" class="btn btn-outline btn-sm" data-rt-cancel>Hủy</button></span>
   </div>${draft.error ? `<div class="rt-err" role="alert">${escapeHtml(draft.error)}</div>` : ''}`;
 }
@@ -124,7 +121,7 @@ export function mountRateTable(root) {
 
   async function saveRow() {
     const rows = S.listRateRows();
-    const check = checkRateDraft(draft, rows, { todayIso: todayIsoOf(), originalFrom: editFrom || '' });
+    const check = checkRateDraft(draft, rows, { originalFrom: editFrom || '' });
     if (!check.ok) { draft.error = check.error; draw(); card.querySelector(`[data-rt-f="${check.field}"]`)?.focus(); return; }
     const { enabled, defaultMonths } = settings();
     const ok = await persist({ enabled, defaultMonths, rows: rowsAfterSave(rows, editFrom || '', check.row) }, 'Đã lưu mức lãi suất');
@@ -142,8 +139,9 @@ export function mountRateTable(root) {
     if (t.closest('[data-rt-save]')) { saveRow(); return; }
     if (t.closest('[data-rt-del]')) {
       const from = editFrom;
+      const state = rateRowStates(S.listRateRows(), todayIsoOf()).find((r) => r.from === from)?.state || 'next';
       confirmDialog({
-        title: 'Xóa mức lãi suất', message: `Xóa mức áp dụng từ <b>${isoToVi(from)}</b>? Hợp đồng tới kỳ điều chỉnh sau ngày đó sẽ lấy mức trước đó.`, confirmLabel: 'Xóa', danger: true,
+        title: 'Xóa mức lãi suất', message: `Xóa mức áp dụng từ <b>${isoToVi(from)}</b>? ${rateDeleteNote(state)}`, confirmLabel: 'Xóa', danger: true,
         async onConfirm() {
           const { enabled, defaultMonths } = settings();
           const ok = await persist({ enabled, defaultMonths, rows: rowsAfterDelete(S.listRateRows(), from) }, 'Đã xóa mức lãi suất');

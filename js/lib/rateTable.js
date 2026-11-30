@@ -38,12 +38,7 @@ export function rateRowStates(rows, todayIso) {
   }));
 }
 
-export function lockedFrom(rows, todayIso) {
-  const started = rows.filter((r) => r.from <= todayIso).map((r) => r.from).sort();
-  return started.length ? started[started.length - 1] : '';
-}
-
-export function checkRateDraft(draft, rows, { todayIso, originalFrom = '' }) {
+export function checkRateDraft(draft, rows, { originalFrom = '' } = {}) {
   const from = viToIso(draft.from);
   if (!from) return { ok: false, field: 'from', error: 'Nhập ngày áp dụng đúng dạng ngày/tháng/năm.' };
   const secured = parseRateText(draft.secured);
@@ -51,9 +46,14 @@ export function checkRateDraft(draft, rows, { todayIso, originalFrom = '' }) {
   const unsecured = parseRateText(draft.unsecured);
   if (unsecured == null) return { ok: false, field: 'unsecured', error: 'Lãi suất Không TSBĐ phải lớn hơn 0 và nhỏ hơn 100.' };
   if (rows.some((r) => r.from === from && r.from !== originalFrom)) return { ok: false, field: 'from', error: `Đã có mức áp dụng từ ${isoToVi(from)}.` };
-  const locked = lockedFrom(rows, todayIso);
-  if (!originalFrom && locked && from < locked) return { ok: false, field: 'from', error: `Ngày áp dụng phải từ ${isoToVi(locked)} trở đi (không thêm vào trước mức đang áp dụng).` };
   return { ok: true, row: { from, secured, unsecured } };
+}
+
+export function rateDeleteNote(state) {
+  const fallback = 'không còn mức nào thì giữ nguyên lãi suất hiện có của hợp đồng';
+  return state === 'next'
+    ? `Hợp đồng tới kỳ điều chỉnh sau ngày đó sẽ lấy mức trước đó (${fallback}).`
+    : `Mức này đã tới ngày áp dụng: hợp đồng đã điều chỉnh theo mức này sẽ được tính lại theo mức trước đó (${fallback}), nên tiền lãi chưa thanh toán sẽ đổi theo.`;
 }
 
 export function rowsAfterSave(rows, originalFrom, row) {

@@ -3635,7 +3635,6 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rt-in:focus-within { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--info-bg); }
 .rt-in input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; font: 600 14px var(--lux-sans); color: var(--text); font-variant-numeric: tabular-nums; }
 .rt-in em { font: 500 13px var(--lux-sans); font-style: normal; color: var(--text-muted); white-space: nowrap; }
-.rt-in.is-ro { background: #f5f8f6; }
 .rt-in.sm { width: 92px; height: 34px; }
 .rt-cal { display: inline-flex; flex: none; padding: 0; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
 .rt-cal svg { width: 15px; height: 15px; }
@@ -3645,7 +3644,6 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rt-sx { min-width: 0; }
 .rt-del { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: #a0332b; font: 600 13px var(--lux-sans); cursor: pointer; }
 .rt-del svg { width: 15px; height: 15px; }
-.rt-hint { font: 500 12.5px var(--lux-sans); color: var(--text-muted); }
 .rt-err { margin: 0; padding: 8px 16px 10px; background: #fff6f4; border-bottom: 1px solid #f3d6d1; color: #a0332b; font: 600 13px/1.4 var(--lux-sans); }
 .rt-empty { padding: 18px 16px; font: 500 13px/1.5 var(--lux-sans); color: var(--text-muted); border-bottom: 1px solid #eef3f0; }
 .rt-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; padding-top: 12px; }

@@ -2306,30 +2306,14 @@ Deno.serve(async (req) => {
     }
     const { data: current, error: currentErr } = await admin.from('interest_rate_table').select('*').order('effective_from');
     if (currentErr) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
-    const today = rateIso(new Date());
     const dateOf = (r: any): string => String(r.effective_from).slice(0, 10);
-    const started = (current || []).filter((r: any) => dateOf(r) <= today);
-    const lockedDate = started.length ? dateOf(started[started.length - 1]) : '';
-    for (const old of current || []) {
-      const d = dateOf(old);
-      if (!lockedDate || d > lockedDate) continue;
-      const kept = next.get(d);
-      if (!kept) return json({ ok: false, reason: d === lockedDate ? 'Không xóa được mức đang áp dụng.' : `Mức đã qua (${viDateText(d)}) không xóa được.` }, 409);
-      if (d < lockedDate && (Number(old.rate_secured) !== kept.rate_secured || Number(old.rate_unsecured) !== kept.rate_unsecured)) {
-        return json({ ok: false, reason: `Mức đã qua (${viDateText(d)}) không sửa được.` }, 409);
-      }
-    }
-    for (const d of next.keys()) {
-      if (lockedDate && d < lockedDate && !(current || []).some((r: any) => dateOf(r) === d)) {
-        return json({ ok: false, reason: `Không thêm được mức ngày ${viDateText(d)} vì trước mức đang áp dụng (${viDateText(lockedDate)}).` }, 409);
-      }
-    }
+    const before = new Map<string, any>((current || []).map((r: any) => [dateOf(r), r]));
     const stamp = new Date().toISOString();
     const { data: orgRow } = await admin.from('orgs').select('id').limit(1).maybeSingle();
     if (!orgRow) return json({ ok: false, reason: 'Không tìm thấy thông tin quỹ.' }, 500);
     const { error: orgErr } = await admin.from('orgs').update({ rate_auto_adjust: enabled, rate_default_months: defaultMonths }).eq('id', orgRow.id);
     if (orgErr) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
-    const gone = (current || []).map(dateOf).filter((d: string) => !next.has(d));
+    const gone = [...before.keys()].filter((d) => !next.has(d));
     if (gone.length) {
       const { error } = await admin.from('interest_rate_table').delete().in('effective_from', gone);
       if (error) return json({ ok: false, reason: 'Lỗi hệ thống khi xóa mức lãi suất, thử lại sau.' }, 500);
@@ -2339,8 +2323,19 @@ Deno.serve(async (req) => {
       if (error) return json({ ok: false, reason: 'Lỗi hệ thống khi lưu mức lãi suất, thử lại sau.' }, 500);
     }
     const { data: saved } = await admin.from('interest_rate_table').select('*').order('effective_from');
+    const pair = (a: unknown, b: unknown) => `${Number(a)}% / ${Number(b)}%`;
+    const changes: string[] = [];
+    for (const [d, old] of before) {
+      const kept = next.get(d);
+      if (!kept) changes.push(`xóa mức **${viDateText(d)}** (${pair(old.rate_secured, old.rate_unsecured)})`);
+      else if (Number(old.rate_secured) !== kept.rate_secured || Number(old.rate_unsecured) !== kept.rate_unsecured) {
+        changes.push(`sửa mức **${viDateText(d)}** (${pair(old.rate_secured, old.rate_unsecured)} → ${pair(kept.rate_secured, kept.rate_unsecured)})`);
+      }
+    }
+    for (const [d, r] of next) if (!before.has(d)) changes.push(`thêm mức **${viDateText(d)}** (${pair(r.rate_secured, r.rate_unsecured)})`);
+    const shown = changes.slice(0, 8).join('; ') + (changes.length > 8 ? `; … và ${changes.length - 8} thay đổi khác` : '');
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-rate-table',
-      `Cập nhật Bảng lãi suất: **${next.size} mức**, tự động điều chỉnh **${enabled ? 'bật' : 'tắt'}**, mặc định mỗi **${defaultMonths} tháng**`);
+      `Cập nhật Bảng lãi suất: ${shown || 'không đổi mức nào'} — còn **${next.size} mức**, tự động điều chỉnh **${enabled ? 'bật' : 'tắt'}**, mặc định mỗi **${defaultMonths} tháng**`);
     return json({
       ok: true, enabled, defaultMonths,
       rows: (saved || []).map((r: any) => ({ from: dateOf(r), secured: Number(r.rate_secured), unsecured: Number(r.rate_unsecured) })),

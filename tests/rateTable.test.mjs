@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRateText, parseMonthsText, viToIso, isoToVi, rateRowStates, lockedFrom, checkRateDraft, rowsAfterSave, rowsAfterDelete, monthsToStore } from '../js/lib/rateTable.js';
+import { parseRateText, parseMonthsText, viToIso, isoToVi, rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote, monthsToStore } from '../js/lib/rateTable.js';
 
 const ROWS = [
   { from: '2025-10-01', secured: 10.5, unsecured: 12.5 },
@@ -39,21 +39,19 @@ test('trạng thái từng dòng: mới nhất trên cùng; đang áp dụng = d
   assert.deepEqual(states.map((r) => [r.from, r.state, r.daysLeft]), [['2027-04-01', 'next', 122], ['2026-09-01', 'now', 0], ['2025-10-01', 'past', 0]]);
   assert.deepEqual(rateRowStates([ROWS[2]], TODAY).map((r) => r.state), ['next'], 'chỉ có mức tương lai: chưa có mức đang áp dụng');
   assert.deepEqual(rateRowStates(ROWS, '2026-09-01').map((r) => r.state), ['next', 'now', 'past'], 'đúng ngày áp dụng là đã đang áp dụng');
-  assert.equal(lockedFrom(ROWS, TODAY), '2026-09-01');
-  assert.equal(lockedFrom([ROWS[2]], TODAY), '');
-  assert.equal(lockedFrom([], TODAY), '');
 });
 
-test('kiểm tra dòng nhập: ngày, 2 mức lãi, trùng ngày, không chèn trước mức đang áp dụng', () => {
-  const ok = checkRateDraft({ from: '01/12/2026', secured: '11,2', unsecured: '13.1' }, ROWS, { todayIso: TODAY });
+test('kiểm tra dòng nhập: ngày, 2 mức lãi, trùng ngày; thêm mức ngày cũ (trước mức đang áp dụng) được', () => {
+  const ok = checkRateDraft({ from: '01/12/2026', secured: '11,2', unsecured: '13.1' }, ROWS);
   assert.deepEqual(ok, { ok: true, row: { from: '2026-12-01', secured: 11.2, unsecured: 13.1 } });
-  assert.equal(checkRateDraft({ from: '', secured: '11', unsecured: '13' }, ROWS, { todayIso: TODAY }).field, 'from');
-  assert.equal(checkRateDraft({ from: '01/12/2026', secured: '0', unsecured: '13' }, ROWS, { todayIso: TODAY }).field, 'secured');
-  assert.equal(checkRateDraft({ from: '01/12/2026', secured: '11', unsecured: '' }, ROWS, { todayIso: TODAY }).field, 'unsecured');
-  assert.match(checkRateDraft({ from: '01/04/2027', secured: '11', unsecured: '13' }, ROWS, { todayIso: TODAY }).error, /Đã có mức/);
-  assert.match(checkRateDraft({ from: '01/08/2026', secured: '11', unsecured: '13' }, ROWS, { todayIso: TODAY }).error, /trở đi/);
-  assert.equal(checkRateDraft({ from: '01/09/2026', secured: '11.3', unsecured: '13' }, ROWS, { todayIso: TODAY, originalFrom: '2026-09-01' }).ok, true, 'sửa chính dòng đó không bị coi là trùng');
-  assert.equal(checkRateDraft({ from: '01/04/2027', secured: '11', unsecured: '13' }, ROWS, { todayIso: TODAY, originalFrom: '2027-04-01' }).ok, true);
+  assert.equal(checkRateDraft({ from: '', secured: '11', unsecured: '13' }, ROWS).field, 'from');
+  assert.equal(checkRateDraft({ from: '01/12/2026', secured: '0', unsecured: '13' }, ROWS).field, 'secured');
+  assert.equal(checkRateDraft({ from: '01/12/2026', secured: '11', unsecured: '' }, ROWS).field, 'unsecured');
+  assert.match(checkRateDraft({ from: '01/04/2027', secured: '11', unsecured: '13' }, ROWS).error, /Đã có mức/);
+  assert.equal(checkRateDraft({ from: '01/08/2026', secured: '11', unsecured: '13' }, ROWS).ok, true, 'thêm lại mức cũ sau khi xóa nhầm');
+  assert.equal(checkRateDraft({ from: '01/09/2026', secured: '11.3', unsecured: '13' }, ROWS, { originalFrom: '2026-09-01' }).ok, true, 'sửa chính dòng đó không bị coi là trùng');
+  assert.equal(checkRateDraft({ from: '01/04/2027', secured: '11', unsecured: '13' }, ROWS, { originalFrom: '2027-04-01' }).ok, true);
+  assert.match(checkRateDraft({ from: '01/10/2025', secured: '11', unsecured: '13' }, ROWS, { originalFrom: '2026-09-01' }).error, /Đã có mức/, 'đổi ngày sang ngày của dòng khác vẫn báo trùng');
 });
 
 test('thêm / sửa / xóa dòng giữ thứ tự theo ngày', () => {
@@ -62,6 +60,19 @@ test('thêm / sửa / xóa dòng giữ thứ tự theo ngày', () => {
   const added = rowsAfterSave(ROWS, '', { from: '2026-12-01', secured: 11.2, unsecured: 13.1 });
   assert.deepEqual(added.map((r) => r.from), ['2025-10-01', '2026-09-01', '2026-12-01', '2027-04-01']);
   assert.deepEqual(rowsAfterDelete(ROWS, '2027-04-01').map((r) => r.from), ['2025-10-01', '2026-09-01']);
+  assert.deepEqual(rowsAfterDelete(ROWS, '2026-09-01').map((r) => r.from), ['2025-10-01', '2027-04-01'], 'xóa mức đang áp dụng');
+  assert.deepEqual(rowsAfterDelete(ROWS, '2025-10-01').map((r) => r.from), ['2026-09-01', '2027-04-01'], 'xóa mức đã qua');
+  assert.deepEqual(rowsAfterDelete([ROWS[0]], '2025-10-01'), [], 'xóa mức cuối cùng: bảng trống');
+});
+
+test('lời nhắc khi xóa: mức sắp tới và mức đã áp dụng nói khác nhau, đều nêu trường hợp không còn mức nào', () => {
+  assert.match(rateDeleteNote('next'), /tới kỳ điều chỉnh sau ngày đó sẽ lấy mức trước đó/);
+  for (const st of ['now', 'past']) {
+    assert.match(rateDeleteNote(st), /đã tới ngày áp dụng/);
+    assert.match(rateDeleteNote(st), /tính lại theo mức trước đó/);
+    assert.match(rateDeleteNote(st), /tiền lãi chưa thanh toán sẽ đổi theo/);
+  }
+  for (const st of ['next', 'now', 'past']) assert.match(rateDeleteNote(st), /không còn mức nào thì giữ nguyên lãi suất hiện có của hợp đồng/);
 });
 
 test('số tháng lưu cho hợp đồng: bằng mặc định thì để trống (theo mặc định), khác thì lưu số', () => {

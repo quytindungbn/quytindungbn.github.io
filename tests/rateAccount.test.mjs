@@ -1,4 +1,4 @@
-// Chạy THẬT create-account: Bảng lãi suất (lưu, khóa mức đã qua, chỉ toàn quyền), kỳ điều chỉnh từng hợp đồng, nhập file (lấy theo file + cảnh báo).
+// Chạy THẬT create-account: Bảng lãi suất (lưu, xóa/sửa mọi mức, chỉ toàn quyền), kỳ điều chỉnh từng hợp đồng, nhập file (lấy theo file + cảnh báo).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAccountSim, canStrip } from './helpers/accountSim.mjs';
@@ -48,30 +48,66 @@ test('Bảng lãi suất: kiểm tra dữ liệu nhập', { skip }, async (t) =>
   assert.equal(rounded.body.rows[0].secured, 10.1235, 'lưu đến 4 số lẻ');
 });
 
-test('Bảng lãi suất: mức đã qua khóa; mức đang áp dụng chỉ sửa lãi, không xóa; mức tương lai tự do', { skip }, async (t) => {
+test('Bảng lãi suất: Toàn quyền xóa / sửa / thêm được mọi mức (kể cả đang áp dụng và đã qua); Nhật ký ghi rõ thay đổi', { skip }, async (t) => {
   const sim = await newSim(t);
   const past = addDays(-400), current = addDays(-30), future = addDays(60);
-  sim.tables.interest_rate_table = [
-    { effective_from: past, rate_secured: 10.5, rate_unsecured: 12.5 },
-    { effective_from: current, rate_secured: 11, rate_unsecured: 13 },
-    { effective_from: future, rate_secured: 11.5, rate_unsecured: 13.5 },
-  ];
-  const send = (rows) => sim.call({ type: 'save-rate-table', enabled: true, defaultMonths: 6, rows });
+  const vi = (d) => d.split('-').reverse().join('/');
   const all = [row(past, 10.5, 12.5), row(current, 11, 13), row(future, 11.5, 13.5)];
+  const seed = () => {
+    sim.tables.interest_rate_table = all.map((r) => ({ effective_from: r.from, rate_secured: r.secured, rate_unsecured: r.unsecured }));
+    sim.tables.activity_log = [];
+  };
+  const send = (rows) => sim.call({ type: 'save-rate-table', enabled: true, defaultMonths: 6, rows });
+  const lastLog = () => sim.tables.activity_log[sim.tables.activity_log.length - 1].description;
 
-  assert.equal((await send([all[1], all[2]])).status, 409, 'xóa mức đã qua');
-  assert.equal((await send([row(past, 10.6, 12.5), all[1], all[2]])).status, 409, 'sửa lãi mức đã qua');
-  assert.equal((await send([all[0], all[2]])).status, 409, 'xóa mức đang áp dụng');
-  assert.equal((await send([all[0], row(addDays(-20), 11, 13), all[2]])).status, 409, 'đổi ngày mức đang áp dụng = xóa nó');
-  assert.equal((await send([...all, row(addDays(-200), 10, 12)])).status, 409, 'thêm mức ngày trước mức đang áp dụng');
+  seed();
+  assert.equal((await send([all[0], all[1]])).status, 200, 'xóa mức sắp tới');
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, current]);
+  assert.ok(lastLog().includes(`xóa mức **${vi(future)}** (11.5% / 13.5%)`), lastLog());
 
-  const typo = await send([all[0], row(current, 11.2, 13.1), all[2]]);
-  assert.equal(typo.status, 200, 'sửa lãi của mức đang áp dụng (gõ nhầm) được');
-  const future2 = await send([all[0], row(current, 11.2, 13.1), row(addDays(90), 12, 14)]);
-  assert.equal(future2.status, 200, 'đổi ngày và lãi mức tương lai được');
-  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, current, addDays(90)]);
-  const added = await send([all[0], row(current, 11.2, 13.1), row(addDays(-5), 11.4, 13.4), row(addDays(90), 12, 14)]);
-  assert.equal(added.status, 200, 'thêm mức có ngày sau mức đang áp dụng (kể cả đã tới) được');
+  seed();
+  const delCurrent = await send([all[0], all[2]]);
+  assert.equal(delCurrent.status, 200, 'xóa mức đang áp dụng');
+  assert.deepEqual(delCurrent.body.rows.map((r) => r.from), [past, future]);
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, future]);
+  assert.ok(lastLog().includes(`xóa mức **${vi(current)}** (11% / 13%)`), lastLog());
+  assert.ok(lastLog().includes('còn **2 mức**'), lastLog());
+
+  seed();
+  assert.equal((await send([all[1], all[2]])).status, 200, 'xóa mức đã qua');
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [current, future]);
+  assert.ok(lastLog().includes(`xóa mức **${vi(past)}** (10.5% / 12.5%)`), lastLog());
+
+  seed();
+  assert.equal((await send([row(past, 10.6, 12.5), all[1], all[2]])).status, 200, 'sửa lãi mức đã qua');
+  assert.ok(lastLog().includes(`sửa mức **${vi(past)}** (10.5% / 12.5% → 10.6% / 12.5%)`), lastLog());
+  assert.equal(rateRows(sim)[0][1], 10.6);
+
+  seed();
+  assert.equal((await send([all[0], row(addDays(-20), 11, 13), all[2]])).status, 200, 'đổi ngày mức đang áp dụng');
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, addDays(-20), future]);
+  assert.ok(lastLog().includes(`xóa mức **${vi(current)}**`) && lastLog().includes(`thêm mức **${vi(addDays(-20))}**`), lastLog());
+
+  seed();
+  assert.equal((await send([...all, row(addDays(-200), 10, 12)])).status, 200, 'thêm lại mức có ngày trước mức đang áp dụng');
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, addDays(-200), current, future].sort());
+
+  seed();
+  const same = await send(all);
+  assert.equal(same.status, 200);
+  assert.ok(lastLog().includes('không đổi mức nào'), lastLog());
+
+  seed();
+  const empty = await send([]);
+  assert.equal(empty.status, 200, 'xóa hết các mức');
+  assert.deepEqual(empty.body.rows, []);
+  assert.deepEqual(sim.tables.interest_rate_table, []);
+  assert.ok(lastLog().includes('còn **0 mức**'), lastLog());
+  assert.equal(sim.tables.activity_log.length, 1);
+
+  seed();
+  assert.equal((await sim.call({ type: 'save-rate-table', enabled: true, defaultMonths: 6, rows: [all[0]] }, 'a_staff')).status, 403, 'nhân viên không xóa được');
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, current, future]);
 });
 
 test('Bảng lãi suất: chưa chạy SQL thì báo rõ, không làm hỏng', { skip }, async (t) => {
