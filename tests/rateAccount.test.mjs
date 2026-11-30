@@ -1,0 +1,199 @@
+// Chạy THẬT create-account: Bảng lãi suất (lưu, khóa mức đã qua, chỉ toàn quyền), kỳ điều chỉnh từng hợp đồng, nhập file (lấy theo file + cảnh báo).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAccountSim, canStrip } from './helpers/accountSim.mjs';
+
+const skip = canStrip ? false : 'Cần Node 22.13 trở lên (module.stripTypeScriptTypes)';
+const TODAY = new Date();
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (n) => { const d = new Date(TODAY); d.setDate(d.getDate() + n); return iso(d); };
+
+async function newSim(t) {
+  const sim = await createAccountSim();
+  t.after(() => sim.teardown());
+  return sim;
+}
+const row = (from, secured, unsecured) => ({ from, secured, unsecured });
+const rateRows = (sim) => sim.tables.interest_rate_table.map((r) => [String(r.effective_from).slice(0, 10), r.rate_secured, r.rate_unsecured]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+
+test('Bảng lãi suất: chỉ quản trị viên toàn quyền lưu được; lưu cả cài đặt chung', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const payload = { type: 'save-rate-table', enabled: false, defaultMonths: 12, rows: [row('2026-09-01', 11, 13), row('2025-10-01', 10.5, 12.5)] };
+  const denied = await sim.call(payload, 'a_staff');
+  assert.equal(denied.status, 403);
+  assert.deepEqual(sim.tables.interest_rate_table, []);
+
+  const ok = await sim.call(payload);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { ok: true, enabled: false, defaultMonths: 12, rows: [row('2025-10-01', 10.5, 12.5), row('2026-09-01', 11, 13)] });
+  assert.deepEqual(rateRows(sim), [['2025-10-01', 10.5, 12.5], ['2026-09-01', 11, 13]]);
+  assert.equal(sim.tables.orgs[0].rate_auto_adjust, false);
+  assert.equal(sim.tables.orgs[0].rate_default_months, 12);
+  assert.equal(sim.tables.interest_rate_table[0].updated_by, 'a_super');
+  assert.ok(sim.tables.activity_log.length === 0 || sim.tables.activity_log.every((r) => r.action), 'tài khoản "chuquy" không bị ghi nhật ký hay có ghi thì đủ hành động');
+});
+
+test('Bảng lãi suất: kiểm tra dữ liệu nhập', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const send = (rows, extra = {}) => sim.call({ type: 'save-rate-table', enabled: true, defaultMonths: 6, rows, ...extra });
+  assert.equal((await send([row('', 11, 13)])).status, 400);
+  assert.equal((await send([row('2026-09-01', 0, 13)])).status, 400);
+  assert.equal((await send([row('2026-09-01', 11, 100)])).status, 400);
+  assert.equal((await send([row('2026-09-01', 11, 13), row('2026-09-01', 12, 14)])).status, 400, 'trùng ngày');
+  assert.equal((await send([row('2026-09-01', 11, 13)], { defaultMonths: 0 })).status, 400);
+  assert.equal((await send([row('2026-09-01', 11, 13)], { defaultMonths: 121 })).status, 400);
+  assert.equal((await send(Array.from({ length: 61 }, (_, i) => row(`2020-01-${String((i % 28) + 1).padStart(2, '0')}`, 1, 1)))).status, 400);
+  assert.deepEqual(sim.tables.interest_rate_table, []);
+  const rounded = await send([row('2026-09-01', 10.123456, 13)]);
+  assert.equal(rounded.body.rows[0].secured, 10.1235, 'lưu đến 4 số lẻ');
+});
+
+test('Bảng lãi suất: mức đã qua khóa; mức đang áp dụng chỉ sửa lãi, không xóa; mức tương lai tự do', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const past = addDays(-400), current = addDays(-30), future = addDays(60);
+  sim.tables.interest_rate_table = [
+    { effective_from: past, rate_secured: 10.5, rate_unsecured: 12.5 },
+    { effective_from: current, rate_secured: 11, rate_unsecured: 13 },
+    { effective_from: future, rate_secured: 11.5, rate_unsecured: 13.5 },
+  ];
+  const send = (rows) => sim.call({ type: 'save-rate-table', enabled: true, defaultMonths: 6, rows });
+  const all = [row(past, 10.5, 12.5), row(current, 11, 13), row(future, 11.5, 13.5)];
+
+  assert.equal((await send([all[1], all[2]])).status, 409, 'xóa mức đã qua');
+  assert.equal((await send([row(past, 10.6, 12.5), all[1], all[2]])).status, 409, 'sửa lãi mức đã qua');
+  assert.equal((await send([all[0], all[2]])).status, 409, 'xóa mức đang áp dụng');
+  assert.equal((await send([all[0], row(addDays(-20), 11, 13), all[2]])).status, 409, 'đổi ngày mức đang áp dụng = xóa nó');
+  assert.equal((await send([...all, row(addDays(-200), 10, 12)])).status, 409, 'thêm mức ngày trước mức đang áp dụng');
+
+  const typo = await send([all[0], row(current, 11.2, 13.1), all[2]]);
+  assert.equal(typo.status, 200, 'sửa lãi của mức đang áp dụng (gõ nhầm) được');
+  const future2 = await send([all[0], row(current, 11.2, 13.1), row(addDays(90), 12, 14)]);
+  assert.equal(future2.status, 200, 'đổi ngày và lãi mức tương lai được');
+  assert.deepEqual(rateRows(sim).map((r) => r[0]), [past, current, addDays(90)]);
+  const added = await send([all[0], row(current, 11.2, 13.1), row(addDays(-5), 11.4, 13.4), row(addDays(90), 12, 14)]);
+  assert.equal(added.status, 200, 'thêm mức có ngày sau mức đang áp dụng (kể cả đã tới) được');
+});
+
+test('Bảng lãi suất: chưa chạy SQL thì báo rõ, không làm hỏng', { skip }, async (t) => {
+  const sim = await newSim(t);
+  delete sim.tables.interest_rate_table;
+  const res = await sim.call({ type: 'save-rate-table', enabled: true, defaultMonths: 6, rows: [row('2026-09-01', 11, 13)] });
+  assert.equal(res.status, 500);
+  assert.match(res.body.reason, /SQL/);
+});
+
+test('kỳ điều chỉnh từng hợp đồng: chỉ toàn quyền; số tháng 1–120 hoặc để trống = mặc định; tắt được', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.addCustomer({ id: 'c1', cccd: '051174000101', name: 'Khách 1' });
+  sim.addContract({ id: 'k1', customer_id: 'c1', code: '455/26', disbursed_date: '2026-05-22' });
+  const save = (payload, who) => sim.call({ type: 'save-contract-rate', contractId: 'k1', ...payload }, who);
+  assert.equal((await save({ months: 12, off: false }, 'a_staff')).status, 403);
+  assert.equal((await save({ months: 0, off: false })).status, 400);
+  assert.equal((await save({ months: 3.5, off: false })).status, 400);
+  assert.equal((await save({ months: 121, off: false })).status, 400);
+  assert.equal((await sim.call({ type: 'save-contract-rate', contractId: 'khong-co', months: 6, off: false })).status, 404);
+  const ok = await save({ months: 12, off: false });
+  assert.deepEqual(ok.body, { ok: true, contract: { id: 'k1', rateAdjustMonths: 12, rateAdjustOff: false } });
+  assert.equal(sim.tables.contracts[0].rate_adjust_months, 12);
+  const def = await save({ months: null, off: true });
+  assert.deepEqual(def.body.contract, { id: 'k1', rateAdjustMonths: null, rateAdjustOff: true });
+  assert.equal(sim.tables.contracts[0].rate_adjust_off, true);
+});
+
+// ───────── Nhập file ─────────
+const fileRow = (over = {}) => ({
+  cccd: '051174000101', name: 'Khách 1', address: 'Xóm 1, Thôn 1', phone: '0912345678', code: '455/26', disbursedDate: '2026-05-22', dueDate: '2028-05-22',
+  interestPaidUntil: '2026-10-22', principal: 100e6, balance: 100e6, interestRate: 6.6, ...over,
+});
+function seedContract(sim, over = {}) {
+  sim.addCustomer({ id: 'c1', cccd: '051174000101', name: 'Khách 1', phone: '0912345678' });
+  return sim.addContract({ id: 'k1', customer_id: 'c1', code: '455/26', disbursed_date: '2026-05-22', due_date: '2028-05-22', interest_rate: 6.6, interest_paid_until: '2026-10-22', ...over });
+}
+const TABLE = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+
+test('nhập file: lãi file không đổi (file chưa cập nhật) → không cảnh báo, không ghi đè', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.interest_rate_table = TABLE;
+  const ct = seedContract(sim);
+  const res = await sim.call({ type: 'import-preview', rows: [fileRow()], fullSync: false });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.details.rateWarnings, []);
+  assert.equal(res.body.summary.rateWarnings, 0);
+  const done = await sim.call({ type: 'import', rows: [fileRow({ interestPaidUntil: '2026-11-28' })], fullSync: false, fileName: 'file.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(ct.interest_rate, 6.6, 'lãi trong file giữ nguyên 6,6');
+  assert.equal(ct.rate_initial, null);
+  assert.deepEqual(ct.rate_overrides, []);
+  assert.equal(ct.interest_paid_until, '2026-11-28');
+});
+
+test('nhập file: lãi file đổi đúng bằng mức bảng → không cảnh báo, ghi nhớ lãi đầu 6,6', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.interest_rate_table = TABLE;
+  const ct = seedContract(sim);
+  const done = await sim.call({ type: 'import', rows: [fileRow({ interestRate: 10.34, interestPaidUntil: '2026-11-28' })], fullSync: false, fileName: 'f.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(done.body.details.rateWarnings, []);
+  assert.equal(ct.interest_rate, 10.34);
+  assert.equal(ct.rate_initial, 6.6);
+  assert.deepEqual(ct.rate_overrides, []);
+});
+
+test('nhập file: lãi file đổi khác bảng → lấy theo file, ghi đè từ mốc điều chỉnh và CẢNH BÁO (cả xem trước lẫn khi nhập)', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.interest_rate_table = TABLE;
+  const ct = seedContract(sim);
+  const rows = [fileRow({ interestRate: 10, interestPaidUntil: '2026-11-28' })];
+  const preview = await sim.call({ type: 'import-preview', rows, fullSync: false });
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  const warning = { code: '455/26', name: 'Khách 1', cccd: '051174000101', fileRate: 10, expectedRate: 10.34, oldRate: 6.6 };
+  assert.deepEqual(preview.body.details.rateWarnings, [warning]);
+  assert.equal(preview.body.summary.rateWarnings, 1);
+  assert.equal(ct.interest_rate, 6.6, 'xem trước không ghi gì');
+
+  const done = await sim.call({ type: 'import', rows, fullSync: false, fileName: 'f.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(done.body.details.rateWarnings, [warning]);
+  assert.equal(ct.interest_rate, 10);
+  assert.equal(ct.rate_initial, 6.6);
+  assert.deepEqual(ct.rate_overrides, [{ from: '2026-11-22', rate: 10 }]);
+
+  const again = await sim.call({ type: 'import-preview', rows, fullSync: false });
+  assert.deepEqual(again.body.details.rateWarnings, [], 'nhập lại cùng file: lãi không đổi nên không cảnh báo nữa');
+});
+
+test('nhập file: sổ tiết kiệm, hợp đồng tắt điều chỉnh, chưa có bảng, hợp đồng mới → lấy theo file, không cảnh báo', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.interest_rate_table = TABLE;
+  seedContract(sim, { has_collateral: true, collateral_type: '06' });
+  let res = await sim.call({ type: 'import-preview', rows: [fileRow({ interestRate: 7, collateralType: '06', collateralValue: 1e8, loanTerm: 'NH', loanPurpose: '01', heirName: '' })], fullSync: false });
+  assert.deepEqual(res.body.details.rateWarnings, []);
+
+  const off = await newSim(t);
+  off.tables.interest_rate_table = TABLE;
+  seedContract(off, { rate_adjust_off: true });
+  res = await off.call({ type: 'import-preview', rows: [fileRow({ interestRate: 7 })], fullSync: false });
+  assert.deepEqual(res.body.details.rateWarnings, []);
+
+  const empty = await newSim(t);
+  seedContract(empty);
+  res = await empty.call({ type: 'import-preview', rows: [fileRow({ interestRate: 7 })], fullSync: false });
+  assert.deepEqual(res.body.details.rateWarnings, []);
+
+  const fresh = await newSim(t);
+  fresh.tables.interest_rate_table = TABLE;
+  res = await fresh.call({ type: 'import-preview', rows: [fileRow({ interestRate: 7 })], fullSync: false });
+  assert.deepEqual(res.body.details.rateWarnings, []);
+});
+
+test('nhập file: chưa chạy SQL cột lãi (bản cũ) vẫn nhập bình thường, không ghi cột mới', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.interest_rate_table = TABLE;
+  const ct = seedContract(sim);
+  for (const col of ['rate_initial', 'rate_overrides', 'rate_adjust_months', 'rate_adjust_off']) delete ct[col];
+  sim.failure = (table, op, query) => (table === 'contracts' && op === 'select' && /rate_initial/.test(query.columns || '') ? 'column contracts.rate_initial does not exist' : null);
+  const done = await sim.call({ type: 'import', rows: [fileRow({ interestRate: 10 })], fullSync: false, fileName: 'f.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(ct.interest_rate, 10);
+  assert.equal('rate_overrides' in ct, false);
+});

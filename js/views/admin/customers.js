@@ -5,6 +5,7 @@ import { emptyState, statusBadge, openPicker, pillSelectHtml, openResetPasswordM
 import { openModal, confirmDialog } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { formatVND, formatDate, formatNumber, daysUntil, daysBetween, startOfDay, parseViDate, maskViDate, toDateInputValue, copyText, colorFor, initials, debounce, stripDiacritics, stripDiacriticsKeepCase, escapeHtml, boldDigits } from '../../utils.js';
+import { rateRowHtml, mountContractRate, termMarkerHtml } from './contractRate.js';
 import { readExcelFirstSheet, rowsToTsv, remapReportTemplateRows } from '../../lib/excelLite.js';
 import { isSupplementReportRows, parseSupplementReportRows } from '../../lib/xlsxLite.js';
 import { buildVietQrUrl, qrImageSrc, downloadQrImage, shareQrImage, bindMoneyInput } from '../contractDetail.js';
@@ -577,7 +578,7 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
     button.addEventListener('click', () => {
       const type = button.dataset.notice;
       close();
-      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract) });
+      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: S.contractRate(contract) });
       if (!opened) toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.', 'error');
       else S.logUiAction('print-notice', `In ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
     });
@@ -1601,8 +1602,15 @@ function openCopyFallback(text) {
   });
 }
 
-function contractFormulaHtml(contract, days, accrued) {
-  return `${formatVND(contract.balance)} × ${days} ngày × ${contract.interestRate}% ÷ 365 ngày = <strong>${formatVND(accrued)}</strong>`;
+function contractFormulaHtml(contract, asOf, accrued) {
+  const segs = S.contractInterestSegments(contract, asOf);
+  if (segs.length > 1) {
+    const parts = segs.map((x) => `<span class="seg">${x.days} ngày × ${x.rate}%</span>`).join(' + ');
+    return `${formatVND(contract.balance)} × (${parts}) ÷ <span class="seg">365 ngày</span> = <strong>${formatVND(accrued)}</strong>`;
+  }
+  const days = segs.length ? segs[0].days : 0;
+  const rate = segs.length ? segs[0].rate : S.contractRate(contract, asOf);
+  return `${formatVND(contract.balance)} × ${days} ngày × ${rate}% ÷ 365 ngày = <strong>${formatVND(accrued)}</strong>`;
 }
 
 export function openContractView(customerId, contract, { readOnly = false, reopen = false } = {}) {
@@ -1718,7 +1726,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
           </div>
           <div class="cv-term">
             <div class="t"><span class="e">Ngày vay</span><span class="d">${formatDate(contract.disbursedDate)}</span></div>
-            <div class="cv-prog" style="--p:${termPct}%"><b></b><i></i></div>
+            <div class="cv-prog" style="--p:${termPct}%"><b></b><i></i>${termMarkerHtml(contract)}</div>
             <div class="t"><span class="e">Đến hạn</span><span class="d">${formatDate(contract.dueDate)}</span></div>
           </div>
         </header>
@@ -1751,7 +1759,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
             </div>
           </div>
           <div class="cv-reset" id="ct-resetrow" hidden>Đang tính lãi đến <b id="ct-resetdate"></b> · <button type="button" class="cv-reset-btn" id="ct-reset2">${icon('undo')} Về hôm nay</button></div>
-          <div class="cv-formula"><span class="lbl">Cách tính lãi</span><span class="cv-fx">${contractFormulaHtml(contract, interestDays, accrued)}</span>${alertHtml}</div>
+          <div class="cv-formula"><span class="lbl">Cách tính lãi</span><span class="cv-fx${S.contractInterestSegments(contract).length > 1 ? ' multi' : ''}">${contractFormulaHtml(contract, new Date(), accrued)}</span>${alertHtml}</div>
         </section>
         <div class="cv-body">
           ${installmentNextBoxHtml(contract, 'installment-next-box-ct')}
@@ -1763,7 +1771,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
                 <div class="oc-line"><span>Ngày vay</span><b>${formatDate(contract.disbursedDate)}</b></div>
                 <div class="oc-line"><span>Ngày đến hạn</span><b>${formatDate(contract.dueDate)}</b></div>
                 <div class="oc-line"><span>Đã trả lãi đến ngày</span><b>${formatDate(interestPaidUntil)}</b></div>
-                <div class="oc-line"><span>Lãi suất</span><b>${contract.interestRate}%/năm</b></div>
+                <div id="rr-wrap">${rateRowHtml(contract)}</div>
                 <div class="oc-line"><span>SĐT</span><b class="cv-ph">${mainDial ? `<button type="button" class="cv-cp" data-cv-copy="main" title="Sao chép số điện thoại" aria-label="Sao chép số điện thoại">${icon('copy', 'icon-sm')}</button><a class="cv-tel" href="tel:${escapeHtml(mainDial)}" data-cv-call="main">${icon('phone', 'icon-sm')} ${escapeHtml(customer.phone)}</a>` : '—'}</b></div>
                 ${coDial ? `<div class="oc-line"><span>SĐT người cùng vay</span><b class="cv-ph"><button type="button" class="cv-cp" data-cv-copy="co" title="Sao chép số điện thoại người cùng vay" aria-label="Sao chép số điện thoại người cùng vay">${icon('copy', 'icon-sm')}</button><a class="cv-tel" href="tel:${escapeHtml(coDial)}" data-cv-call="co">${icon('phone', 'icon-sm')} ${escapeHtml(coPhoneRaw)}</a></b></div>` : ''}
               </section>
@@ -1962,7 +1970,12 @@ export function openContractView(customerId, contract, { readOnly = false, reope
           if (from !== 'days') { daysInput.value = String(days); sizeDays(); }
           accruedEl.textContent = formatVND(accrued);
           fitMoneyRow(sheet.querySelectorAll('.cv-cells .cv-val'));
-          if (formulaEl) { formulaEl.innerHTML = contractFormulaHtml(contract, days, accrued); fitOneLine(formulaEl); }
+          if (formulaEl) {
+            formulaEl.innerHTML = contractFormulaHtml(contract, asOf, accrued);
+            const multi = S.contractInterestSegments(contract, asOf).length > 1;
+            formulaEl.classList.toggle('multi', multi);
+            if (multi) formulaEl.style.fontSize = ''; else fitOneLine(formulaEl);
+          }
           const edited = daysBetween(today, asOf) !== 0;
           if (resetRow) resetRow.hidden = !edited;
           if (resetRowDate) resetRowDate.textContent = formatDate(asOf);
@@ -2013,13 +2026,14 @@ export function openContractView(customerId, contract, { readOnly = false, reope
         });
         const resetBtn = sheet.querySelector('#ct-reset2');
         if (resetBtn) resetBtn.addEventListener('click', () => { asOf = today; render(); });
+        sheet.addEventListener('ct:recalc', () => render());
 
         const copyBtn = sheet.querySelector('#btn-copy-loan');
         if (copyBtn) copyBtn.addEventListener('click', async () => {
           const inst = S.nextInstallmentInfo(contract, asOf);
           const text = buildLoanSummaryText({
             orgName: org.name || 'Quỹ Tín Dụng Nhân Dân Bình Nguyên', hotline: org.hotline,
-            customerName: customer ? customer.name : '', contract,
+            customerName: customer ? customer.name : '', contract, rate: S.contractRate(contract, asOf),
             info: S.contractStatusInfo(contract, asOf), asOf, days: S.interestDaysAccrued(contract, asOf), accrued: S.accruedInterest(contract, asOf),
             nextInstallment: inst && inst.next ? { date: inst.next.dueDate, amount: inst.next.dueAmount } : null,
           });
@@ -2033,6 +2047,13 @@ export function openContractView(customerId, contract, { readOnly = false, reope
         sizeDays();
       }
 
+      mountContractRate(sheet, contract, {
+        onChange: () => {
+          const prog = sheet.querySelector('.cv-prog');
+          if (prog) { prog.querySelector('.rcm')?.remove(); prog.insertAdjacentHTML('beforeend', termMarkerHtml(contract)); }
+          sheet.dispatchEvent(new CustomEvent('ct:recalc'));
+        },
+      });
       const valEls = sheet.querySelectorAll('.cv-cells .cv-val');
       const fxEls = sheet.querySelectorAll('.cv-fx');
       const custEl = sheet.querySelector('.cv-main.has-co .cv-cust');

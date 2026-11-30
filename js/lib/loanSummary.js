@@ -65,10 +65,10 @@ export function loanStatusText(info) {
   return 'Trong hạn';
 }
 
-export function buildLoanSummaryText({ orgName, hotline, customerName, contract, info, asOf, days, accrued, nextInstallment }) {
+export function buildLoanSummaryText({ orgName, hotline, customerName, contract, rate: rateNow, info, asOf, days, accrued, nextInstallment }) {
   const balance = Number(contract.balance) || 0;
   const principal = Number(contract.principal) || 0;
-  const rate = String(contract.interestRate).replace('.', ',');
+  const rate = String(rateNow != null ? rateNow : contract.interestRate).replace('.', ',');
   const paidUntil = contract.interestPaidUntil || contract.disbursedDate;
   const settled = balance <= 0;
   const L = [];

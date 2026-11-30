@@ -1,6 +1,7 @@
 import * as S from '../../state.js';
 import { pageHeader } from '../../components/shell.js';
 import { toast } from '../../components/toast.js';
+import { rateTableCardHtml, mountRateTable } from './rateTable.js';
 
 export function renderHeader(headerEl) {
   headerEl.innerHTML = pageHeader({ title: 'Cài đặt' });
@@ -22,6 +23,8 @@ export function render(contentEl) {
         <button class="btn btn-primary btn-block" type="submit">Lưu thông tin</button>
       </form>
     </div>
+
+    ${S.canEditRates() ? rateTableCardHtml() : ''}
 
     <div class="card card-pad mb-16">
       <div class="section-head"><h2>Banner trang chủ khách hàng</h2></div>
@@ -72,6 +75,8 @@ export function render(contentEl) {
       </form>
     </div>
   `;
+
+  mountRateTable(contentEl);
 
   let bannerEnabled = org.bannerEnabled;
   contentEl.querySelectorAll('[data-enabled]').forEach((opt) => {

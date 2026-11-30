@@ -27,6 +27,8 @@ const changesHtml = (changes) => `<div class="imp-changes">${changes.map((c) =>
   `<div><span class="imp-muted">${escapeHtml(c.label)}:</span> <s>${escapeHtml(formatValue(c.kind, c.from))}</s> → <b>${escapeHtml(formatValue(c.kind, c.to))}</b></div>`).join('')}</div>`;
 
 const SECTIONS = {
+  rateWarnings: { tone: 'warn', title: (n) => `Cảnh báo lãi suất: ${n} hợp đồng (đã lấy theo file)`, open: true,
+    row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Lãi suất trong file <b>${escapeHtml(String(it.fileRate))}%</b> khác mức hệ thống đang áp dụng theo Bảng lãi suất <b>${escapeHtml(String(it.expectedRate))}%</b> (file cũ ghi ${escapeHtml(String(it.oldRate))}%). Hệ thống đã lấy theo file.</div>` },
   deletedContracts: { tone: 'danger', title: (n) => `Xóa ${n} hợp đồng`, open: true,
     row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Dư nợ cũ ${formatVND(it.balance)} · ${escapeHtml(it.reason || '')}</div>` },
   newContracts: { tone: 'ok', title: (n) => `Hợp đồng mới: ${n}`,
@@ -47,7 +49,7 @@ const SECTIONS = {
   unmatched: { tone: 'warn', title: (n) => `Không cập nhật được: ${n}`,
     row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b></div><div class="imp-muted">${escapeHtml(it.reason || '')}</div>` },
 };
-const ORDER_IMPORT = ['deletedContracts', 'newContracts', 'changedContracts', 'newCustomers', 'changedCustomers', 'deletedCustomers', 'skipped'];
+const ORDER_IMPORT = ['rateWarnings', 'deletedContracts', 'newContracts', 'changedContracts', 'newCustomers', 'changedCustomers', 'deletedCustomers', 'skipped'];
 const ORDER_SUPPLEMENT = ['matched', 'unmatched'];
 
 export function importDetailsHtml(details, kind = 'import') {
@@ -82,7 +84,7 @@ export function importSummaryHtml(summary, kind = 'import') {
   const chip = (n, label, tone) => (n ? `<span class="imp-chip imp-chip-${tone}"><b>${n}</b> ${label}</span>` : '');
   const chips = kind === 'supplement'
     ? [chip(summary.changedContracts, 'hợp đồng được bổ sung', 'warn'), chip(summary.unchangedContracts, 'không đổi', 'info'), chip(summary.unmatched, 'không khớp', 'warn')]
-    : [chip(summary.newContracts, 'hợp đồng mới', 'ok'), chip(summary.changedContracts, 'hợp đồng đổi', 'warn'), chip(summary.deletedContracts, 'hợp đồng bị xóa', 'danger'),
+    : [chip(summary.rateWarnings, 'cảnh báo lãi suất', 'warn'), chip(summary.newContracts, 'hợp đồng mới', 'ok'), chip(summary.changedContracts, 'hợp đồng đổi', 'warn'), chip(summary.deletedContracts, 'hợp đồng bị xóa', 'danger'),
       chip(summary.newCustomers, 'khách mới', 'ok'), chip(summary.changedCustomers, 'khách đổi thông tin', 'warn'), chip(summary.deletedCustomers, 'hồ sơ khách bị dọn', 'danger'),
       chip(summary.skipped, 'dòng bỏ qua', 'warn'), chip(summary.unchangedContracts, 'hợp đồng không đổi', 'info')];
   return `<div class="imp-chips">${chips.join('') || '<span class="imp-muted">Không có thay đổi nào.</span>'}</div>`;
@@ -133,7 +135,7 @@ function summaryLine(item) {
   const sm = item.summary || {};
   const parts = item.kind === 'supplement'
     ? [`${sm.changedContracts || 0} hợp đồng được bổ sung`, sm.unmatched ? `${sm.unmatched} không khớp` : '']
-    : [sm.newContracts ? `${sm.newContracts} hợp đồng mới` : '', sm.changedContracts ? `${sm.changedContracts} đổi` : '', sm.deletedContracts ? `${sm.deletedContracts} xóa` : '',
+    : [sm.rateWarnings ? `${sm.rateWarnings} cảnh báo lãi suất` : '', sm.newContracts ? `${sm.newContracts} hợp đồng mới` : '', sm.changedContracts ? `${sm.changedContracts} đổi` : '', sm.deletedContracts ? `${sm.deletedContracts} xóa` : '',
       sm.newCustomers ? `${sm.newCustomers} khách mới` : '', sm.deletedCustomers ? `${sm.deletedCustomers} hồ sơ dọn` : ''];
   return parts.filter(Boolean).join(' · ') || 'Không có thay đổi';
 }

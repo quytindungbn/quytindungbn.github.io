@@ -577,3 +577,33 @@ test('gửi tay và gửi tự động cùng ghi kind theo mẫu đã dùng (den
   assert.ok(manual.includes("const kind = usesDueTemplate ? 'den_han' : 'lai_hang_thang';"));
   assert.ok(!/autoZalo\(ct, 'lai_hang_thang/.test(auto));
 });
+
+test('lãi trong tin Zalo theo Bảng lãi suất: đổi lãi giữa kỳ tính 2 giai đoạn; chưa có bảng thì tính như cũ', { skip }, async (t) => {
+  const lai = (sim) => sim.zalo.calls.map((c) => c.data.LAI_PHAI_TRA.replace(/\D/g, ''));
+  const due = (sim) => sim.addDue(1, { disbursed_date: '2026-05-04', interest_paid_until: '2026-09-04', interest_rate: 6.6, rate_adjust_months: 5 });
+
+  const withoutTable = await newSim(t);
+  due(withoutTable);
+  await withoutTable.invoke();
+  assert.deepEqual(lai(withoutTable), ['552000'], '50.000.000 × 61 ngày × 6,6% ÷ 365 khi chưa có bảng');
+
+  const withTable = await newSim(t);
+  withTable.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  due(withTable);
+  await withTable.invoke();
+  assert.deepEqual(lai(withTable), ['710000'], '50.000.000 × (30 ngày × 6,6% + 31 ngày × 10,34%) ÷ 365');
+
+  const switchedOff = await newSim(t);
+  switchedOff.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  switchedOff.tables.orgs[0].rate_auto_adjust = false;
+  due(switchedOff);
+  await switchedOff.invoke();
+  assert.deepEqual(lai(switchedOff), ['552000'], 'tắt tự điều chỉnh thì tính như cũ');
+
+  const savings = await newSim(t);
+  savings.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  const sv = due(savings);
+  Object.assign(sv.contract, { has_collateral: true, collateral_type: '06' });
+  await savings.invoke();
+  assert.deepEqual(lai(savings), ['552000'], 'sổ tiết kiệm giữ nguyên lãi');
+});

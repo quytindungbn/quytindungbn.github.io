@@ -1,0 +1,149 @@
+import * as S from '../../state.js';
+import { icon } from '../../icons.js';
+import { toast } from '../../components/toast.js';
+import { rateIso, rateNext, rateLast } from '../../lib/rateAdjust.js';
+import { isoToVi, nextDayIso, monthsToStore, parseMonthsText } from '../../lib/rateTable.js';
+
+const PRESETS = [3, 6, 12, 24];
+
+function chipOf(contract) {
+  const cfg = S.getRateConfig();
+  const chip = S.contractRateChip(contract);
+  if (chip.kind === 'fixed') return { kind: 'fixed', html: `<i class="rr-chip fixed">${icon('lock')}Cố định</i>`, open: false };
+  if (chip.kind === 'done') return { kind: 'done', html: `<i class="rr-chip done">${icon('checkCircle')}<span><span class="lg">Đã điều chỉnh </span>${isoToVi(chip.last.date)}</span></i>`, open: true };
+  if (chip.kind === 'soon') return { kind: 'soon', html: `<i class="rr-chip soon">${icon('clock')}<span><span class="lg">Điều chỉnh </span>${isoToVi(chip.next.date)}</span></i>`, open: true };
+  if (contract.rateAdjustOff && cfg && cfg.enabled && cfg.table.length) return { kind: 'off', html: `<i class="rr-chip fixed">${icon('lock')}<span>Tắt <span class="lg">điều chỉnh</span></span></i>`, open: true };
+  return { kind: 'none', html: '', open: false };
+}
+
+export function rateRowHtml(contract) {
+  const chip = chipOf(contract);
+  const clickable = chip.open && S.canEditRates();
+  const attrs = clickable ? ' role="button" tabindex="0" aria-expanded="false" aria-controls="rr-slot" title="Bấm để xem hoặc đổi kỳ điều chỉnh lãi suất"' : '';
+  return `<div class="oc-line rr k-${chip.kind}${clickable ? ' is-btn' : ''}" id="rr-row"${attrs}><span>Lãi suất${chip.html}</span><b>${S.contractRate(contract)}%/năm</b></div><div id="rr-slot"></div>`;
+}
+
+export function termMarkerHtml(contract) {
+  const chip = S.contractRateChip(contract);
+  const next = chip.next;
+  if (!next || chip.kind === 'fixed' || chip.kind === 'off') return '';
+  const start = rateIso(contract.disbursedDate);
+  const end = rateIso(contract.dueDate);
+  if (!start || !end || end <= start) return '';
+  const ms = (iso) => Date.parse(`${iso}T00:00:00Z`);
+  const pct = Math.max(0, Math.min(100, ((ms(next.date) - ms(start)) / (ms(end) - ms(start))) * 100));
+  return `<s class="rcm" style="--x:${pct.toFixed(1)}%" title="Lần điều chỉnh lãi suất tới: ${isoToVi(next.date)}"></s>`;
+}
+
+function panelHtml(contract, draft) {
+  const cfg = S.getRateConfig();
+  const today = rateIso(new Date());
+  const probe = { ...contract, rateAdjustMonths: draft.months, rateAdjustOff: false };
+  const next = rateNext(probe, cfg, today);
+  const last = rateLast(probe, cfg, today);
+  const recent = last && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last.date}T00:00:00Z`) <= 30 * 86400000;
+  const typeName = next && next.cls === 'secured' ? 'Có TSBĐ' : 'Không TSBĐ';
+  const done = recent && !draft.off;
+  const stat = (cls, label, big, sub) => `<div class="rp-st${cls}"><small>${label}</small><b>${big}</b><i>${sub}</i></div>`;
+  let stats = '';
+  let note = '';
+  if (!draft.off) {
+    if (done) {
+      stats = stat('', 'Lần vừa rồi', isoToVi(last.date), `${last.oldRate}% → ${last.newRate}%/năm`)
+        + stat(' hl', 'Lần tới', next ? isoToVi(next.date) : '—', next ? `mỗi ${next.months} tháng` : 'không còn trong hạn hợp đồng');
+      note = `Lãi đến hết <b>${isoToVi(last.date)}</b> tính <b>${last.oldRate}%</b>; từ <b>${isoToVi(nextDayIso(last.date))}</b> tính <b>${last.newRate}%</b>.`;
+    } else if (next) {
+      const rate = S.contractRate(contract);
+      stats = stat('', 'Lần tới', isoToVi(next.date), `còn ${next.daysLeft} ngày`)
+        + stat(' hl', `Mức mới · ${typeName}`, next.newRate ? `${next.newRate}<em>%/năm</em>` : '—', next.newRate ? 'theo Bảng lãi suất' : 'chưa có mức trong Bảng lãi suất');
+      note = next.newRate ? `Lãi đến hết <b>${isoToVi(next.date)}</b> tính <b>${rate}%</b>; từ <b>${isoToVi(nextDayIso(next.date))}</b> tính mức mới.` : '';
+    } else {
+      note = 'Hợp đồng không còn mốc điều chỉnh nào trước ngày đến hạn.';
+    }
+  } else {
+    note = 'Đang tắt: hợp đồng này giữ lãi suất trong file, không tự điều chỉnh.';
+  }
+  const custom = !PRESETS.includes(draft.months) || draft.other;
+  const chips = PRESETS.map((n) => `<button type="button" class="${draft.months === n && !draft.other ? 'on' : ''}" data-rp-m="${n}">${n}</button>`).join('')
+    + `<button type="button" class="${custom ? 'on' : ''}" data-rp-other>Khác</button>`
+    + (custom ? `<span class="rp-oth"><input data-rp-custom inputmode="numeric" maxlength="3" value="${draft.months}" aria-label="Số tháng điều chỉnh"/><em>tháng</em></span>` : '');
+  return `<div class="rp ${done ? 'done' : ''}">
+    <div class="rp-hd"><span class="rp-ic">${icon(done ? 'checkCircle' : 'percent')}</span><strong>${done ? 'Đã điều chỉnh lãi suất' : 'Điều chỉnh lãi suất tự động'}</strong>
+      <label class="rt-sw"><input type="checkbox" data-rp-on ${draft.off ? '' : 'checked'} aria-label="Bật điều chỉnh lãi suất cho hợp đồng này"/><i></i></label></div>
+    <div class="rp-bd">
+      ${stats ? `<div class="rp-sts">${stats}</div>` : ''}
+      ${draft.off ? '' : `<div><div class="rp-lb"><span>Mỗi bao nhiêu tháng kể từ ngày vay</span><em>mặc định ${cfg ? cfg.defaultMonths : 6}</em></div><div class="rp-chips">${chips}</div></div>`}
+      ${note ? `<p class="rp-note">${icon('info')}<span>${note}</span></p>` : ''}
+      ${draft.error ? `<p class="rp-err" role="alert">${draft.error}</p>` : ''}
+      <div class="rp-ft"><button type="button" class="btn btn-outline btn-sm" data-rp-cancel>Hủy</button><button type="button" class="btn btn-primary btn-sm" data-rp-save>Lưu</button></div>
+    </div></div>`;
+}
+
+export function mountContractRate(sheet, contract, { onChange } = {}) {
+  const wrap = sheet.querySelector('#rr-wrap');
+  if (!wrap) return;
+  let draft = null;
+  let busy = false;
+  const row = () => wrap.querySelector('#rr-row');
+  const slot = () => wrap.querySelector('#rr-slot');
+  const redraw = () => { wrap.innerHTML = rateRowHtml(contract); };
+  const defaultMonths = () => S.getRateConfig()?.defaultMonths || 6;
+
+  function open() {
+    draft = { months: contract.rateAdjustMonths || defaultMonths(), off: !!contract.rateAdjustOff, other: false, error: '' };
+    row().classList.add('open'); row().setAttribute('aria-expanded', 'true');
+    slot().innerHTML = panelHtml(contract, draft);
+  }
+  function close() {
+    draft = null;
+    const r = row();
+    if (r) { r.classList.remove('open'); r.setAttribute('aria-expanded', 'false'); }
+    if (slot()) slot().innerHTML = '';
+  }
+  const repaint = () => { slot().innerHTML = panelHtml(contract, draft); };
+  const toggle = () => { if (!row() || !row().classList.contains('is-btn')) return; if (draft) close(); else open(); };
+
+  async function save() {
+    if (busy || !draft) return;
+    const months = draft.off ? (contract.rateAdjustMonths || null) : monthsToStore(draft.months, defaultMonths());
+    busy = true;
+    try {
+      await S.saveContractRate(contract.id, { months, off: draft.off });
+      toast('Đã lưu kỳ điều chỉnh lãi suất', 'success');
+      draft = null;
+      redraw();
+      if (onChange) onChange();
+    } catch (err) {
+      draft.error = err.message || 'Không lưu được, thử lại sau.';
+      repaint();
+    } finally { busy = false; }
+  }
+
+  wrap.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.closest('.rp')) {
+      if (!draft) return;
+      const preset = t.closest('[data-rp-m]');
+      if (preset) { draft.months = Number(preset.dataset.rpM); draft.other = false; draft.error = ''; repaint(); return; }
+      if (t.closest('[data-rp-other]')) { draft.other = true; repaint(); wrap.querySelector('[data-rp-custom]')?.focus(); return; }
+      if (t.closest('[data-rp-cancel]')) { close(); return; }
+      if (t.closest('[data-rp-save]')) save();
+      return;
+    }
+    if (t.closest('#rr-row')) toggle();
+  });
+  wrap.addEventListener('change', (e) => {
+    if (!draft) return;
+    if (e.target.matches('[data-rp-on]')) { draft.off = !e.target.checked; draft.error = ''; repaint(); return; }
+    if (e.target.matches('[data-rp-custom]')) {
+      const m = parseMonthsText(e.target.value);
+      if (m == null) { draft.error = 'Số tháng phải từ 1 đến 120.'; repaint(); return; }
+      draft.months = m; draft.error = ''; repaint();
+    }
+  });
+  wrap.addEventListener('keydown', (e) => {
+    if (e.target.closest('#rr-row') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); }
+    else if (draft && e.target.matches('[data-rp-custom]') && e.key === 'Enter') { e.preventDefault(); e.target.dispatchEvent(new Event('change', { bubbles: true })); }
+    else if (draft && e.key === 'Escape' && e.target.closest('.rp')) { e.stopPropagation(); close(); }
+  });
+}

@@ -25,6 +25,11 @@ export function render(contentEl, filterEl, params) {
   const interestPaidUntil = contract.interestPaidUntil || contract.disbursedDate;
   const interestDays = S.interestDaysAccrued(contract);
   const accrued = S.accruedInterest(contract);
+  const rateNow = S.contractRate(contract);
+  const segs = S.contractInterestSegments(contract);
+  const formulaText = segs.length > 1
+    ? `${formatVND(contract.balance)} × (${segs.map((x) => `${x.days} ngày × ${x.rate}%`).join(' + ')}) ÷ 365 ngày`
+    : `${formatVND(contract.balance)} × ${interestDays} ngày × ${rateNow}%/năm ÷ 365`;
   const canPay = S.effectiveContractStatus(contract) !== 'da_tat_toan';
   const row = (label, value) => `<div class="cw-sl"><span>${label}</span><b>${value}</b></div>`;
   const alertHtml = canPay && info.source !== 'installment'
@@ -50,7 +55,7 @@ export function render(contentEl, filterEl, params) {
       <div class="cw-c1">
         <section class="cw-statement">
           ${row('Số tiền vay ban đầu', formatVND(contract.principal))}
-          ${row('Lãi suất', `${contract.interestRate}%/năm`)}
+          ${row('Lãi suất', `${rateNow}%/năm`)}
           ${row('Ngày giải ngân', formatDate(contract.disbursedDate))}
           ${row('Ngày đến hạn', formatDate(contract.dueDate))}
           ${row('Đã trả lãi đến ngày', formatDate(interestPaidUntil))}
@@ -62,7 +67,7 @@ export function render(contentEl, filterEl, params) {
         ${canPay ? `
         <section class="cw-intp">
           <div class="row"><span>Lãi đến nay</span><strong>${formatVND(accrued)}</strong></div>
-          <p>(${formatVND(contract.balance)} × ${interestDays} ngày × ${contract.interestRate}%/năm ÷ 365)</p>
+          <p>(${formulaText})</p>
           ${alertHtml}
         </section>
         <div class="cw-act a1"><button type="button" class="cw-btn pri" id="btn-thanh-toan">${icon('wallet', 'icon-sm')} Thanh toán</button></div>

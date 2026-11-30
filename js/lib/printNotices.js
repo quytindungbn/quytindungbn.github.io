@@ -76,7 +76,7 @@ const FONTS_CSS_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@500;6
 const SERIF = "'Source Serif 4','Noto Serif',Cambria,'Times New Roman',serif";
 const SANS = "'Inter',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
-export function buildNoticeHtml({ type, contract, customer, org, interest, asOf = new Date(), logoUrl = '' }) {
+export function buildNoticeHtml({ type, contract, customer, org, interest, rate, asOf = new Date(), logoUrl = '' }) {
   if (!['interest', 'due'].includes(type) || !contract || !customer) throw new Error('Thiếu dữ liệu giấy báo');
   const name = h(customer.name || '');
   const address = h(customer.address || [customer.xom, customer.thon, customer.tinh].filter(Boolean).join(', ') || '........................................................');
@@ -90,7 +90,7 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, asOf 
   const title = type === 'due' ? 'GIẤY BÁO HỢP ĐỒNG ĐẾN HẠN' : 'THÔNG BÁO NỘP LÃI';
   const deadline = `<strong>${h(writtenDate(noticeDeadlineDate(type, contract.dueDate, asOf)))}</strong>`;
   const contactLine = [org?.address ? h(org.address) : '', org?.hotline ? `Hotline: ${h(org.hotline)}` : ''].filter(Boolean).join('  ·  ');
-  const rateText = `${h(contract.interestRate)}%/năm`;
+  const rateText = `${h(rate != null ? rate : contract.interestRate)}%/năm`;
   const contractRows = `
     <div><span>Số HĐTD</span><strong>${code}</strong></div>
     <div><span>Dư nợ hiện tại</span><strong>${h(formatVND(loanBalance))}</strong></div>

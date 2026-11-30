@@ -3,6 +3,7 @@ import { describeOrgPatch, describeSearch, clipLabel } from './lib/activityLabel
 import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateNext, rateAfter } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -82,6 +83,7 @@ function migrateState() {
   if (!Array.isArray(state.customerNoteLog)) state.customerNoteLog = [];
   if (typeof state.chatUnreadCount !== 'number') state.chatUnreadCount = 0;
   if (!Array.isArray(state.monthlySnapshots)) state.monthlySnapshots = [];
+  if (!state.rateConfig || typeof state.rateConfig !== 'object') state.rateConfig = rateConfigOf(null);
 }
 
 export async function init() {
@@ -105,7 +107,10 @@ async function loadOrgPublic() {
   try {
     const sb = getSupabaseClient();
     const { data } = await sb.from('orgs').select('*').limit(1).maybeSingle();
-    if (data) state.org = mapOrgRow(data);
+    if (data) {
+      state.org = mapOrgRow(data);
+      if (state.rateConfig) state.rateConfig = rateConfigOf({ ...state.rateConfig, enabled: state.org.rateAutoAdjust, defaultMonths: state.org.rateDefaultMonths });
+    }
   } catch (e) {
     console.warn('Không tải được thông tin quỹ tín dụng từ Supabase, tạm dùng dữ liệu demo.', e);
   }
@@ -124,6 +129,9 @@ function mapOrgRow(row) {
     zaloNearDueDays: row.zalo_near_due_days || 15,
 
     pushTemplates: row.push_templates || null,
+
+    rateAutoAdjust: row.rate_auto_adjust !== false,
+    rateDefaultMonths: Number(row.rate_default_months) || 6,
   };
 }
 
@@ -189,6 +197,42 @@ export async function updateOrg(patch) {
   Object.assign(state.org, patch);
   logUiAction('settings', `Sửa cài đặt: **${describeOrgPatch(patch)}**`);
   notify();
+}
+
+export function canEditRates() {
+  const session = state && state.session;
+  return !!session && session.role === 'admin' && isSuperAdmin(session.id);
+}
+
+export function listRateRows() { return (getRateConfig()?.table || []).map((r) => ({ ...r })); }
+
+export async function saveRateTable({ enabled, defaultMonths, rows }) {
+  const session = getSession();
+  const res = await callCreateAccountFunction(session?.sbToken, {
+    type: 'save-rate-table', enabled: !!enabled, defaultMonths: Number(defaultMonths),
+    rows: (rows || []).map((r) => ({ from: r.from, secured: Number(r.secured), unsecured: Number(r.unsecured) })),
+  });
+  if (!res.ok) throw new Error(res.reason || 'Không lưu được bảng lãi suất, thử lại sau.');
+  if (state.org) { state.org.rateAutoAdjust = res.enabled !== false; state.org.rateDefaultMonths = Number(res.defaultMonths) || 6; }
+  state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, table: res.rows });
+  notify();
+  return state.rateConfig;
+}
+
+export async function saveContractRate(contractId, { months, off }) {
+  const ct = getContract(contractId);
+  if (!ct) throw new Error('Không tìm thấy hợp đồng.');
+  const session = getSession();
+  const res = await callCreateAccountFunction(session?.sbToken, { type: 'save-contract-rate', contractId, months: months == null ? null : Number(months), off: !!off });
+  if (!res.ok) throw new Error(res.reason || 'Không lưu được kỳ điều chỉnh lãi suất, thử lại sau.');
+  ct.rateAdjustMonths = res.contract.rateAdjustMonths || null;
+  ct.rateAdjustOff = !!res.contract.rateAdjustOff;
+  notify();
+  return ct;
+}
+
+export function importRateWarnings(details) {
+  return Array.isArray(details?.rateWarnings) ? details.rateWarnings : [];
 }
 
 export { parseAddress };
@@ -263,38 +307,29 @@ export function interestDaysAccrued(contract, asOf = new Date()) {
   return interestDaysBetween(contract, asOf);
 }
 
-function interestRoundedToThousand(balance, days, annualRate) {
-  if (![balance, days, annualRate].every(v => Number.isFinite(Number(v)))) {
-    throw new Error('Du lieu tinh lai khong hop le');
-  }
-  if (!Number.isSafeInteger(Number(days)) || Number(days) < 0) {
-    throw new Error('So ngay tinh lai khong hop le');
-  }
-  if (Number(balance) <= 0 || Number(annualRate) <= 0 || Number(days) === 0) return 0;
-  function fraction(value) {
-    const [mantissa, exponent = '0'] = String(value).trim().toLowerCase().split('e');
-    const [whole, decimal = ''] = mantissa.split('.');
-    const digits = BigInt(whole + decimal);
-    const scale = decimal.length - Number(exponent);
-    return scale >= 0
-      ? [digits, 10n ** BigInt(scale)]
-      : [digits * 10n ** BigInt(-scale), 1n];
-  }
-  const [balanceNum, balanceDen] = fraction(balance);
-  const [rateNum, rateDen] = fraction(annualRate);
-  const numerator = balanceNum * BigInt(days) * rateNum;
-  const denominator = balanceDen * rateDen * 100n * 365n * 1000n;
-  const thousands = numerator / denominator;
-  const remainder = numerator % denominator;
-  const result = Number((thousands + (remainder * 2n >= denominator ? 1n : 0n)) * 1000n);
-  if (!Number.isSafeInteger(result)) throw new Error('So tien vuot gioi han an toan');
-  return result;
-}
+export function getRateConfig() { return (state && state.rateConfig) || null; }
 
 export function accruedInterest(contract, asOf = new Date()) {
   if (effectiveContractStatus(contract, asOf) === 'da_tat_toan') return 0;
-  const days = interestDaysAccrued(contract, asOf);
-  return interestRoundedToThousand(contract.balance, days, contract.interestRate);
+  return interestAmount(contract, getRateConfig(), asOf);
+}
+
+export function contractInterestSegments(contract, asOf = new Date()) { return interestSegments(contract, getRateConfig(), asOf); }
+export function contractRate(contract, asOf = new Date()) { return currentRate(contract, getRateConfig(), asOf); }
+export function contractRateChip(contract, asOf = new Date()) { return rateChip(contract, getRateConfig(), asOf); }
+
+export function listUpcomingRateChanges(withinDays = 30, asOf = new Date()) {
+  const cfg = getRateConfig();
+  if (!cfg || !state) return [];
+  const today = rateIso(asOf);
+  const out = [];
+  for (const ct of state.contracts || []) {
+    if ((Number(ct.balance) || 0) <= 0) continue;
+    const next = rateNext(ct, cfg, today);
+    if (!next || !next.newRate || next.daysLeft > withinDays) continue;
+    out.push({ contract: ct, customer: getCustomer(ct.customerId), next, rate: rateAfter(ct, cfg, today) });
+  }
+  return out.sort((a, b) => (a.next.date < b.next.date ? -1 : a.next.date > b.next.date ? 1 : 0));
 }
 
 function withYear(date, year) {
@@ -489,7 +524,7 @@ export async function requestPasswordReset(cccd, phone) {
 
 async function loadCustomerSessionData(customerId, token) {
   const sb = getSupabaseClient(token);
-  const [custRes, contractRes, requestRes, chatUnreadRes] = await Promise.all([
+  const [custRes, contractRes, requestRes, chatUnreadRes, rateRes] = await Promise.all([
     sb.from('customers').select('*').eq('id', customerId).maybeSingle(),
     sb.from('contracts').select('*').eq('customer_id', customerId),
     sb.from('requests').select('*').eq('customer_id', customerId),
@@ -497,6 +532,7 @@ async function loadCustomerSessionData(customerId, token) {
     sb.from('chat_messages').select('id', { count: 'exact', head: true })
       .eq('customer_id', customerId).eq('sender_role', 'admin').is('read_at', null)
       .then((r) => r, () => ({ count: 0 })),
+    loadRateRows(sb),
   ]);
 
   if (custRes?.error || !queryOk(contractRes)) {
@@ -507,8 +543,17 @@ async function loadCustomerSessionData(customerId, token) {
   state.contracts = contractRes.data.map(mapContractRow);
   if (queryOk(requestRes)) state.requests = requestRes.data.map(mapRequestRow);
   if (chatUnreadRes && !chatUnreadRes.error) state.chatUnreadCount = chatUnreadRes.count || 0;
+  applyRateRows(rateRes);
   lastRefreshOkAt = Date.now();
   return true;
+}
+
+function loadRateRows(sb) {
+  return sb.from('interest_rate_table').select('*').order('effective_from').then((r) => r, () => ({ data: null }));
+}
+function applyRateRows(res) {
+  if (!queryOk(res)) return;
+  state.rateConfig = rateConfigOf({ enabled: state.org?.rateAutoAdjust, defaultMonths: state.org?.rateDefaultMonths, table: res.data });
 }
 
 const queryOk = (res) => !!res && !res.error && Array.isArray(res.data);
@@ -548,6 +593,11 @@ function mapContractRow(row) {
     disbursedDate: row.disbursed_date, dueDate: row.due_date,
     interestRate: Number(row.interest_rate),
     interestPaidUntil: row.interest_paid_until,
+
+    rateInitial: Number(row.rate_initial) > 0 ? Number(row.rate_initial) : null,
+    rateOverrides: Array.isArray(row.rate_overrides) ? row.rate_overrides.map((o) => ({ from: String(o?.from || '').slice(0, 10), rate: Number(o?.rate) })).filter((o) => o.from && o.rate > 0) : [],
+    rateAdjustMonths: Number.isInteger(Number(row.rate_adjust_months)) && Number(row.rate_adjust_months) > 0 ? Number(row.rate_adjust_months) : null,
+    rateAdjustOff: !!row.rate_adjust_off,
 
     agreementCode: row.agreement_code || null,
     installmentSchedule: row.installment_schedule || null,
@@ -1572,7 +1622,7 @@ export async function checkForceLogout() {
 
 async function loadAdminSessionData(token, { snapshots = true } = {}) {
   const sb = getSupabaseClient(token);
-  const [adminRes, customerRes, contractRes, requestRes, pushRes, zaloCustRes, zaloListRes, zaloLogRes, chatUnreadRes, snapshotRes] = await Promise.all([
+  const [adminRes, customerRes, contractRes, requestRes, pushRes, zaloCustRes, zaloListRes, zaloLogRes, chatUnreadRes, snapshotRes, rateRes] = await Promise.all([
     sb.from('admins').select('*'),
     sb.from('customers').select('*'),
     sb.from('contracts').select('*'),
@@ -1589,6 +1639,8 @@ async function loadAdminSessionData(token, { snapshots = true } = {}) {
     sb.from('chat_messages').select('id', { count: 'exact', head: true }).eq('sender_role', 'customer').is('read_at', null).then((r) => r, () => ({ count: 0 })),
 
     snapshots ? sb.from('monthly_snapshots').select('*').order('year_month').then((r) => r, () => ({ data: [] })) : Promise.resolve(null),
+
+    loadRateRows(sb),
   ]);
 
   const failed = [['admins', adminRes], ['customers', customerRes], ['contracts', contractRes]].filter(([, r]) => !queryOk(r));
@@ -1607,6 +1659,7 @@ async function loadAdminSessionData(token, { snapshots = true } = {}) {
   if (queryOk(zaloListRes)) state.zaloAutoSendList = zaloListRes.data.map(mapZaloAutoSendRow);
   if (queryOk(zaloLogRes)) state.zaloSendLog = zaloLogRes.data.map(mapZaloSendLogRow);
   if (chatUnreadRes && !chatUnreadRes.error) state.chatUnreadCount = chatUnreadRes.count || 0;
+  applyRateRows(rateRes);
   lastRefreshOkAt = Date.now();
   return true;
 }

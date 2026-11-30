@@ -22,15 +22,18 @@ function compare(a, b) {
   return a < b ? -1 : 1;
 }
 
-class Query {
+export class Query {
   constructor(sim, table) {
-    Object.assign(this, { sim, table, op: 'select', filters: [], orders: [], limitN: null, rangeAB: null, single: false, payload: null, returning: false });
+    Object.assign(this, { sim, table, op: 'select', filters: [], orders: [], limitN: null, rangeAB: null, single: false, payload: null, returning: false, conflict: 'id' });
   }
-  select() { if (this.op !== 'select') this.returning = true; return this; }
+  select(cols) { if (this.op !== 'select') this.returning = true; if (cols !== undefined) this.columns = cols; return this; }
   insert(p) { this.op = 'insert'; this.payload = p; return this; }
   update(p) { this.op = 'update'; this.payload = p; return this; }
+  upsert(p, o = {}) { this.op = 'upsert'; this.payload = p; this.conflict = o.onConflict || 'id'; return this; }
   delete() { this.op = 'delete'; return this; }
   eq(c, v) { this.filters.push((r) => r[c] === v); return this; }
+  in(c, list) { this.filters.push((r) => list.includes(r[c])); return this; }
+  is(c, v) { this.filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return this; }
   gt(c, v) { this.filters.push((r) => r[c] > v); return this; }
   gte(c, v) { this.filters.push((r) => r[c] >= v); return this; }
   lt(c, v) { this.filters.push((r) => r[c] < v); return this; }
@@ -51,6 +54,14 @@ class Query {
       const rows = (Array.isArray(this.payload) ? this.payload : [this.payload]).map((r) => ({ ...sim.defaults(name), ...r }));
       table.push(...rows);
       return { data: this.returning ? (this.single ? (rows[0] ?? null) : rows) : null, error: null };
+    }
+    if (this.op === 'upsert') {
+      const rows = (Array.isArray(this.payload) ? this.payload : [this.payload]).map((r) => ({ ...r }));
+      for (const r of rows) {
+        const found = table.find((x) => x[this.conflict] === r[this.conflict]);
+        if (found) Object.assign(found, r); else table.push({ ...sim.defaults(name), ...r });
+      }
+      return { data: this.returning ? rows : null, error: null };
     }
     if (this.op === 'update') {
       const hit = table.filter(match);

@@ -1,0 +1,267 @@
+// <rate-core>
+function rateIso(value) {
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '';
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+  }
+  const s = String(value == null ? '' : value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+
+function rateDayNo(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+function rateAddMonths(iso, months) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = total - ny * 12;
+  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  return `${String(ny).padStart(4, '0')}-${String(nm + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
+function rateClassOf(contract) {
+  if (contract && contract.hasCollateral) {
+    const type = String(contract.collateralType || '').trim();
+    if (type === '01' || type === '02') return 'secured';
+    if (type === '06') return 'fixed';
+  }
+  return 'unsecured';
+}
+
+function rateConfigOf(raw) {
+  const rows = Array.isArray(raw && raw.table) ? raw.table : [];
+  const byDate = new Map();
+  for (const r of rows) {
+    const from = rateIso(r && (r.from != null ? r.from : r.effectiveFrom != null ? r.effectiveFrom : r.effective_from));
+    const secured = Number(r && (r.secured != null ? r.secured : r.securedRate != null ? r.securedRate : r.rate_secured));
+    const unsecured = Number(r && (r.unsecured != null ? r.unsecured : r.unsecuredRate != null ? r.unsecuredRate : r.rate_unsecured));
+    if (from && secured > 0 && unsecured > 0) byDate.set(from, { from, secured, unsecured });
+  }
+  const months = Number(raw && raw.defaultMonths);
+  return {
+    enabled: !raw || raw.enabled !== false,
+    defaultMonths: Number.isInteger(months) && months >= 1 && months <= 120 ? months : 6,
+    table: [...byDate.values()].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)),
+  };
+}
+
+function rateTableAt(cfg, iso, cls) {
+  if (!cfg || cls === 'fixed' || !iso) return null;
+  let hit = null;
+  for (const row of cfg.table) {
+    if (row.from <= iso) hit = row;
+    else break;
+  }
+  if (!hit) return null;
+  const rate = cls === 'secured' ? hit.secured : hit.unsecured;
+  return rate > 0 ? rate : null;
+}
+
+function rateMonthsOf(contract, cfg) {
+  const m = Number(contract && contract.rateAdjustMonths);
+  if (Number.isInteger(m) && m >= 1 && m <= 120) return m;
+  return cfg && cfg.defaultMonths ? cfg.defaultMonths : 6;
+}
+
+function rateActive(contract, cfg) {
+  return !!cfg && cfg.enabled && cfg.table.length > 0 && !!contract && !contract.rateAdjustOff
+    && rateClassOf(contract) !== 'fixed' && !!rateIso(contract.disbursedDate);
+}
+
+function rateScheduleDates(contract, cfg, untilIso) {
+  const start = rateIso(contract.disbursedDate);
+  const due = rateIso(contract.dueDate);
+  const limit = due && due < untilIso ? due : untilIso;
+  const months = rateMonthsOf(contract, cfg);
+  const out = [];
+  for (let k = 1; k <= 1200; k++) {
+    const d = rateAddMonths(start, k * months);
+    if (d > limit) break;
+    out.push(d);
+  }
+  return out;
+}
+
+function rateEvents(contract, cfg, untilIso) {
+  const cls = rateClassOf(contract);
+  const events = [];
+  for (const date of rateScheduleDates(contract, cfg, untilIso)) {
+    const rate = rateTableAt(cfg, date, cls);
+    if (rate) events.push({ date, rate, kind: 'table' });
+  }
+  const overrides = Array.isArray(contract.rateOverrides) ? contract.rateOverrides : [];
+  for (const o of overrides) {
+    const date = rateIso(o && o.from);
+    const rate = Number(o && o.rate);
+    if (date && date <= untilIso && rate > 0) events.push({ date, rate, kind: 'file' });
+  }
+  return events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === b.kind ? 0 : a.kind === 'table' ? -1 : 1));
+}
+
+function rateBase(contract) {
+  const initial = Number(contract.rateInitial);
+  return initial > 0 ? initial : Number(contract.interestRate);
+}
+
+function rateAfter(contract, cfg, iso) {
+  if (!rateActive(contract, cfg)) return Number(contract.interestRate);
+  let rate = rateBase(contract);
+  for (const ev of rateEvents(contract, cfg, iso)) rate = ev.rate;
+  return rate;
+}
+
+function rateBonusDays(contract) {
+  const paidUntil = rateIso(contract.interestPaidUntil) || rateIso(contract.disbursedDate);
+  const disbursed = rateIso(contract.disbursedDate);
+  return disbursed && paidUntil && rateDayNo(paidUntil) - rateDayNo(disbursed) === 1 ? 1 : 0;
+}
+
+function rateSegments(contract, cfg, asOfIso) {
+  const paidUntil = rateIso(contract.interestPaidUntil) || rateIso(contract.disbursedDate);
+  if (!paidUntil || !asOfIso) return [];
+  const total = Math.max(0, rateDayNo(asOfIso) - rateDayNo(paidUntil) + rateBonusDays(contract));
+  if (total <= 0) return [];
+  if (!rateActive(contract, cfg)) return [{ days: total, rate: Number(contract.interestRate) }];
+  const cuts = [...new Set(rateEvents(contract, cfg, asOfIso).map((e) => e.date))].filter((d) => d > paidUntil && d < asOfIso).sort();
+  const bounds = [paidUntil, ...cuts];
+  const segs = [];
+  for (let i = 0; i < bounds.length; i++) {
+    const to = i + 1 < bounds.length ? bounds[i + 1] : asOfIso;
+    segs.push({ days: rateDayNo(to) - rateDayNo(bounds[i]), rate: rateAfter(contract, cfg, bounds[i]) });
+  }
+  segs[0].days += total - segs.reduce((s, x) => s + x.days, 0);
+  const merged = [];
+  for (const s of segs) {
+    if (s.days <= 0) continue;
+    const last = merged[merged.length - 1];
+    if (last && Math.abs(last.rate - s.rate) < 1e-9) last.days += s.days;
+    else merged.push({ days: s.days, rate: s.rate });
+  }
+  return merged;
+}
+
+function rateFraction(value) {
+  const [mantissa, exponent = '0'] = String(value).trim().toLowerCase().split('e');
+  const [whole, decimal = ''] = mantissa.split('.');
+  const digits = BigInt(whole + decimal);
+  const scale = decimal.length - Number(exponent);
+  return scale >= 0 ? [digits, 10n ** BigInt(scale)] : [digits * 10n ** BigInt(-scale), 1n];
+}
+
+function rateInterest(balance, segments) {
+  if (!Number.isFinite(Number(balance))) throw new Error('Du lieu tinh lai khong hop le');
+  const items = [];
+  let common = 1n;
+  for (const s of segments) {
+    if (!Number.isFinite(Number(s.rate)) || !Number.isFinite(Number(s.days))) throw new Error('Du lieu tinh lai khong hop le');
+    if (!Number.isSafeInteger(Number(s.days)) || Number(s.days) < 0) throw new Error('So ngay tinh lai khong hop le');
+    if (Number(s.days) === 0 || Number(s.rate) <= 0) continue;
+    const [num, den] = rateFraction(s.rate);
+    if (den > common) common = den;
+    items.push([BigInt(s.days), num, den]);
+  }
+  if (Number(balance) <= 0 || !items.length) return 0;
+  let sum = 0n;
+  for (const [days, num, den] of items) sum += days * num * (common / den);
+  const [balanceNum, balanceDen] = rateFraction(balance);
+  const numerator = balanceNum * sum;
+  const denominator = balanceDen * common * 100n * 365n * 1000n;
+  const thousands = numerator / denominator;
+  const remainder = numerator % denominator;
+  const result = Number((thousands + (remainder * 2n >= denominator ? 1n : 0n)) * 1000n);
+  if (!Number.isSafeInteger(result)) throw new Error('So tien vuot gioi han an toan');
+  return result;
+}
+
+function rateNext(contract, cfg, todayIso) {
+  if (!rateActive(contract, cfg)) return null;
+  const start = rateIso(contract.disbursedDate);
+  const due = rateIso(contract.dueDate);
+  const months = rateMonthsOf(contract, cfg);
+  const cls = rateClassOf(contract);
+  for (let k = 1; k <= 1200; k++) {
+    const date = rateAddMonths(start, k * months);
+    if (due && date > due) return null;
+    if (date > todayIso) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+  }
+  return null;
+}
+
+function rateLast(contract, cfg, todayIso) {
+  if (!rateActive(contract, cfg)) return null;
+  const events = rateEvents(contract, cfg, todayIso);
+  let before = rateBase(contract);
+  let found = null;
+  for (const ev of events) {
+    if (Math.abs(ev.rate - before) >= 1e-9) found = { date: ev.date, oldRate: before, newRate: ev.rate, kind: ev.kind };
+    before = ev.rate;
+  }
+  return found;
+}
+
+function rateSame(a, b) {
+  return Math.abs(Number(a) - Number(b)) < 1e-9;
+}
+
+function ratePlanImport(existing, fileRate, cfg, importIso) {
+  const keep = {
+    rateInitial: existing && Number(existing.rateInitial) > 0 ? Number(existing.rateInitial) : null,
+    rateOverrides: existing && Array.isArray(existing.rateOverrides) ? existing.rateOverrides : [],
+    warning: null,
+  };
+  const rate = Number(fileRate);
+  if (!existing || !(rate > 0) || !(Number(existing.interestRate) > 0) || rateSame(rate, existing.interestRate)) return keep;
+  const rateInitial = keep.rateInitial || Number(existing.interestRate);
+  const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
+  if (!rateActive(view, cfg)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  const expected = rateAfter(view, cfg, importIso);
+  if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  const lastOverride = keep.rateOverrides.reduce((m, o) => (rateIso(o && o.from) > m ? rateIso(o.from) : m), '');
+  const passed = rateEvents({ ...view, rateOverrides: [] }, cfg, importIso).filter((e) => e.date > lastOverride);
+  const from = passed.length ? passed[passed.length - 1].date : importIso;
+  const rateOverrides = [...keep.rateOverrides, { from, rate }].slice(-12);
+  return { rateInitial, rateOverrides, warning: { expected, fileRate: rate } };
+}
+// </rate-core>
+
+import { interestDaysBetween } from './interestDays.js';
+
+export const DEFAULT_ADJUST_MONTHS = 6;
+export const RECENT_ADJUST_DAYS = 30;
+
+export {
+  rateIso, rateDayNo, rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateMonthsOf, rateActive, rateScheduleDates,
+  rateEvents, rateAfter, rateSegments, rateInterest, rateNext, rateLast, ratePlanImport, rateSame,
+};
+
+export function interestSegments(contract, cfg, asOf = new Date()) {
+  return rateSegments(contract, cfg, rateIso(asOf));
+}
+
+export function interestAmount(contract, cfg, asOf = new Date()) {
+  return rateInterest(contract.balance, interestSegments(contract, cfg, asOf));
+}
+
+export function currentRate(contract, cfg, asOf = new Date()) {
+  return rateAfter(contract, cfg, rateIso(asOf));
+}
+
+export function rateChip(contract, cfg, asOf = new Date()) {
+  const cls = rateClassOf(contract);
+  if (cls === 'fixed') return { kind: 'fixed', cls };
+  if (!rateActive(contract, cfg)) return { kind: 'off', cls };
+  const today = rateIso(asOf);
+  const last = rateLast(contract, cfg, today);
+  if (last && rateDayNo(today) - rateDayNo(last.date) <= RECENT_ADJUST_DAYS) {
+    return { kind: 'done', cls, last, next: rateNext(contract, cfg, today) };
+  }
+  const next = rateNext(contract, cfg, today);
+  return next ? { kind: 'soon', cls, last, next } : { kind: 'off', cls, last };
+}
+
+export function legacyInterestDays(contract, asOf = new Date()) {
+  return interestDaysBetween(contract, asOf);
+}
