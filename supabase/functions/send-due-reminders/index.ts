@@ -317,7 +317,7 @@ function formatDateVN(iso: string): string {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 }
 
-const BOLD_DIGITS = ['𝟎', '𝟏', '𝟐', '𝟑', '𝟒', '𝟓', '𝟔', '𝟕', '𝟖', '𝟗'];
+const BOLD_DIGITS = ['\u{1D7CE}', '\u{1D7CF}', '\u{1D7D0}', '\u{1D7D1}', '\u{1D7D2}', '\u{1D7D3}', '\u{1D7D4}', '\u{1D7D5}', '\u{1D7D6}', '\u{1D7D7}'];
 function boldDigits(s: string): string {
   return s.replace(/[0-9]/g, (d) => BOLD_DIGITS[Number(d)]);
 }
@@ -410,7 +410,7 @@ async function pushToCustomer(customerId: string, title: string, body: string, t
 
 function stripDiacriticsUpper(str: string): string {
   return str
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'D')
     .replace(/\s*₫/g, 'd')
     .toUpperCase()
