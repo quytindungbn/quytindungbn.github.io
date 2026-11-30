@@ -9,6 +9,7 @@ import { openCustomerDetail, openContractView } from './customers.js';
 import { shortPersonName, logRecipient } from '../../lib/coBorrower.js';
 import { formatPhoneDisplay } from '../../lib/callHistory.js';
 import { groupSendLogs } from '../../lib/sendLogGroups.js';
+import { logTemplateKind } from '../../lib/zaloLogTemplate.js';
 import { describeThonXom, describeDateRange, trailText } from '../../lib/activityLabels.js';
 
 const oaLog = (kind, section, text) => S.logUiAction(kind, `Quản lý OA${section ? ` › ${section}` : ''}: ${text}`);
@@ -923,6 +924,7 @@ function logSenderHtml(l) {
 
 function logRowHtml(it) {
   const { first, customer, contract, recips } = it;
+  const dueTpl = logTemplateKind(first, S.getOrg()) === 'den_han';
   const d = new Date(it.time);
   const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   const stIcon = it.allOk ? 'check' : it.partial ? 'alert' : 'x';
@@ -940,7 +942,7 @@ function logRowHtml(it) {
       <div class="lg-main">
         <div class="lg-who"><b class="lg-name">${customer ? escapeHtml(customer.name) : '—'}</b>${contract ? `<span class="lg-code">${escapeHtml(contract.code)}</span>` : ''}</div>
         <div class="lg-to"><span class="lg-to-l">Gửi tới</span>${recips.map((r) => logToHtml(r.rc, it.partial ? (r.l.status === 'success' ? 'ok' : 'err') : '')).join('')}</div>
-        <div class="lg-meta">${logSenderHtml(first)}<span class="oa-chip ${first.triggeredBy === 'manual' ? 'b' : 'g'}">${first.triggeredBy === 'manual' ? 'Gửi tay' : 'Tự động'}</span><span class="oa-chip ${first.kind === 'den_han' ? 'b' : 'g'}">${first.kind === 'den_han' ? 'Đến hạn' : 'Báo lãi'}</span></div>
+        <div class="lg-meta">${logSenderHtml(first)}<span class="oa-chip ${first.triggeredBy === 'manual' ? 'b' : 'g'}">${first.triggeredBy === 'manual' ? 'Gửi tay' : 'Tự động'}</span><span class="oa-chip ${dueTpl ? 'b' : 'g'}">${dueTpl ? 'Đến hạn' : 'Báo lãi'}</span></div>
         ${errHtml}
       </div>
       <time class="lg-time">${hh}</time>

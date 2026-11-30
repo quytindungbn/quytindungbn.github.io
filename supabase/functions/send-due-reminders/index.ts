@@ -845,11 +845,12 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     }
   }
 
-  async function autoZalo(ct: any, kind: string, logKind: string): Promise<void> {
+  async function autoZalo(ct: any, logKind: string): Promise<void> {
     const customer = customerMap.get(ct.customer_id);
     if (!customer || !contractRecipients(ct, customer).length || noZaloCustomerIds.has(ct.customer_id)) return;
     if (!await shouldSendAutoZalo(ct.id, logKind)) return;
     const picked = pickZaloTemplate(ct, now, orgRow);
+    const kind = picked.dueTemplate ? 'den_han' : 'lai_hang_thang';
     if (!picked.templateId) {
       await logZaloNote(ct, customer, null, kind, `Chưa chọn mẫu tin Zalo "${picked.dueTemplate ? 'Đến hạn' : 'Báo lãi'}" trong Cài đặt nên chưa gửi được`);
       return;
@@ -896,12 +897,12 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
 
     const autoEntry = autoSendMap.get(ct.id);
     if (autoEntry?.kind === 'lai_hang_thang_auto' && isMonthlyReminderDayOnce(interestAnchorDate(ct), now, autoEntry.intervalMonths)) {
-      await autoZalo(ct, 'lai_hang_thang_auto', 'zalo_lai_hang_thang');
+      await autoZalo(ct, 'zalo_lai_hang_thang');
     }
     if (autoEntry?.kind === 'lai_hang_thang_custom_day' && autoEntry.customDay
       && isCustomDayDue(autoEntry.customDay, interestAnchorDate(ct), now, autoEntry.intervalMonths)
       && interestDaysAccrued(ct, now) > 20) {
-      await autoZalo(ct, 'lai_hang_thang_custom_day', 'zalo_lai_ngay_cu_the');
+      await autoZalo(ct, 'zalo_lai_ngay_cu_the');
     }
 
     const inst = nextInstallmentInfo(ct, now);

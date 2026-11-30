@@ -534,3 +534,46 @@ test('gửi tay (create-account) và gửi tự động (send-due-reminders) dù
     assert.ok(!/`TRA \$\{/.test(lines[0]), file);
   }
 });
+
+test('nhật ký gửi tự động ghi đúng mẫu đã dùng: còn 2 ngày đến hạn → "Đến hạn" cho cả người vay lẫn người cùng vay; xa hạn → "Báo lãi"', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const near = sim.addDue(1, { code: '455/26', due_date: '2026-11-06' }); // còn 2 ngày
+  near.customer.co_people = [{ name: 'Lê Văn Khánh', phone: '0977111222' }];
+  Object.assign(near.contract, { heir_name: 'Lê Văn Khánh', oa_to_co: true, oa_co_key: 'Lê Văn Khánh' });
+  sim.addDue(2); // đáo hạn năm 2027
+
+  const res = await sim.invoke();
+  assert.equal(res.body.zaloBaoLai, 2);
+  assert.deepEqual(sim.zalo.calls.filter((c) => c.templateId === 'T_HAN').map((c) => c.phone).sort(), ['84910000001', '84977111222']);
+  assert.deepEqual(sim.logsOf('k1').map((r) => [r.kind, r.template_id, r.status]), [['den_han', 'T_HAN', 'success'], ['den_han', 'T_HAN', 'success']]);
+  assert.deepEqual(sim.logsOf('k2').map((r) => [r.kind, r.template_id, r.status]), [['lai_hang_thang', 'T_LAI', 'success']]);
+  assert.ok(sim.tables.zalo_send_log.every((r) => !String(r.kind).includes('_auto') && !String(r.kind).includes('custom_day')));
+});
+
+test('mục "Gửi theo ngày cụ thể" cũng ghi nhật ký theo mẫu đã dùng (còn 6 ngày đến hạn → "Đến hạn")', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.addDue(1, { due_date: '2026-11-10' });
+  sim.tables.zalo_auto_send_list.length = 0;
+  sim.addAuto({ contract_id: 'k1', customer_id: 'c1', kind: 'lai_hang_thang_custom_day', custom_day: 4, interval_months: 1 });
+  await sim.invoke();
+  assert.deepEqual(sim.logsOf('k1').map((r) => [r.kind, r.template_id]), [['den_han', 'T_HAN']]);
+});
+
+test('chưa nhập mẫu "Đến hạn" trong Cài đặt: dòng báo lỗi trong nhật ký cũng mang nhãn "Đến hạn", không bị coi là "Báo lãi"', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.orgs[0].zalo_template_due_id = null;
+  sim.addDue(1, { due_date: '2026-11-06' });
+  await sim.invoke();
+  const rows = sim.logsOf('k1');
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].kind, rows[0].template_id, rows[0].status], ['den_han', null, 'error']);
+  assert.ok(rows[0].error_message.includes('"Đến hạn"'));
+});
+
+test('gửi tay và gửi tự động cùng ghi kind theo mẫu đã dùng (den_han / lai_hang_thang); hàm tự động không còn ghi kind kiểu "lai_hang_thang_auto"', () => {
+  const auto = readFileSync(new URL('../supabase/functions/send-due-reminders/index.ts', import.meta.url), 'utf8');
+  const manual = readFileSync(new URL('../supabase/functions/create-account/index.ts', import.meta.url), 'utf8');
+  assert.ok(auto.includes("const kind = picked.dueTemplate ? 'den_han' : 'lai_hang_thang';"));
+  assert.ok(manual.includes("const kind = usesDueTemplate ? 'den_han' : 'lai_hang_thang';"));
+  assert.ok(!/autoZalo\(ct, 'lai_hang_thang/.test(auto));
+});
