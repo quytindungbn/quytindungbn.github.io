@@ -3718,6 +3718,7 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rp-oth { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 999px; background: #fff; }
 .rp-oth input { width: 34px; padding: 0; border: 0; outline: 0; background: transparent; font: 700 13px var(--lux-sans); text-align: center; }
 .rp-oth em { font: 500 12px var(--lux-sans); font-style: normal; color: var(--text-muted); }
+.rp-oth.w input { width: 54px; }
 .rp-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: 500 12.5px/1.45 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
 .rp-note svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: #0f6f61; }
 .rp-note b { color: var(--cd-ink, #14352d); font-weight: 700; }
