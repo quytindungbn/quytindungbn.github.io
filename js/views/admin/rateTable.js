@@ -90,6 +90,7 @@ export function mountRateTable(root) {
         <button type="button" class="rt-add" id="rt-add"><i>${icon('plus')}</i>Thêm mức lãi suất</button>
         <div class="rt-def"><span>Mặc định điều chỉnh mỗi</span><span class="rt-in sm"><input id="rt-months" value="${defaultMonths}" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Số tháng điều chỉnh mặc định"/><em>tháng</em></span></div>
       </div>
+      <p class="rt-defnote">Mặc định chỉ áp dụng cho hợp đồng nhập mới sau này. Hợp đồng đã có trong hệ thống giữ nguyên kỳ đang dùng, đổi số này không làm đổi chúng.</p>
       <div class="rt-from"><span>Chỉ điều chỉnh các mốc từ ngày</span><span class="rt-in date"><input id="rt-apply" value="${isoToVi(S.getRateApplyFrom())}" inputmode="numeric" maxlength="10" placeholder="ngày/tháng/năm" autocomplete="off" aria-label="Ngày bắt đầu áp dụng các mốc điều chỉnh"/></span><small>Mốc điều chỉnh trước ngày này coi như đã nằm trong file (lấy đúng lãi suất trong file).</small></div>
       ${soonHtml}`;
     card.classList.toggle('is-busy', busy);
@@ -201,7 +202,7 @@ export function mountRateTable(root) {
       const { enabled, defaultMonths } = settings();
       if (months == null) { toast('Số tháng phải từ 1 đến 120.', 'error'); e.target.value = String(defaultMonths); return; }
       if (months === defaultMonths) return;
-      await persist({ enabled, defaultMonths: months, rows: S.listRateRows() }, `Đã đặt mặc định điều chỉnh mỗi ${months} tháng`);
+      await persist({ enabled, defaultMonths: months, rows: S.listRateRows() }, `Đã đặt mặc định ${months} tháng cho hợp đồng nhập mới; hợp đồng đã có giữ nguyên ${defaultMonths} tháng`);
       draw();
     }
   });

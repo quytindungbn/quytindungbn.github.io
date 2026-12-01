@@ -222,18 +222,29 @@ export async function saveRateTable({ enabled, defaultMonths, rows, applyFrom })
     if (res.applyFrom !== undefined) state.org.rateApplyFrom = String(res.applyFrom || '').slice(0, 10);
   }
   state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, applyFrom: state.org?.rateApplyFrom, table: res.rows });
+  if (res.frozenMonths) for (const ct of state.contracts) if (ct.rateAdjustMonths == null) ct.rateAdjustMonths = Number(res.frozenMonths);
   notify();
   return state.rateConfig;
 }
 
-export async function saveContractRate(contractId, { months, off }) {
+export async function saveContractRate(contractId, { months, off, fixedMonths, prevRate }) {
   const ct = getContract(contractId);
   if (!ct) throw new Error('Không tìm thấy hợp đồng.');
   const session = getSession();
-  const res = await callCreateAccountFunction(session?.sbToken, { type: 'save-contract-rate', contractId, months: months == null ? null : Number(months), off: !!off });
+  const res = await callCreateAccountFunction(session?.sbToken, {
+    type: 'save-contract-rate', contractId, months: months == null ? null : Number(months), off: !!off,
+    fixedMonths: fixedMonths == null ? null : Number(fixedMonths),
+    ...(prevRate !== undefined ? { prevRate: prevRate == null ? null : Number(prevRate) } : {}),
+  });
   if (!res.ok) throw new Error(res.reason || 'Không lưu được kỳ điều chỉnh lãi suất, thử lại sau.');
+  if (fixedMonths != null && !('rateFixedMonths' in res.contract)) throw new Error('Máy chủ chưa cập nhật chức năng cố định lãi suất — cần triển khai lại Edge Function create-account rồi thử lại.');
   ct.rateAdjustMonths = res.contract.rateAdjustMonths || null;
   ct.rateAdjustOff = !!res.contract.rateAdjustOff;
+  ct.rateFixedMonths = res.contract.rateFixedMonths || null;
+  if (prevRate != null && !(Math.abs(Number(res.contract.rateInitial) - Number(prevRate)) < 1e-4)) throw new Error('Máy chủ chưa cập nhật chức năng lãi suất trước mốc — cần triển khai lại Edge Function create-account rồi thử lại.');
+  ct.rateInitial = Number(res.contract.rateInitial) > 0 ? Number(res.contract.rateInitial) : null;
+  ct.rateOverrides = Array.isArray(res.contract.rateOverrides)
+    ? res.contract.rateOverrides.map((o) => ({ from: String(o?.from || '').slice(0, 10), rate: Number(o?.rate) })).filter((o) => o.from && o.rate > 0) : [];
   notify();
   return ct;
 }
@@ -605,6 +616,7 @@ function mapContractRow(row) {
     rateOverrides: Array.isArray(row.rate_overrides) ? row.rate_overrides.map((o) => ({ from: String(o?.from || '').slice(0, 10), rate: Number(o?.rate) })).filter((o) => o.from && o.rate > 0) : [],
     rateAdjustMonths: Number.isInteger(Number(row.rate_adjust_months)) && Number(row.rate_adjust_months) > 0 ? Number(row.rate_adjust_months) : null,
     rateAdjustOff: !!row.rate_adjust_off,
+    rateFixedMonths: Number.isInteger(Number(row.rate_fixed_months)) && Number(row.rate_fixed_months) > 0 ? Number(row.rate_fixed_months) : null,
 
     agreementCode: row.agreement_code || null,
     installmentSchedule: row.installment_schedule || null,

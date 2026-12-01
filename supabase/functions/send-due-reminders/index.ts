@@ -125,6 +125,17 @@ function rateMonthsOf(contract: any, cfg: any): number {
   return cfg && cfg.defaultMonths ? cfg.defaultMonths : 6;
 }
 
+function rateFixedOf(contract: any): number {
+  const f = Number(contract && contract.rateFixedMonths);
+  return Number.isInteger(f) && f >= 1 && f <= 120 ? f : 0;
+}
+
+function rateMarkMonths(contract: any, cfg: any, k: number): number {
+  const fixed = rateFixedOf(contract);
+  const months = rateMonthsOf(contract, cfg);
+  return fixed ? fixed + (k - 1) * months : k * months;
+}
+
 function rateActive(contract: any, cfg: any): boolean {
   return !!cfg && cfg.enabled && cfg.table.length > 0 && !!contract && !contract.rateAdjustOff
     && rateClassOf(contract) !== 'fixed' && !!rateIso(contract.disbursedDate);
@@ -134,10 +145,9 @@ function rateScheduleDates(contract: any, cfg: any, untilIso: string): string[] 
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
   const limit = due && due < untilIso ? due : untilIso;
-  const months = rateMonthsOf(contract, cfg);
   const out: string[] = [];
   for (let k = 1; k <= 1200; k++) {
-    const d = rateAddMonths(start, k * months);
+    const d = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
     if (d > limit) break;
     out.push(d);
   }
@@ -246,13 +256,16 @@ function rateNext(contract: any, cfg: any, todayIso: string): any {
   if (!rateActive(contract, cfg)) return null;
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
-  const months = rateMonthsOf(contract, cfg);
+  const fixed = rateFixedOf(contract);
   const cls = rateClassOf(contract);
   const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
-    const date = rateAddMonths(start, k * months);
+    const date = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
     if (due && date > due) return null;
-    if (date > floor) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+    if (date > floor) {
+      const first = k === 1 && fixed > 0;
+      return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months: first ? fixed : rateMonthsOf(contract, cfg), fixed: first, cls, newRate: rateTableAt(cfg, date, cls) };
+    }
   }
   return null;
 }
@@ -285,13 +298,31 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
   if (!rateActive(view, cfg)) return { rateInitial: null, rateOverrides: [], warning: null };
   const from = rateFrameStart(view, cfg, importIso);
-  const expected = rateAfter(view, cfg, importIso);
-  if (from === rateIso(view.disbursedDate) || (cfg.applyFrom && from <= cfg.applyFrom)) {
-    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, expected) ? null : { expected, fileRate: rate } };
+  if (from === rateIso(view.disbursedDate)) {
+    const first = rateAfter(view, cfg, importIso);
+    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, first) ? null : { expected: first, fileRate: rate } };
   }
-  if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  const mine = keep.rateOverrides.find((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) === from && Number(o && o.rate) > 0);
+  const early = !!cfg.applyFrom && from <= cfg.applyFrom;
+  const table = early ? rateTableAt(cfg, from, rateClassOf(view)) : null;
+  const expected = mine ? Number(mine.rate) : table || rateAfter(view, cfg, importIso);
+  const same = rateSame(rate, expected);
+  if (same && (mine || !early)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
   const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
-  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
+  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: same ? null : { expected, fileRate: rate } };
+}
+
+function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, fileRate: any): any {
+  const rateInitial = Number(prevRate);
+  const fileNow = Number(fileRate);
+  const view = { ...contract, rateInitial, rateAdjustOff: false };
+  if (!(rateInitial > 0) || !(fileNow > 0) || !rateActive(view, cfg)) return null;
+  const from = rateFrameStart(view, cfg, todayIso);
+  if (from === rateIso(view.disbursedDate)) return null;
+  const rateOverrides = Array.isArray(view.rateOverrides) ? view.rateOverrides : [];
+  if (rateSame(rateAfter(view, cfg, todayIso), fileNow)) return { rateInitial, rateOverrides };
+  const others = rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
+  return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-12) };
 }
 // </rate-core>
 
@@ -302,6 +333,7 @@ function rateView(row: any): any {
     hasCollateral: !!row.has_collateral && ['01', '02', '04', '06'].includes(String(row.collateral_type || '')),
     collateralType: row.collateral_type || null,
     rateInitial: row.rate_initial, rateOverrides: row.rate_overrides, rateAdjustMonths: row.rate_adjust_months, rateAdjustOff: !!row.rate_adjust_off,
+    rateFixedMonths: row.rate_fixed_months,
   };
 }
 

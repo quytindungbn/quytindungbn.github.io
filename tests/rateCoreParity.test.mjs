@@ -27,7 +27,7 @@ test('khối tính lãi theo kỳ điều chỉnh trong 2 Edge Function giống 
 test('hai Edge Function đọc cột hợp đồng đúng tên khi dựng dữ liệu tính lãi', () => {
   for (const file of ['create-account', 'send-due-reminders']) {
     const src = read(`../supabase/functions/${file}/index.ts`);
-    for (const col of ['disbursed_date', 'due_date', 'interest_rate', 'interest_paid_until', 'has_collateral', 'collateral_type', 'rate_initial', 'rate_overrides', 'rate_adjust_months', 'rate_adjust_off']) {
+    for (const col of ['disbursed_date', 'due_date', 'interest_rate', 'interest_paid_until', 'has_collateral', 'collateral_type', 'rate_initial', 'rate_overrides', 'rate_adjust_months', 'rate_adjust_off', 'rate_fixed_months']) {
       assert.match(src.slice(src.indexOf('function rateView')), new RegExp(`row\\.${col}\\b`), `${file}: rateView thiếu ${col}`);
     }
   }

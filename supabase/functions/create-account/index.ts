@@ -314,6 +314,17 @@ function rateMonthsOf(contract: any, cfg: any): number {
   return cfg && cfg.defaultMonths ? cfg.defaultMonths : 6;
 }
 
+function rateFixedOf(contract: any): number {
+  const f = Number(contract && contract.rateFixedMonths);
+  return Number.isInteger(f) && f >= 1 && f <= 120 ? f : 0;
+}
+
+function rateMarkMonths(contract: any, cfg: any, k: number): number {
+  const fixed = rateFixedOf(contract);
+  const months = rateMonthsOf(contract, cfg);
+  return fixed ? fixed + (k - 1) * months : k * months;
+}
+
 function rateActive(contract: any, cfg: any): boolean {
   return !!cfg && cfg.enabled && cfg.table.length > 0 && !!contract && !contract.rateAdjustOff
     && rateClassOf(contract) !== 'fixed' && !!rateIso(contract.disbursedDate);
@@ -323,10 +334,9 @@ function rateScheduleDates(contract: any, cfg: any, untilIso: string): string[] 
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
   const limit = due && due < untilIso ? due : untilIso;
-  const months = rateMonthsOf(contract, cfg);
   const out: string[] = [];
   for (let k = 1; k <= 1200; k++) {
-    const d = rateAddMonths(start, k * months);
+    const d = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
     if (d > limit) break;
     out.push(d);
   }
@@ -435,13 +445,16 @@ function rateNext(contract: any, cfg: any, todayIso: string): any {
   if (!rateActive(contract, cfg)) return null;
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
-  const months = rateMonthsOf(contract, cfg);
+  const fixed = rateFixedOf(contract);
   const cls = rateClassOf(contract);
   const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
-    const date = rateAddMonths(start, k * months);
+    const date = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
     if (due && date > due) return null;
-    if (date > floor) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+    if (date > floor) {
+      const first = k === 1 && fixed > 0;
+      return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months: first ? fixed : rateMonthsOf(contract, cfg), fixed: first, cls, newRate: rateTableAt(cfg, date, cls) };
+    }
   }
   return null;
 }
@@ -474,13 +487,31 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
   if (!rateActive(view, cfg)) return { rateInitial: null, rateOverrides: [], warning: null };
   const from = rateFrameStart(view, cfg, importIso);
-  const expected = rateAfter(view, cfg, importIso);
-  if (from === rateIso(view.disbursedDate) || (cfg.applyFrom && from <= cfg.applyFrom)) {
-    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, expected) ? null : { expected, fileRate: rate } };
+  if (from === rateIso(view.disbursedDate)) {
+    const first = rateAfter(view, cfg, importIso);
+    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, first) ? null : { expected: first, fileRate: rate } };
   }
-  if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  const mine = keep.rateOverrides.find((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) === from && Number(o && o.rate) > 0);
+  const early = !!cfg.applyFrom && from <= cfg.applyFrom;
+  const table = early ? rateTableAt(cfg, from, rateClassOf(view)) : null;
+  const expected = mine ? Number(mine.rate) : table || rateAfter(view, cfg, importIso);
+  const same = rateSame(rate, expected);
+  if (same && (mine || !early)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
   const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
-  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
+  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: same ? null : { expected, fileRate: rate } };
+}
+
+function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, fileRate: any): any {
+  const rateInitial = Number(prevRate);
+  const fileNow = Number(fileRate);
+  const view = { ...contract, rateInitial, rateAdjustOff: false };
+  if (!(rateInitial > 0) || !(fileNow > 0) || !rateActive(view, cfg)) return null;
+  const from = rateFrameStart(view, cfg, todayIso);
+  if (from === rateIso(view.disbursedDate)) return null;
+  const rateOverrides = Array.isArray(view.rateOverrides) ? view.rateOverrides : [];
+  if (rateSame(rateAfter(view, cfg, todayIso), fileNow)) return { rateInitial, rateOverrides };
+  const others = rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
+  return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-12) };
 }
 // </rate-core>
 
@@ -491,6 +522,7 @@ function rateView(row: any): any {
     hasCollateral: !!row.has_collateral && ['01', '02', '04', '06'].includes(String(row.collateral_type || '')),
     collateralType: row.collateral_type || null,
     rateInitial: row.rate_initial, rateOverrides: row.rate_overrides, rateAdjustMonths: row.rate_adjust_months, rateAdjustOff: !!row.rate_adjust_off,
+    rateFixedMonths: row.rate_fixed_months,
   };
 }
 
@@ -757,6 +789,7 @@ const CONTRACT_WRITE_COLS = [
   'loan_purpose', 'heir_name', 'agreement_code', 'installment_schedule',
 ];
 const RATE_COLS = ['rate_initial', 'rate_overrides', 'rate_adjust_months', 'rate_adjust_off'];
+const RATE_FIXED_COL = 'rate_fixed_months';
 const CUSTOMER_PROFILE_COLS = ['name', 'phone', 'address', 'xom', 'thon', 'xa', 'tinh'];
 type FieldKind = 'money' | 'date' | 'percent' | 'text' | 'yesno' | 'schedule';
 const CONTRACT_FIELD_META: Record<string, { label: string; kind: FieldKind }> = {
@@ -2331,6 +2364,12 @@ Deno.serve(async (req) => {
     if (!orgRow) return json({ ok: false, reason: 'Không tìm thấy thông tin quỹ.' }, 500);
     const hasApplyFrom = 'rate_apply_from' in orgRow;
     const oldApplyFrom = hasApplyFrom ? String(orgRow.rate_apply_from || '').slice(0, 10) : '';
+    const oldDefault = Number(orgRow.rate_default_months);
+    const defaultChanged = Number.isInteger(oldDefault) && oldDefault >= 1 && oldDefault !== defaultMonths;
+    if (defaultChanged) {
+      const { error: freezeErr } = await admin.from('contracts').update({ rate_adjust_months: oldDefault }).is('rate_adjust_months', null);
+      if (freezeErr) return json({ ok: false, reason: 'Chưa giữ nguyên được kỳ điều chỉnh của các hợp đồng đã có nên chưa đổi mặc định. Thử lại sau.' }, 500);
+    }
     const orgPatch: Record<string, unknown> = { rate_auto_adjust: enabled, rate_default_months: defaultMonths };
     if (hasApplyFrom && applyFrom !== undefined) orgPatch.rate_apply_from = applyFrom;
     const { error: orgErr } = await admin.from('orgs').update(orgPatch).eq('id', orgRow.id);
@@ -2355,6 +2394,7 @@ Deno.serve(async (req) => {
       }
     }
     for (const [d, r] of next) if (!before.has(d)) changes.push(`thêm mức **${viDateText(d)}** (${pair(r.rate_secured, r.rate_unsecured)})`);
+    if (defaultChanged) changes.push(`đổi mặc định từ **${oldDefault}** sang **${defaultMonths}** tháng (chỉ áp cho hợp đồng nhập mới, hợp đồng đã có giữ nguyên **${oldDefault} tháng**)`);
     if (hasApplyFrom && applyFrom !== undefined && (applyFrom || '') !== oldApplyFrom) {
       changes.push(`đổi ngày bắt đầu điều chỉnh từ **${oldApplyFrom ? viDateText(oldApplyFrom) : 'không giới hạn'}** sang **${applyFrom ? viDateText(applyFrom) : 'không giới hạn'}**`);
     }
@@ -2362,7 +2402,7 @@ Deno.serve(async (req) => {
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-rate-table',
       `Cập nhật Bảng lãi suất: ${shown || 'không đổi mức nào'} — còn **${next.size} mức**, tự động điều chỉnh **${enabled ? 'bật' : 'tắt'}**, mặc định mỗi **${defaultMonths} tháng**`);
     return json({
-      ok: true, enabled, defaultMonths,
+      ok: true, enabled, defaultMonths, frozenMonths: defaultChanged ? oldDefault : null,
       ...(hasApplyFrom ? { applyFrom: applyFrom !== undefined ? applyFrom : (oldApplyFrom || null) } : {}),
       rows: (saved || []).map((r: any) => ({ from: dateOf(r), secured: Number(r.rate_secured), unsecured: Number(r.rate_unsecured) })),
     });
@@ -2376,22 +2416,47 @@ Deno.serve(async (req) => {
     if (months !== null && (!Number.isInteger(months) || months < 1 || months > 120)) {
       return json({ ok: false, reason: 'Số tháng điều chỉnh phải từ 1 đến 120.' }, 400);
     }
+    let fixedIn: number | null | undefined = undefined;
+    if (body.fixedMonths !== undefined) {
+      fixedIn = body.fixedMonths === null || body.fixedMonths === '' ? null : Number(body.fixedMonths);
+      if (fixedIn !== null && (!Number.isInteger(fixedIn) || fixedIn < 1 || fixedIn > 120)) {
+        return json({ ok: false, reason: 'Số tháng cố định lãi suất phải từ 1 đến 120.' }, 400);
+      }
+    }
+    let prevIn: number | null | undefined = undefined;
+    if (body.prevRate !== undefined) {
+      prevIn = body.prevRate === null || body.prevRate === '' ? null : Math.round(Number(body.prevRate) * 10000) / 10000;
+      if (prevIn !== null && !(prevIn > 0 && prevIn < 100)) return json({ ok: false, reason: 'Lãi suất trước mốc phải lớn hơn 0 và nhỏ hơn 100.' }, 400);
+    }
     const off = body.off === true;
     const { data: ct } = await admin.from('contracts').select('*').eq('id', contractId).maybeSingle();
     if (!ct) return json({ ok: false, reason: 'Không tìm thấy hợp đồng.' }, 404);
     if (!('rate_adjust_off' in ct)) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
+    const hasFixedCol = 'rate_fixed_months' in ct;
+    if (fixedIn != null && !hasFixedCol) return json({ ok: false, reason: 'Chưa chạy SQL kỳ cố định lãi suất trên Supabase (docs mục 10.141).' }, 500);
     const patch: Record<string, unknown> = { rate_adjust_months: months, rate_adjust_off: off };
+    if (hasFixedCol && fixedIn !== undefined) patch.rate_fixed_months = fixedIn;
+    const fixedNow: number | null = hasFixedCol ? (fixedIn !== undefined ? fixedIn : (ct.rate_fixed_months ?? null)) : null;
     if (!!ct.rate_adjust_off !== off) { patch.rate_initial = null; patch.rate_overrides = []; }
+    if (prevIn !== undefined && !off) {
+      if (prevIn === null) { patch.rate_initial = null; patch.rate_overrides = []; }
+      else {
+        const planCfg = await loadRateConfig();
+        const planned = ratePlanPrev({ ...rateView(ct), rateAdjustMonths: months, rateFixedMonths: fixedNow, rateOverrides: 'rate_overrides' in patch ? [] : ct.rate_overrides }, planCfg, rateIso(new Date()), prevIn, ct.interest_rate);
+        if (!planned) return json({ ok: false, reason: 'Hợp đồng này chưa qua mốc điều chỉnh nào, hoặc không tự điều chỉnh, nên chưa có lãi suất trước mốc để đặt.' }, 409);
+        patch.rate_initial = planned.rateInitial; patch.rate_overrides = planned.rateOverrides;
+      }
+    }
     const { error } = await admin.from('contracts').update(patch).eq('id', contractId);
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
     const { data: owner } = await admin.from('customers').select('name').eq('id', ct.customer_id).maybeSingle();
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-contract-rate',
-      `Lãi suất hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${off ? 'tắt tự điều chỉnh, dùng đúng lãi suất trong file' : `tự điều chỉnh mỗi **${months ? `${months} tháng` : 'mặc định'}**`}`);
+      `Lãi suất hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${off ? 'tắt tự điều chỉnh, dùng đúng lãi suất trong file' : `${fixedNow ? `cố định lãi suất **${fixedNow} tháng** đầu rồi ` : ''}tự điều chỉnh mỗi **${months ? `${months} tháng` : 'mặc định'}**${prevIn ? `; lãi các ngày trước mốc gần nhất tính **${prevIn}%**` : prevIn === null ? '; bỏ lãi riêng trước mốc' : ''}`}`);
     return json({
       ok: true,
       contract: {
-        id: contractId, rateAdjustMonths: months, rateAdjustOff: off,
-        rateInitial: 'rate_initial' in patch ? null : (ct.rate_initial ?? null), rateOverrides: 'rate_overrides' in patch ? [] : (ct.rate_overrides || []),
+        id: contractId, rateAdjustMonths: months, rateAdjustOff: off, rateFixedMonths: fixedNow,
+        rateInitial: 'rate_initial' in patch ? patch.rate_initial : (ct.rate_initial ?? null), rateOverrides: 'rate_overrides' in patch ? patch.rate_overrides : (ct.rate_overrides || []),
       },
     });
   }
@@ -2891,17 +2956,20 @@ Deno.serve(async (req) => {
       }
     }
 
-    const [schemaCheck, historyNotReady, [{ data: allCustomers, error: customersError }, { data: allContracts, error: contractsError }], rateProbe, rateCfg] = await Promise.all([
+    const [schemaCheck, historyNotReady, [{ data: allCustomers, error: customersError }, { data: allContracts, error: contractsError }], rateProbe, fixedProbe, rateCfg] = await Promise.all([
       admin.from('contracts').select('id, collateral_type, loan_term, loan_purpose, heir_name').limit(1),
       isPreview ? Promise.resolve(null) : importHistoryReady(),
       Promise.all([readAll('customers'), readAll('contracts')]),
       admin.from('contracts').select('id, rate_initial, rate_overrides, rate_adjust_months, rate_adjust_off').limit(1),
+      admin.from('contracts').select('rate_fixed_months').limit(1),
       loadRateConfig(),
     ]);
     const rateReady = !rateProbe.error;
+    const fixedReady = rateReady && !fixedProbe.error;
+    const newContractMonths = rateCfg ? rateCfg.defaultMonths : null;
     const todayIso = rateIso(new Date());
     const rateWarnings: any[] = [];
-    const writeCols = rateReady ? [...CONTRACT_WRITE_COLS, ...RATE_COLS] : CONTRACT_WRITE_COLS;
+    const writeCols = rateReady ? [...CONTRACT_WRITE_COLS, ...RATE_COLS, ...(fixedReady ? [RATE_FIXED_COL] : [])] : CONTRACT_WRITE_COLS;
 
     if (schemaCheck.error) return json({ ok: false, reason: 'Chưa cập nhật cấu trúc bảng contracts trên Supabase; chưa thay đổi dữ liệu.' }, 500);
     if (historyNotReady) return json({ ok: false, reason: historyNotReady }, 500);
@@ -3029,7 +3097,8 @@ Deno.serve(async (req) => {
         const plan = ratePlanImport(ct ? rateView(ct) : null, contractRow.interest_rate, rateCfg, todayIso);
         Object.assign(contractRow, {
           rate_initial: plan.rateInitial, rate_overrides: plan.rateOverrides,
-          rate_adjust_months: ct ? (ct.rate_adjust_months ?? null) : null, rate_adjust_off: ct ? !!ct.rate_adjust_off : false,
+          rate_adjust_months: ct ? (ct.rate_adjust_months ?? null) : newContractMonths, rate_adjust_off: ct ? !!ct.rate_adjust_off : false,
+          ...(fixedReady ? { rate_fixed_months: ct ? (ct.rate_fixed_months ?? null) : null } : {}),
         });
         if (plan.warning) rateWarnings.push({ code, name: cust.name || '', cccd, fileRate: plan.warning.fileRate, expectedRate: plan.warning.expected, oldRate: Number(ct.interest_rate) });
       }

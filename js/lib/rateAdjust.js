@@ -67,6 +67,17 @@ function rateMonthsOf(contract, cfg) {
   return cfg && cfg.defaultMonths ? cfg.defaultMonths : 6;
 }
 
+function rateFixedOf(contract) {
+  const f = Number(contract && contract.rateFixedMonths);
+  return Number.isInteger(f) && f >= 1 && f <= 120 ? f : 0;
+}
+
+function rateMarkMonths(contract, cfg, k) {
+  const fixed = rateFixedOf(contract);
+  const months = rateMonthsOf(contract, cfg);
+  return fixed ? fixed + (k - 1) * months : k * months;
+}
+
 function rateActive(contract, cfg) {
   return !!cfg && cfg.enabled && cfg.table.length > 0 && !!contract && !contract.rateAdjustOff
     && rateClassOf(contract) !== 'fixed' && !!rateIso(contract.disbursedDate);
@@ -76,10 +87,9 @@ function rateScheduleDates(contract, cfg, untilIso) {
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
   const limit = due && due < untilIso ? due : untilIso;
-  const months = rateMonthsOf(contract, cfg);
   const out = [];
   for (let k = 1; k <= 1200; k++) {
-    const d = rateAddMonths(start, k * months);
+    const d = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
     if (d > limit) break;
     out.push(d);
   }
@@ -188,13 +198,16 @@ function rateNext(contract, cfg, todayIso) {
   if (!rateActive(contract, cfg)) return null;
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
-  const months = rateMonthsOf(contract, cfg);
+  const fixed = rateFixedOf(contract);
   const cls = rateClassOf(contract);
   const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
-    const date = rateAddMonths(start, k * months);
+    const date = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
     if (due && date > due) return null;
-    if (date > floor) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+    if (date > floor) {
+      const first = k === 1 && fixed > 0;
+      return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months: first ? fixed : rateMonthsOf(contract, cfg), fixed: first, cls, newRate: rateTableAt(cfg, date, cls) };
+    }
   }
   return null;
 }
@@ -227,13 +240,31 @@ function ratePlanImport(existing, fileRate, cfg, importIso) {
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
   if (!rateActive(view, cfg)) return { rateInitial: null, rateOverrides: [], warning: null };
   const from = rateFrameStart(view, cfg, importIso);
-  const expected = rateAfter(view, cfg, importIso);
-  if (from === rateIso(view.disbursedDate) || (cfg.applyFrom && from <= cfg.applyFrom)) {
-    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, expected) ? null : { expected, fileRate: rate } };
+  if (from === rateIso(view.disbursedDate)) {
+    const first = rateAfter(view, cfg, importIso);
+    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, first) ? null : { expected: first, fileRate: rate } };
   }
-  if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  const mine = keep.rateOverrides.find((o) => rateFrameStart(view, cfg, rateIso(o && o.from)) === from && Number(o && o.rate) > 0);
+  const early = !!cfg.applyFrom && from <= cfg.applyFrom;
+  const table = early ? rateTableAt(cfg, from, rateClassOf(view)) : null;
+  const expected = mine ? Number(mine.rate) : table || rateAfter(view, cfg, importIso);
+  const same = rateSame(rate, expected);
+  if (same && (mine || !early)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
   const others = keep.rateOverrides.filter((o) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
-  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
+  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: same ? null : { expected, fileRate: rate } };
+}
+
+function ratePlanPrev(contract, cfg, todayIso, prevRate, fileRate) {
+  const rateInitial = Number(prevRate);
+  const fileNow = Number(fileRate);
+  const view = { ...contract, rateInitial, rateAdjustOff: false };
+  if (!(rateInitial > 0) || !(fileNow > 0) || !rateActive(view, cfg)) return null;
+  const from = rateFrameStart(view, cfg, todayIso);
+  if (from === rateIso(view.disbursedDate)) return null;
+  const rateOverrides = Array.isArray(view.rateOverrides) ? view.rateOverrides : [];
+  if (rateSame(rateAfter(view, cfg, todayIso), fileNow)) return { rateInitial, rateOverrides };
+  const others = rateOverrides.filter((o) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
+  return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-12) };
 }
 // </rate-core>
 
@@ -244,8 +275,8 @@ export const RATE_APPLY_FROM_FALLBACK = '2026-12-01';
 export const RECENT_ADJUST_DAYS = 30;
 
 export {
-  rateIso, rateDayNo, rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateMonthsOf, rateActive, rateScheduleDates,
-  rateEvents, rateFrameStart, rateAfter, rateSegments, rateInterest, rateNext, rateLast, ratePlanImport, rateSame,
+  rateIso, rateDayNo, rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateMonthsOf, rateFixedOf, rateMarkMonths, rateActive, rateScheduleDates,
+  rateEvents, rateFrameStart, rateAfter, rateSegments, rateInterest, rateNext, rateLast, ratePlanImport, ratePlanPrev, rateSame,
 };
 
 export function interestSegments(contract, cfg, asOf = new Date()) {
@@ -260,13 +291,18 @@ export function currentRate(contract, cfg, asOf = new Date()) {
   return rateAfter(contract, cfg, rateIso(asOf));
 }
 
+export function rateUnpaidBefore(contract, last) {
+  const paid = rateIso(contract && contract.interestPaidUntil);
+  return !!(last && paid && paid < last.date);
+}
+
 export function rateChip(contract, cfg, asOf = new Date()) {
   const cls = rateClassOf(contract);
   if (cls === 'fixed') return { kind: 'fixed', cls };
   if (!rateActive(contract, cfg)) return { kind: 'off', cls };
   const today = rateIso(asOf);
   const last = rateLast(contract, cfg, today);
-  if (last && rateDayNo(today) - rateDayNo(last.date) <= RECENT_ADJUST_DAYS) {
+  if (last && (rateDayNo(today) - rateDayNo(last.date) <= RECENT_ADJUST_DAYS || rateUnpaidBefore(contract, last))) {
     return { kind: 'done', cls, last, next: rateNext(contract, cfg, today) };
   }
   const next = rateNext(contract, cfg, today);

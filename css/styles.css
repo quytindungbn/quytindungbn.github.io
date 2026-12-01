@@ -3652,6 +3652,7 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rt-add i { width: 24px; height: 24px; border-radius: 50%; background: #0f6f61; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
 .rt-add svg { width: 13px; height: 13px; }
 .rt-def { display: flex; align-items: center; gap: 8px; font: 500 13px var(--lux-sans); color: var(--text-muted); }
+.rt-defnote { margin: 8px 0 0; font: 500 12px/1.4 var(--lux-sans); color: var(--text-muted); }
 .rt-from { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 12px; font: 500 13px var(--lux-sans); color: var(--text-muted); }
 .rt-from small { flex-basis: 100%; font: 500 12px/1.4 var(--lux-sans); color: var(--text-muted); }
 .rt-soon { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid #eef3f0; font: 500 13px/1.35 var(--lux-sans); color: #7a5d1c; }
@@ -3717,6 +3718,9 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rp-oth { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 999px; background: #fff; }
 .rp-oth input { width: 34px; padding: 0; border: 0; outline: 0; background: transparent; font: 700 13px var(--lux-sans); text-align: center; }
 .rp-oth em { font: 500 12px var(--lux-sans); font-style: normal; color: var(--text-muted); }
+.rp-oth.w input { width: 54px; }
+.rp-hint { flex-basis: 100%; margin: 6px 0 0; font: 500 12px/1.45 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
+.rp-hint b { color: var(--cd-ink, #14352d); font-weight: 700; }
 .rp-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: 500 12.5px/1.45 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
 .rp-note svg { flex: none; width: 15px; height: 15px; margin-top: 1px; color: #0f6f61; }
 .rp-note b { color: var(--cd-ink, #14352d); font-weight: 700; }

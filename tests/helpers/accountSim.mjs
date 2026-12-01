@@ -77,7 +77,7 @@ export async function createAccountSim({ source } = {}) {
     const row = {
       principal: 100e6, balance: 100e6, interest_rate: 6.6, due_date: '2028-05-22', installment_schedule: null, has_collateral: false, collateral_type: null,
       collateral_value: 0, loan_term: null, loan_purpose: null, heir_name: null, agreement_code: null, interest_paid_until: '2026-10-22',
-      rate_initial: null, rate_overrides: [], rate_adjust_months: null, rate_adjust_off: false, ...ct,
+      rate_initial: null, rate_overrides: [], rate_adjust_months: null, rate_adjust_off: false, rate_fixed_months: null, ...ct,
     };
     sim.tables.contracts.push(row);
     return row;

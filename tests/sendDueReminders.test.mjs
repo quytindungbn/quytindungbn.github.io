@@ -635,3 +635,18 @@ test('lãi trong tin Zalo theo Bảng lãi suất: đổi lãi giữa kỳ tính
   await misdated.invoke();
   assert.deepEqual(lai(misdated), ['568000'], 'mức ghi đè theo file lưu ngày giữa khung (20/10) vẫn tính từ đầu khung (04/10): 30 ngày × 7% + 31 ngày × 6,6%');
 });
+
+test('lãi trong tin Zalo theo kỳ cố định lãi ưu đãi: cố định 5 tháng rồi mỗi 3 tháng → đổi lãi đúng mốc 04/10; không đặt kỳ cố định thì đổi từ mốc 3 tháng', { skip }, async (t) => {
+  const lai = (sim) => sim.zalo.calls.map((c) => c.data.LAI_PHAI_TRA.replace(/\D/g, ''));
+  const make = async (extra) => {
+    const sim = await newSim(t);
+    sim.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+    const d = sim.addDue(1, { disbursed_date: '2026-05-04', interest_paid_until: '2026-09-04', interest_rate: 6.6, rate_adjust_months: 3 });
+    Object.assign(d.contract, extra);
+    await sim.invoke();
+    return lai(sim);
+  };
+  assert.deepEqual(await make({ rate_fixed_months: 5 }), ['710000'], 'ưu đãi 6,6% đến hết 04/10 (30 ngày), từ 05/10 tính 10,34% (31 ngày)');
+  assert.deepEqual(await make({}), ['864000'], 'không đặt kỳ cố định: mốc 04/08 đã qua, cả 61 ngày tính 10,34%');
+  assert.deepEqual(await make({ rate_fixed_months: null }), ['864000']);
+});
