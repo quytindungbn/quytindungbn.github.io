@@ -210,6 +210,7 @@ export function listRateRows() { return (getRateConfig()?.table || []).map((r) =
 export function getRateApplyFrom() { return (state && state.org && state.org.rateApplyFrom) || ''; }
 
 export async function saveRateTable({ enabled, defaultMonths, rows, applyFrom }) {
+  const beforeMonths = Number(state.org?.rateDefaultMonths) || 0;
   const session = getSession();
   const res = await callCreateAccountFunction(session?.sbToken, {
     type: 'save-rate-table', enabled: !!enabled, defaultMonths: Number(defaultMonths),
@@ -224,6 +225,9 @@ export async function saveRateTable({ enabled, defaultMonths, rows, applyFrom })
   state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, applyFrom: state.org?.rateApplyFrom, table: res.rows });
   if (res.frozenMonths) for (const ct of state.contracts) if (ct.rateAdjustMonths == null) ct.rateAdjustMonths = Number(res.frozenMonths);
   notify();
+  if (beforeMonths && Number(res.defaultMonths) !== beforeMonths && !('frozenMonths' in res)) {
+    throw new Error('Đã lưu mặc định mới nhưng máy chủ chưa phải bản mới nên hợp đồng đã có có thể cũng đổi theo. Hãy deploy lại Edge Function create-account (docs mục 10.141) rồi kiểm tra.');
+  }
   return state.rateConfig;
 }
 

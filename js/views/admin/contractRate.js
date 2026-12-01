@@ -45,9 +45,10 @@ function prevContext(contract, draft, cfg, today) {
   const base = { ...contract, rateAdjustMonths: draft.months, rateAdjustOff: false, rateFixedMonths: fixed || null };
   const frame = rateActive(base, cfg) ? rateFrameStart(base, cfg, today) : '';
   const paid = rateIso(contract.interestPaidUntil);
-  const straddle = !!frame && frame > rateIso(contract.disbursedDate) && !!paid && paid < frame;
+  const marked = !!frame && frame > rateIso(contract.disbursedDate);
+  const straddle = marked && !!paid && paid < frame;
   const saved = prevSavedOf(contract);
-  return { base, frame, paid, straddle, saved, show: !draft.off && (straddle || saved) };
+  return { base, frame, paid, straddle, saved, show: !draft.off && marked && (straddle || saved) };
 }
 
 function panelHtml(contract, draft) {
