@@ -290,14 +290,6 @@ export function currentRate(contract, cfg, asOf = new Date()) {
   return rateAfter(contract, cfg, rateIso(asOf));
 }
 
-export function rateStraddle(contract, cfg, asOf = new Date()) {
-  if (!rateActive(contract, cfg)) return { frame: '', paid: '', straddle: false };
-  const frame = rateFrameStart(contract, cfg, rateIso(asOf));
-  const paid = rateIso(contract.interestPaidUntil);
-  const marked = !!frame && frame > rateIso(contract.disbursedDate);
-  return { frame: marked ? frame : '', paid, straddle: marked && !!paid && paid < frame };
-}
-
 export function rateUnpaidBefore(contract, last) {
   const paid = rateIso(contract && contract.interestPaidUntil);
   return !!(last && paid && paid < last.date);

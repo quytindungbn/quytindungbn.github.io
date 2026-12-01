@@ -16,8 +16,7 @@ function chipOf(contract) {
   if (chip.kind === 'soon') return { kind: 'soon', html: `<i class="rr-chip soon">${icon('clock')}<span><span class="lg">Điều chỉnh </span>${isoToVi(chip.next.date)}</span></i>`, open: true };
   if (!cfg || !cfg.enabled || !cfg.table.length) return { kind: 'none', html: '', open: false };
   if (contract.rateAdjustOff) return { kind: 'off', html: `<i class="rr-chip fixed">${icon('lock')}<span>Tắt <span class="lg">điều chỉnh</span></span></i>`, open: true };
-  if (contract.rateFixedMonths || S.contractRateStraddle(contract).straddle) return { kind: 'end', html: `<i class="rr-chip fixed">${icon('clock')}<span>Hết <span class="lg">kỳ điều chỉnh</span></span></i>`, open: true };
-  return { kind: 'none', html: '', open: false };
+  return { kind: 'end', html: `<i class="rr-chip fixed">${icon('clock')}<span>Hết <span class="lg">kỳ điều chỉnh</span></span></i>`, open: true };
 }
 
 export function rateRowHtml(contract) {

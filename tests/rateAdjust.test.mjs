@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateScheduleDates, rateAfter, rateSegments, rateInterest, rateNext, rateLast,
-  ratePlanImport, ratePlanPrev, rateFrameStart, rateFixedOf, rateMarkMonths, rateStraddle, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays,
+  ratePlanImport, ratePlanPrev, rateFrameStart, rateFixedOf, rateMarkMonths, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays,
 } from '../js/lib/rateAdjust.js';
 
 const cfgOf = (table, extra = {}) => rateConfigOf({ table, ...extra });
@@ -441,15 +441,4 @@ test('mốc trùng ngày đến hạn thì bỏ hẳn: không hiện, không tí
   assert.equal(rateNext(sameTerm, cfg, '2026-12-01'), null);
   const plan = ratePlanImport(loan(), 7, cfg, '2027-03-10');
   assert.equal(plan.rateOverrides[0].from, '2026-08-25', 'đầu khung là mốc trước đó, không phải mốc trùng ngày đến hạn');
-});
-
-test('khách chưa trả lãi tới mốc đã qua (rateStraddle): đúng khi đã qua mốc và ngày trả lãi trước mốc', () => {
-  const cfg = cfgOf([ROW('2026-07-01', 10.34, 10.95)]);
-  const c = contract({ disbursedDate: '2026-02-25', dueDate: '2027-02-25', interestPaidUntil: '2026-07-12' });
-  assert.deepEqual(rateStraddle(c, cfg, D('2026-12-01')), { frame: '2026-08-25', paid: '2026-07-12', straddle: true });
-  assert.equal(rateStraddle({ ...c, interestPaidUntil: '2026-09-01' }, cfg, D('2026-12-01')).straddle, false, 'đã trả lãi qua mốc');
-  assert.equal(rateStraddle({ ...c, interestPaidUntil: '2026-08-25' }, cfg, D('2026-12-01')).straddle, false, 'trả đến đúng ngày mốc: không còn ngày nào tính mức trước');
-  assert.equal(rateStraddle({ ...c, disbursedDate: '2026-10-01', dueDate: '2028-10-01' }, cfg, D('2026-12-01')).frame, '', 'chưa qua mốc nào');
-  assert.equal(rateStraddle({ ...c, dueDate: '2026-08-25' }, cfg, D('2026-12-01')).frame, '', 'mốc trùng ngày đến hạn đã bỏ');
-  assert.equal(rateStraddle(c, cfgOf([]), D('2026-12-01')).straddle, false, 'chưa có Bảng lãi suất');
 });
