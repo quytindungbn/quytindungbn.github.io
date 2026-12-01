@@ -606,4 +606,11 @@ test('lãi trong tin Zalo theo Bảng lãi suất: đổi lãi giữa kỳ tính
   Object.assign(sv.contract, { has_collateral: true, collateral_type: '06' });
   await savings.invoke();
   assert.deepEqual(lai(savings), ['552000'], 'sổ tiết kiệm giữ nguyên lãi');
+
+  const misdated = await newSim(t);
+  misdated.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  const md = due(misdated);
+  Object.assign(md.contract, { rate_initial: 7, rate_overrides: [{ from: '2026-10-20', rate: 6.6 }] });
+  await misdated.invoke();
+  assert.deepEqual(lai(misdated), ['568000'], 'mức ghi đè theo file lưu ngày giữa khung (20/10) vẫn tính từ đầu khung (04/10): 30 ngày × 7% + 31 ngày × 6,6%');
 });

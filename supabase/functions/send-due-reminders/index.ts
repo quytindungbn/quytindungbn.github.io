@@ -143,6 +143,11 @@ function rateScheduleDates(contract: any, cfg: any, untilIso: string): string[] 
   return out;
 }
 
+function rateFrameStart(contract: any, cfg: any, iso: string): string {
+  const marks = rateScheduleDates(contract, cfg, iso);
+  return marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate);
+}
+
 function rateEvents(contract: any, cfg: any, untilIso: string): any[] {
   const cls = rateClassOf(contract);
   const events: any[] = [];
@@ -152,8 +157,9 @@ function rateEvents(contract: any, cfg: any, untilIso: string): any[] {
   }
   const overrides = Array.isArray(contract.rateOverrides) ? contract.rateOverrides : [];
   for (const o of overrides) {
-    const date = rateIso(o && o.from);
+    const from = rateIso(o && o.from);
     const rate = Number(o && o.rate);
+    const date = from ? rateFrameStart(contract, cfg, from) : '';
     if (date && date <= untilIso && rate > 0) events.push({ date, rate, kind: 'file' });
   }
   return events.sort((a: any, b: any) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === b.kind ? 0 : a.kind === 'table' ? -1 : 1));
@@ -275,13 +281,12 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   const rateInitial = keep.rateInitial || Number(existing.interestRate);
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
   if (!rateActive(view, cfg)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  const from = rateFrameStart(view, cfg, importIso);
+  if (from === rateIso(view.disbursedDate)) return { rateInitial: null, rateOverrides: [], warning: null };
   const expected = rateAfter(view, cfg, importIso);
   if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
-  const lastOverride = keep.rateOverrides.reduce((m: string, o: any) => (rateIso(o && o.from) > m ? rateIso(o.from) : m), '');
-  const passed = rateEvents({ ...view, rateOverrides: [] }, cfg, importIso).filter((e: any) => e.date > lastOverride);
-  const from = passed.length ? passed[passed.length - 1].date : importIso;
-  const rateOverrides = [...keep.rateOverrides, { from, rate }].slice(-12);
-  return { rateInitial, rateOverrides, warning: { expected, fileRate: rate } };
+  const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
+  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
 }
 // </rate-core>
 

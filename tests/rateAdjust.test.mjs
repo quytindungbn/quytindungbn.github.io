@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateScheduleDates, rateAfter, rateSegments, rateInterest, rateNext, rateLast,
-  ratePlanImport, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays,
+  ratePlanImport, rateFrameStart, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays,
 } from '../js/lib/rateAdjust.js';
 
 const cfgOf = (table, extra = {}) => rateConfigOf({ table, ...extra });
@@ -200,8 +200,66 @@ test('nhập file: lãi đổi khác bảng → lấy theo file (tính từ mố
   const stored = contract({ interestRate: 10, rateInitial: 6.6, rateOverrides: plan.rateOverrides, interestPaidUntil: '2026-11-15' });
   assert.deepEqual(rateSegments(stored, cfg, '2026-12-05'), [{ days: 7, rate: 6.6 }, { days: 13, rate: 10 }]);
   const again = ratePlanImport(stored, 10.2, cfg, '2027-01-10');
-  assert.deepEqual(again.rateOverrides, [{ from: '2026-11-22', rate: 10 }, { from: '2027-01-10', rate: 10.2 }], 'lãi đổi giữa kỳ (không phải mốc) → tính từ ngày nhập');
+  assert.deepEqual(again.rateOverrides, [{ from: '2026-11-22', rate: 10.2 }], 'nhập lại giữa khung: thay mức của chính khung đó, không tính từ ngày nhập');
   assert.deepEqual(again.warning, { expected: 10, fileRate: 10.2 });
+  const next = ratePlanImport(contract({ ...stored, interestRate: 10.2, rateOverrides: again.rateOverrides }), 9.9, cfg, '2027-05-23');
+  assert.deepEqual(next.rateOverrides, [{ from: '2026-11-22', rate: 10.2 }, { from: '2027-05-22', rate: 9.9 }], 'sang khung mới (mốc 22/05/2027) thì thêm mức cho khung đó');
+});
+
+const bigLoan = (over = {}) => contract({ disbursedDate: '2025-12-22', dueDate: '2027-12-22', balance: 400e6, interestRate: 6.69, interestPaidUntil: '2026-11-10', hasCollateral: true, collateralType: '01', ...over });
+
+test('đầu khung = mốc gần nhất không sau ngày xét; chưa tới mốc đầu thì là ngày vay', () => {
+  const cfg = cfgOf([ROW('2026-01-01', 10, 10)]);
+  assert.equal(rateFrameStart(contract(), cfg, '2026-11-21'), '2026-05-22');
+  assert.equal(rateFrameStart(contract(), cfg, '2026-11-22'), '2026-11-22');
+  assert.equal(rateFrameStart(contract(), cfg, '2027-02-01'), '2026-11-22');
+  assert.equal(rateFrameStart(contract({ rateAdjustMonths: 12 }), cfg, '2027-05-21'), '2026-05-22');
+  assert.equal(rateFrameStart(contract({ dueDate: '2027-01-01' }), cfg, '2030-01-01'), '2026-11-22', 'sau ngày đến hạn vẫn là mốc cuối trước hạn');
+});
+
+test('mức ghi đè theo file luôn tính từ ĐẦU KHUNG, không bao giờ từ ngày nhập: dữ liệu cũ lưu ngày giữa khung tự được sửa về mốc', () => {
+  const cfg = cfgOf([ROW('2026-09-01', 10.34, 12)]);
+  const clean = bigLoan();
+  const stale = bigLoan({ rateInitial: 10.34, rateOverrides: [{ from: '2026-12-01', rate: 6.69 }] });
+  assert.deepEqual(rateSegments(clean, cfg, '2026-12-01'), [{ days: 21, rate: 6.69 }]);
+  assert.deepEqual(rateSegments(stale, cfg, '2026-12-01'), [{ days: 21, rate: 6.69 }], 'hai hợp đồng cùng điều kiện cho cùng kết quả');
+  assert.equal(rateInterest(400e6, rateSegments(stale, cfg, '2026-12-01')), 1540000);
+  assert.deepEqual(rateSegments(stale, cfg, '2026-11-25'), [{ days: 15, rate: 6.69 }], 'xem "tính đến" sớm hơn ngày đã lưu vẫn cùng lãi của khung');
+  assert.deepEqual(rateSegments(stale, cfg, '2026-12-23'), [{ days: 42, rate: 6.69 }, { days: 1, rate: 10.34 }], 'đúng mốc 22/12/2026 mới sang mức bảng');
+  assert.equal(rateLast(stale, cfg, '2026-12-01').date, '2026-06-22');
+  const chip = rateChip(stale, cfg, D('2026-12-01'));
+  assert.equal(chip.kind, 'soon');
+  assert.equal(chip.next.date, '2026-12-22');
+  assert.equal(chip.next.newRate, 10.34);
+  assert.equal(rateAfter(stale, cfg, '2026-06-21'), 10.34, 'trước đầu khung vẫn lãi đầu');
+});
+
+test('nhiều lần nhập trong cùng khung: mọi mức ghi đè của khung gộp về một mốc, mức lưu sau cùng thắng', () => {
+  const cfg = cfgOf([ROW('2026-09-01', 10.34, 12)]);
+  const ct = bigLoan({ rateInitial: 6.69, rateOverrides: [{ from: '2026-11-29', rate: 10.34 }, { from: '2026-12-01', rate: 6.69 }] });
+  assert.deepEqual(rateSegments(ct, cfg, '2026-12-01'), [{ days: 21, rate: 6.69 }]);
+  const firstFrame = contract({ disbursedDate: '2026-10-20', rateInitial: 7, interestRate: 8, rateOverrides: [{ from: '2026-11-01', rate: 7.5 }] });
+  assert.equal(rateAfter(firstFrame, cfgOf([ROW('2026-01-01', 12, 12)]), '2026-10-25'), 7.5, 'ngày lưu giữa khung đầu → tính từ ngày vay');
+});
+
+test('nhập file: lãi file đổi mà mốc vừa qua chưa có dòng bảng nào phủ → vẫn tính từ ĐẦU KHUNG (mốc vừa qua), không phải ngày nhập', () => {
+  const cfg = cfgOf([ROW('2026-09-01', 10.34, 12)]);
+  const plan = ratePlanImport(bigLoan({ interestRate: 10.34 }), 6.69, cfg, '2026-12-01');
+  assert.deepEqual(plan, { rateInitial: 10.34, rateOverrides: [{ from: '2026-06-22', rate: 6.69 }], warning: { expected: 10.34, fileRate: 6.69 } });
+  const stored = bigLoan({ interestRate: 6.69, rateInitial: plan.rateInitial, rateOverrides: plan.rateOverrides });
+  assert.deepEqual(rateSegments(stored, cfg, '2026-12-01'), [{ days: 21, rate: 6.69 }]);
+  const again = ratePlanImport(stored, 7, cfg, '2026-12-02');
+  assert.deepEqual(again.rateOverrides, [{ from: '2026-06-22', rate: 7 }], 'nhập lần nữa trong cùng khung: thay mức của khung đó, không chồng thêm');
+  const legacy = ratePlanImport(bigLoan({ interestRate: 6.69, rateInitial: 10.34, rateOverrides: [{ from: '2026-12-01', rate: 6.69 }] }), 7, cfg, '2026-12-02');
+  assert.deepEqual(legacy.rateOverrides, [{ from: '2026-06-22', rate: 7 }], 'mức cũ lưu ngày nhập (01/12) cùng khung bị thay bằng mức dùng mốc');
+});
+
+test('nhập file khi hợp đồng còn trong khung đầu (chưa tới mốc nào): lãi trong file là lãi của cả khung, không ghi đè, không cảnh báo', () => {
+  const cfg = cfgOf([ROW('2026-01-01', 12, 12)]);
+  const young = contract({ disbursedDate: '2026-10-20', dueDate: '2028-10-20', interestRate: 8, rateInitial: 7, rateOverrides: [{ from: '2026-11-01', rate: 7.5 }] });
+  assert.deepEqual(ratePlanImport(young, 9, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: null });
+  const stored = contract({ ...young, interestRate: 9, rateInitial: null, rateOverrides: [], interestPaidUntil: '2026-11-05' });
+  assert.deepEqual(rateSegments(stored, cfg, '2026-12-05'), [{ days: 30, rate: 9 }]);
 });
 
 test('nhập file: không cảnh báo khi hợp đồng không tự điều chỉnh (sổ tiết kiệm, tắt điều chỉnh, chưa có bảng) hoặc là hợp đồng mới', () => {

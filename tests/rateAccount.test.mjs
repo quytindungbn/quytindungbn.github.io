@@ -198,6 +198,38 @@ test('nhập file: lãi file đổi khác bảng → lấy theo file, ghi đè t
   assert.deepEqual(again.body.details.rateWarnings, [], 'nhập lại cùng file: lãi không đổi nên không cảnh báo nữa');
 });
 
+test('nhập file: mốc vừa qua chưa có dòng bảng phủ → ghi đè tính từ ĐẦU KHUNG (mốc vừa qua), không bao giờ từ ngày nhập; nhập lại cùng khung thì thay, không chồng', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const day15 = (monthsBack) => iso(new Date(TODAY.getFullYear(), TODAY.getMonth() - monthsBack, 15));
+  const disbursed = day15(8), mark = day15(2), due = day15(-28), tableFrom = day15(1);
+  sim.tables.interest_rate_table = [{ effective_from: tableFrom, rate_secured: 10.34, rate_unsecured: 10.34 }];
+  const ct = seedContract(sim, { disbursed_date: disbursed, due_date: due, interest_rate: 10.34, interest_paid_until: day15(1) });
+  const rows = (rate) => [fileRow({ disbursedDate: disbursed, dueDate: due, interestPaidUntil: day15(1), interestRate: rate })];
+  const done = await sim.call({ type: 'import', rows: rows(6.69), fullSync: false, fileName: 'f.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.body.details.rateWarnings.length, 1);
+  assert.equal(ct.interest_rate, 6.69);
+  assert.equal(ct.rate_initial, 10.34);
+  assert.deepEqual(ct.rate_overrides, [{ from: mark, rate: 6.69 }]);
+  const again = await sim.call({ type: 'import', rows: rows(7), fullSync: false, fileName: 'g.xlsx' });
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.deepEqual(ct.rate_overrides, [{ from: mark, rate: 7 }]);
+});
+
+test('nhập file khi hợp đồng còn trong khung đầu: lãi trong file thành lãi của cả khung, không ghi đè, không cảnh báo', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const day15 = (monthsBack) => iso(new Date(TODAY.getFullYear(), TODAY.getMonth() - monthsBack, 15));
+  const disbursed = day15(2), due = day15(-34);
+  sim.tables.interest_rate_table = [{ effective_from: day15(5), rate_secured: 10.34, rate_unsecured: 10.34 }];
+  const ct = seedContract(sim, { disbursed_date: disbursed, due_date: due, interest_rate: 8, interest_paid_until: day15(1) });
+  const done = await sim.call({ type: 'import', rows: [fileRow({ disbursedDate: disbursed, dueDate: due, interestPaidUntil: day15(1), interestRate: 9 })], fullSync: false, fileName: 'f.xlsx' });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(done.body.details.rateWarnings, []);
+  assert.equal(ct.interest_rate, 9);
+  assert.equal(ct.rate_initial, null);
+  assert.deepEqual(ct.rate_overrides, []);
+});
+
 test('nhập file: sổ tiết kiệm, hợp đồng tắt điều chỉnh, chưa có bảng, hợp đồng mới → lấy theo file, không cảnh báo', { skip }, async (t) => {
   const sim = await newSim(t);
   sim.tables.interest_rate_table = TABLE;
