@@ -86,11 +86,10 @@ function rateActive(contract, cfg) {
 function rateScheduleDates(contract, cfg, untilIso) {
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
-  const limit = due && due < untilIso ? due : untilIso;
   const out = [];
   for (let k = 1; k <= 1200; k++) {
     const d = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
-    if (d > limit) break;
+    if (d > untilIso || (due && d >= due)) break;
     out.push(d);
   }
   return out;
@@ -203,7 +202,7 @@ function rateNext(contract, cfg, todayIso) {
   const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
     const date = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
-    if (due && date > due) return null;
+    if (due && date >= due) return null;
     if (date > floor) {
       const first = k === 1 && fixed > 0;
       return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months: first ? fixed : rateMonthsOf(contract, cfg), fixed: first, cls, newRate: rateTableAt(cfg, date, cls) };
@@ -289,6 +288,14 @@ export function interestAmount(contract, cfg, asOf = new Date()) {
 
 export function currentRate(contract, cfg, asOf = new Date()) {
   return rateAfter(contract, cfg, rateIso(asOf));
+}
+
+export function rateStraddle(contract, cfg, asOf = new Date()) {
+  if (!rateActive(contract, cfg)) return { frame: '', paid: '', straddle: false };
+  const frame = rateFrameStart(contract, cfg, rateIso(asOf));
+  const paid = rateIso(contract.interestPaidUntil);
+  const marked = !!frame && frame > rateIso(contract.disbursedDate);
+  return { frame: marked ? frame : '', paid, straddle: marked && !!paid && paid < frame };
 }
 
 export function rateUnpaidBefore(contract, last) {

@@ -144,11 +144,10 @@ function rateActive(contract: any, cfg: any): boolean {
 function rateScheduleDates(contract: any, cfg: any, untilIso: string): string[] {
   const start = rateIso(contract.disbursedDate);
   const due = rateIso(contract.dueDate);
-  const limit = due && due < untilIso ? due : untilIso;
   const out: string[] = [];
   for (let k = 1; k <= 1200; k++) {
     const d = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
-    if (d > limit) break;
+    if (d > untilIso || (due && d >= due)) break;
     out.push(d);
   }
   return out;
@@ -261,7 +260,7 @@ function rateNext(contract: any, cfg: any, todayIso: string): any {
   const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
     const date = rateAddMonths(start, rateMarkMonths(contract, cfg, k));
-    if (due && date > due) return null;
+    if (due && date >= due) return null;
     if (date > floor) {
       const first = k === 1 && fixed > 0;
       return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months: first ? fixed : rateMonthsOf(contract, cfg), fixed: first, cls, newRate: rateTableAt(cfg, date, cls) };

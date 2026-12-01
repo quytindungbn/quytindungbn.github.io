@@ -3903,6 +3903,14 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Tự động từ nay** (đã có từ 1.0.44): file đổi lãi ở mốc đã qua → nhập file tự ghi nhớ lãi cũ + mức mới từ ngày mốc, nên các ngày chưa trả đến hết mốc tính mức trước, từ ngày sau tính mức mới; không cần nhập gì.
 - **Việc cần làm**: không có SQL; web tự cập nhật (bản 1.0.47).
 
+### 10.143 Mốc điều chỉnh trùng ngày đến hạn thì bỏ hẳn (CẦN deploy lại `create-account` và `send-due-reminders` để Zalo/chốt tháng khớp web; web tự cập nhật; không có SQL mới)
+
+- **Theo yêu cầu của chủ quỹ**: hợp đồng có kỳ điều chỉnh rơi **đúng ngày đến hạn** (VD vay 25/02/2026, đến hạn 25/02/2027, kỳ 6 tháng → mốc thứ hai 25/02/2027; hoặc vay 6 tháng thì mốc duy nhất trùng ngày đến hạn) thì **bỏ luôn mốc đó**.
+- **Lõi** (khối rate-core, giống hệt ở 3 nơi, có test đối chiếu): `rateScheduleDates` chỉ lấy mốc **trước** ngày đến hạn (mốc ≥ ngày đến hạn bị bỏ); `rateNext` trả `null` khi mốc ≥ ngày đến hạn. Hệ quả: không còn nhãn "Điều chỉnh <ngày đến hạn>", dấu mốc trên thanh thời hạn và không tính vào "N hợp đồng sắp điều chỉnh"; **không đổi lãi tại/sau ngày đến hạn** (lãi quá hạn giữ mức trước, không nhảy sang mức bảng); khi nhập file, đầu khung là mốc trước đó; kỳ cố định bằng đúng kỳ hạn vay thì không có mốc nào. Mốc trước ngày đến hạn dù chỉ 1 ngày vẫn giữ. Mức ghi đè cũ (nếu có) lưu đúng ngày mốc trùng đến hạn sẽ gắn vào mốc trước đó.
+- **Nhãn xám "Hết kỳ điều chỉnh"** (`contractRate.js`): từ nay **chỉ hiện khi có ích** — hợp đồng có đặt "Cố định…" hoặc khách chưa trả lãi tới một mốc đã qua (để vẫn mở được ô điều chỉnh và dòng "Lãi các ngày trước mốc"); hợp đồng không còn mốc nào khác thì **không hiện nhãn** và dòng Lãi suất không bấm mở (như trước bản 1.0.43). Hàm phụ `rateStraddle` (ngoài khối rate-core, chỉ ở web).
+- **Việc cần làm**: deploy lại `create-account` và `send-due-reminders` (lõi đổi). Chưa deploy thì web bỏ mốc ngay; Zalo/chốt tháng chỉ khác web ở hợp đồng **quá hạn** (lãi sau ngày đến hạn).
+- **Kiểm chứng**: `tests/rateAdjust.test.mjs` (lịch mốc, `rateNext`, nhãn, lãi tại/sau ngày đến hạn, kỳ cố định = kỳ hạn, đầu khung khi nhập file, `rateStraddle`; các bài cũ có ngày đến hạn trùng mốc được đổi sang ngày đến hạn sau; thử đảo từng quy tắc thì bài mới báo lỗi), `tests/rateCoreParity.test.mjs`. Chrome: vay 25/02/2026 đến hạn 25/02/2027 đã trả qua mốc → không nhãn, không bấm mở, không dấu mốc; chưa trả tới mốc 25/08 → "Hết kỳ điều chỉnh" bấm mở được; vay 6 tháng → không nhãn; có đặt cố định 12 → "Hết kỳ điều chỉnh".
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

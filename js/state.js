@@ -3,7 +3,7 @@ import { describeOrgPatch, describeSearch, clipLabel } from './lib/activityLabel
 import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
-import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateNext, rateAfter, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateStraddle, rateIso, rateNext, rateAfter, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -339,6 +339,7 @@ export function accruedInterest(contract, asOf = new Date()) {
 export function contractInterestSegments(contract, asOf = new Date()) { return interestSegments(contract, getRateConfig(), asOf); }
 export function contractRate(contract, asOf = new Date()) { return currentRate(contract, getRateConfig(), asOf); }
 export function contractRateChip(contract, asOf = new Date()) { return rateChip(contract, getRateConfig(), asOf); }
+export function contractRateStraddle(contract, asOf = new Date()) { return rateStraddle(contract, getRateConfig(), asOf); }
 
 export function listUpcomingRateChanges(withinDays = 30, asOf = new Date()) {
   const cfg = getRateConfig();
