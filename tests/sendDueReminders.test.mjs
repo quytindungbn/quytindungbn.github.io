@@ -607,6 +607,27 @@ test('lãi trong tin Zalo theo Bảng lãi suất: đổi lãi giữa kỳ tính
   await savings.invoke();
   assert.deepEqual(lai(savings), ['552000'], 'sổ tiết kiệm giữ nguyên lãi');
 
+  const cutOn = await newSim(t);
+  cutOn.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  cutOn.tables.orgs[0].rate_apply_from = '2026-10-04';
+  due(cutOn);
+  await cutOn.invoke();
+  assert.deepEqual(lai(cutOn), ['552000'], 'mốc 04/10 đến hết ngày bắt đầu điều chỉnh: coi như đã nằm trong file, giữ lãi file');
+
+  const cutBefore = await newSim(t);
+  cutBefore.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  cutBefore.tables.orgs[0].rate_apply_from = '2026-10-03';
+  due(cutBefore);
+  await cutBefore.invoke();
+  assert.deepEqual(lai(cutBefore), ['710000'], 'ngày bắt đầu 03/10 < mốc 04/10: đổi theo bảng');
+
+  const noColumn = await newSim(t);
+  noColumn.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  delete noColumn.tables.orgs[0].rate_apply_from;
+  due(noColumn);
+  await noColumn.invoke();
+  assert.deepEqual(lai(noColumn), ['552000'], 'chưa chạy SQL cột mới: mặc định bắt đầu từ 01/12/2026 nên chưa đổi mốc cũ');
+
   const misdated = await newSim(t);
   misdated.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
   const md = due(misdated);

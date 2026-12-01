@@ -3,7 +3,7 @@ import { describeOrgPatch, describeSearch, clipLabel } from './lib/activityLabel
 import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
-import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateNext, rateAfter } from './lib/rateAdjust.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateNext, rateAfter, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -109,7 +109,7 @@ async function loadOrgPublic() {
     const { data } = await sb.from('orgs').select('*').limit(1).maybeSingle();
     if (data) {
       state.org = mapOrgRow(data);
-      if (state.rateConfig) state.rateConfig = rateConfigOf({ ...state.rateConfig, enabled: state.org.rateAutoAdjust, defaultMonths: state.org.rateDefaultMonths });
+      if (state.rateConfig) state.rateConfig = rateConfigOf({ ...state.rateConfig, enabled: state.org.rateAutoAdjust, defaultMonths: state.org.rateDefaultMonths, applyFrom: state.org.rateApplyFrom });
     }
   } catch (e) {
     console.warn('Không tải được thông tin quỹ tín dụng từ Supabase, tạm dùng dữ liệu demo.', e);
@@ -132,6 +132,7 @@ function mapOrgRow(row) {
 
     rateAutoAdjust: row.rate_auto_adjust !== false,
     rateDefaultMonths: Number(row.rate_default_months) || 6,
+    rateApplyFrom: 'rate_apply_from' in row ? String(row.rate_apply_from || '').slice(0, 10) : RATE_APPLY_FROM_FALLBACK,
   };
 }
 
@@ -206,15 +207,21 @@ export function canEditRates() {
 
 export function listRateRows() { return (getRateConfig()?.table || []).map((r) => ({ ...r })); }
 
-export async function saveRateTable({ enabled, defaultMonths, rows }) {
+export function getRateApplyFrom() { return (state && state.org && state.org.rateApplyFrom) || ''; }
+
+export async function saveRateTable({ enabled, defaultMonths, rows, applyFrom }) {
   const session = getSession();
   const res = await callCreateAccountFunction(session?.sbToken, {
     type: 'save-rate-table', enabled: !!enabled, defaultMonths: Number(defaultMonths),
+    ...(applyFrom !== undefined ? { applyFrom: applyFrom || '' } : {}),
     rows: (rows || []).map((r) => ({ from: r.from, secured: Number(r.secured), unsecured: Number(r.unsecured) })),
   });
   if (!res.ok) throw new Error(res.reason || 'Không lưu được bảng lãi suất, thử lại sau.');
-  if (state.org) { state.org.rateAutoAdjust = res.enabled !== false; state.org.rateDefaultMonths = Number(res.defaultMonths) || 6; }
-  state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, table: res.rows });
+  if (state.org) {
+    state.org.rateAutoAdjust = res.enabled !== false; state.org.rateDefaultMonths = Number(res.defaultMonths) || 6;
+    if (res.applyFrom !== undefined) state.org.rateApplyFrom = String(res.applyFrom || '').slice(0, 10);
+  }
+  state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, applyFrom: state.org?.rateApplyFrom, table: res.rows });
   notify();
   return state.rateConfig;
 }
@@ -553,7 +560,7 @@ function loadRateRows(sb) {
 }
 function applyRateRows(res) {
   if (!queryOk(res)) return;
-  state.rateConfig = rateConfigOf({ enabled: state.org?.rateAutoAdjust, defaultMonths: state.org?.rateDefaultMonths, table: res.data });
+  state.rateConfig = rateConfigOf({ enabled: state.org?.rateAutoAdjust, defaultMonths: state.org?.rateDefaultMonths, applyFrom: state.org?.rateApplyFrom, table: res.data });
 }
 
 const queryOk = (res) => !!res && !res.error && Array.isArray(res.data);

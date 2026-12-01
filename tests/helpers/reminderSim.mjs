@@ -109,7 +109,7 @@ export async function createSim({ source, now = '2026-11-04T01:00:00Z', maxRows 
       CRON_SECRET: 'bi-mat', ZALO_APP_ID: 'app', ZALO_SECRET_KEY: 'sec',
     },
     tables: {
-      orgs: [{ short_name: 'Quỹ thử', zalo_template_interest_id: 'T_LAI', zalo_template_due_id: 'T_HAN', zalo_near_due_days: 15, push_templates: null }],
+      orgs: [{ short_name: 'Quỹ thử', zalo_template_interest_id: 'T_LAI', zalo_template_due_id: 'T_HAN', zalo_near_due_days: 15, push_templates: null, rate_apply_from: null }],
       contracts: [], customers: [], zalo_auto_send_list: [], zalo_send_log: [], notification_log: [], push_subscriptions: [],
       zalo_customers: [], activity_log: [], monthly_snapshots: [{ year_month: '2026-08' }],
       zalo_oa_tokens: [{ id: 'default', access_token: 'AT', refresh_token: 'RT', updated_at: new Date(now).toISOString() }],

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRateText, parseMonthsText, viToIso, isoToVi, rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote, monthsToStore } from '../js/lib/rateTable.js';
+import { parseRateText, parseMonthsText, viToIso, isoToVi, rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote } from '../js/lib/rateTable.js';
 
 const ROWS = [
   { from: '2025-10-01', secured: 10.5, unsecured: 12.5 },
@@ -73,14 +73,6 @@ test('lời nhắc khi xóa: mức sắp tới và mức đã áp dụng nói kh
     assert.match(rateDeleteNote(st), /tiền lãi chưa thanh toán sẽ đổi theo/);
   }
   for (const st of ['next', 'now', 'past']) assert.match(rateDeleteNote(st), /không còn mức nào thì giữ nguyên lãi suất hiện có của hợp đồng/);
-});
-
-test('số tháng lưu cho hợp đồng: bằng mặc định thì để trống (theo mặc định), khác thì lưu số', () => {
-  assert.equal(monthsToStore(6, 6), null);
-  assert.equal(monthsToStore(12, 6), 12);
-  assert.equal(monthsToStore('3', 6), 3);
-  assert.equal(monthsToStore(0, 6), null);
-  assert.equal(monthsToStore(200, 6), null);
 });
 
 test('ngày hôm sau (dùng cho "từ ngày … tính mức mới")', async () => {

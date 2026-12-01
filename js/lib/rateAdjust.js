@@ -44,6 +44,7 @@ function rateConfigOf(raw) {
   return {
     enabled: !raw || raw.enabled !== false,
     defaultMonths: Number.isInteger(months) && months >= 1 && months <= 120 ? months : 6,
+    applyFrom: rateIso(raw && raw.applyFrom),
     table: [...byDate.values()].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)),
   };
 }
@@ -94,6 +95,7 @@ function rateEvents(contract, cfg, untilIso) {
   const cls = rateClassOf(contract);
   const events = [];
   for (const date of rateScheduleDates(contract, cfg, untilIso)) {
+    if (cfg.applyFrom && date <= cfg.applyFrom) continue;
     const rate = rateTableAt(cfg, date, cls);
     if (rate) events.push({ date, rate, kind: 'table' });
   }
@@ -188,10 +190,11 @@ function rateNext(contract, cfg, todayIso) {
   const due = rateIso(contract.dueDate);
   const months = rateMonthsOf(contract, cfg);
   const cls = rateClassOf(contract);
+  const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
     const date = rateAddMonths(start, k * months);
     if (due && date > due) return null;
-    if (date > todayIso) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+    if (date > floor) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
   }
   return null;
 }
@@ -222,10 +225,12 @@ function ratePlanImport(existing, fileRate, cfg, importIso) {
   if (!existing || !(rate > 0) || !(Number(existing.interestRate) > 0) || rateSame(rate, existing.interestRate)) return keep;
   const rateInitial = keep.rateInitial || Number(existing.interestRate);
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
-  if (!rateActive(view, cfg)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  if (!rateActive(view, cfg)) return { rateInitial: null, rateOverrides: [], warning: null };
   const from = rateFrameStart(view, cfg, importIso);
-  if (from === rateIso(view.disbursedDate)) return { rateInitial: null, rateOverrides: [], warning: null };
   const expected = rateAfter(view, cfg, importIso);
+  if (from === rateIso(view.disbursedDate) || (cfg.applyFrom && from <= cfg.applyFrom)) {
+    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, expected) ? null : { expected, fileRate: rate } };
+  }
   if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
   const others = keep.rateOverrides.filter((o) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
   return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
@@ -235,6 +240,7 @@ function ratePlanImport(existing, fileRate, cfg, importIso) {
 import { interestDaysBetween } from './interestDays.js';
 
 export const DEFAULT_ADJUST_MONTHS = 6;
+export const RATE_APPLY_FROM_FALLBACK = '2026-12-01';
 export const RECENT_ADJUST_DAYS = 30;
 
 export {

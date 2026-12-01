@@ -102,6 +102,7 @@ function rateConfigOf(raw: any): any {
   return {
     enabled: !raw || raw.enabled !== false,
     defaultMonths: Number.isInteger(months) && months >= 1 && months <= 120 ? months : 6,
+    applyFrom: rateIso(raw && raw.applyFrom),
     table: [...byDate.values()].sort((a: any, b: any) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)),
   };
 }
@@ -152,6 +153,7 @@ function rateEvents(contract: any, cfg: any, untilIso: string): any[] {
   const cls = rateClassOf(contract);
   const events: any[] = [];
   for (const date of rateScheduleDates(contract, cfg, untilIso)) {
+    if (cfg.applyFrom && date <= cfg.applyFrom) continue;
     const rate = rateTableAt(cfg, date, cls);
     if (rate) events.push({ date, rate, kind: 'table' });
   }
@@ -246,10 +248,11 @@ function rateNext(contract: any, cfg: any, todayIso: string): any {
   const due = rateIso(contract.dueDate);
   const months = rateMonthsOf(contract, cfg);
   const cls = rateClassOf(contract);
+  const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
     const date = rateAddMonths(start, k * months);
     if (due && date > due) return null;
-    if (date > todayIso) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+    if (date > floor) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
   }
   return null;
 }
@@ -280,10 +283,12 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   if (!existing || !(rate > 0) || !(Number(existing.interestRate) > 0) || rateSame(rate, existing.interestRate)) return keep;
   const rateInitial = keep.rateInitial || Number(existing.interestRate);
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
-  if (!rateActive(view, cfg)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  if (!rateActive(view, cfg)) return { rateInitial: null, rateOverrides: [], warning: null };
   const from = rateFrameStart(view, cfg, importIso);
-  if (from === rateIso(view.disbursedDate)) return { rateInitial: null, rateOverrides: [], warning: null };
   const expected = rateAfter(view, cfg, importIso);
+  if (from === rateIso(view.disbursedDate) || (cfg.applyFrom && from <= cfg.applyFrom)) {
+    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, expected) ? null : { expected, fileRate: rate } };
+  }
   if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
   const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
   return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
@@ -302,14 +307,17 @@ function rateView(row: any): any {
 
 let rateCfg: any = null;
 
+const RATE_APPLY_FROM_FALLBACK = '2026-12-01';
+
 async function loadRateConfig(): Promise<any> {
   try {
     const [{ data: rows, error }, { data: org }] = await Promise.all([
       admin.from('interest_rate_table').select('*').order('effective_from'),
-      admin.from('orgs').select('rate_auto_adjust, rate_default_months').limit(1).maybeSingle(),
+      admin.from('orgs').select('*').limit(1).maybeSingle(),
     ]);
     if (error || !Array.isArray(rows)) return null;
-    return rateConfigOf({ enabled: org ? org.rate_auto_adjust : true, defaultMonths: org ? org.rate_default_months : 6, table: rows });
+    const applyFrom = org && 'rate_apply_from' in org ? org.rate_apply_from : RATE_APPLY_FROM_FALLBACK;
+    return rateConfigOf({ enabled: org ? org.rate_auto_adjust : true, defaultMonths: org ? org.rate_default_months : 6, applyFrom, table: rows });
   } catch (_e) {
     return null;
   }

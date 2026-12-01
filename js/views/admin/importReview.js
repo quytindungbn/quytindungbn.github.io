@@ -28,7 +28,9 @@ const changesHtml = (changes) => `<div class="imp-changes">${changes.map((c) =>
 
 const SECTIONS = {
   rateWarnings: { tone: 'warn', title: (n) => `Cảnh báo lãi suất: ${n} hợp đồng (đã lấy theo file)`, open: true,
-    row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Lãi suất trong file <b>${escapeHtml(String(it.fileRate))}%</b> khác mức hệ thống đang áp dụng theo Bảng lãi suất <b>${escapeHtml(String(it.expectedRate))}%</b> (file cũ ghi ${escapeHtml(String(it.oldRate))}%). Hệ thống đã lấy theo file.</div>` },
+    row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">${Math.abs(Number(it.expectedRate) - Number(it.oldRate)) < 1e-9
+      ? `Lãi suất trong file đổi từ <b>${escapeHtml(String(it.oldRate))}%</b> sang <b>${escapeHtml(String(it.fileRate))}%</b>, khác mức hệ thống đang dùng. Hệ thống đã lấy theo file.`
+      : `Lãi suất trong file <b>${escapeHtml(String(it.fileRate))}%</b> khác mức hệ thống đang áp dụng theo Bảng lãi suất <b>${escapeHtml(String(it.expectedRate))}%</b> (file cũ ghi ${escapeHtml(String(it.oldRate))}%). Hệ thống đã lấy theo file.`}</div>` },
   deletedContracts: { tone: 'danger', title: (n) => `Xóa ${n} hợp đồng`, open: true,
     row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Dư nợ cũ ${formatVND(it.balance)} · ${escapeHtml(it.reason || '')}</div>` },
   newContracts: { tone: 'ok', title: (n) => `Hợp đồng mới: ${n}`,

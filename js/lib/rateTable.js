@@ -69,11 +69,6 @@ export function todayIsoOf(date = new Date()) {
   return rateIso(date);
 }
 
-export function monthsToStore(chosen, defaultMonths) {
-  const n = Number(chosen);
-  return Number.isInteger(n) && n >= 1 && n <= 120 && n !== defaultMonths ? n : null;
-}
-
 export function nextDayIso(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + 1));

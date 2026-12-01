@@ -291,6 +291,7 @@ function rateConfigOf(raw: any): any {
   return {
     enabled: !raw || raw.enabled !== false,
     defaultMonths: Number.isInteger(months) && months >= 1 && months <= 120 ? months : 6,
+    applyFrom: rateIso(raw && raw.applyFrom),
     table: [...byDate.values()].sort((a: any, b: any) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)),
   };
 }
@@ -341,6 +342,7 @@ function rateEvents(contract: any, cfg: any, untilIso: string): any[] {
   const cls = rateClassOf(contract);
   const events: any[] = [];
   for (const date of rateScheduleDates(contract, cfg, untilIso)) {
+    if (cfg.applyFrom && date <= cfg.applyFrom) continue;
     const rate = rateTableAt(cfg, date, cls);
     if (rate) events.push({ date, rate, kind: 'table' });
   }
@@ -435,10 +437,11 @@ function rateNext(contract: any, cfg: any, todayIso: string): any {
   const due = rateIso(contract.dueDate);
   const months = rateMonthsOf(contract, cfg);
   const cls = rateClassOf(contract);
+  const floor = cfg.applyFrom && cfg.applyFrom > todayIso ? cfg.applyFrom : todayIso;
   for (let k = 1; k <= 1200; k++) {
     const date = rateAddMonths(start, k * months);
     if (due && date > due) return null;
-    if (date > todayIso) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
+    if (date > floor) return { date, daysLeft: rateDayNo(date) - rateDayNo(todayIso), months, cls, newRate: rateTableAt(cfg, date, cls) };
   }
   return null;
 }
@@ -469,10 +472,12 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   if (!existing || !(rate > 0) || !(Number(existing.interestRate) > 0) || rateSame(rate, existing.interestRate)) return keep;
   const rateInitial = keep.rateInitial || Number(existing.interestRate);
   const view = { ...existing, rateInitial, rateOverrides: keep.rateOverrides };
-  if (!rateActive(view, cfg)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  if (!rateActive(view, cfg)) return { rateInitial: null, rateOverrides: [], warning: null };
   const from = rateFrameStart(view, cfg, importIso);
-  if (from === rateIso(view.disbursedDate)) return { rateInitial: null, rateOverrides: [], warning: null };
   const expected = rateAfter(view, cfg, importIso);
+  if (from === rateIso(view.disbursedDate) || (cfg.applyFrom && from <= cfg.applyFrom)) {
+    return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, expected) ? null : { expected, fileRate: rate } };
+  }
   if (rateSame(rate, expected)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
   const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
   return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: { expected, fileRate: rate } };
@@ -489,14 +494,17 @@ function rateView(row: any): any {
   };
 }
 
+const RATE_APPLY_FROM_FALLBACK = '2026-12-01';
+
 async function loadRateConfig(): Promise<any> {
   try {
     const [{ data: rows, error }, { data: org }] = await Promise.all([
       admin.from('interest_rate_table').select('*').order('effective_from'),
-      admin.from('orgs').select('rate_auto_adjust, rate_default_months').limit(1).maybeSingle(),
+      admin.from('orgs').select('*').limit(1).maybeSingle(),
     ]);
     if (error || !Array.isArray(rows)) return null;
-    return rateConfigOf({ enabled: org ? org.rate_auto_adjust : true, defaultMonths: org ? org.rate_default_months : 6, table: rows });
+    const applyFrom = org && 'rate_apply_from' in org ? org.rate_apply_from : RATE_APPLY_FROM_FALLBACK;
+    return rateConfigOf({ enabled: org ? org.rate_auto_adjust : true, defaultMonths: org ? org.rate_default_months : 6, applyFrom, table: rows });
   } catch (_e) {
     return null;
   }
@@ -2297,6 +2305,11 @@ Deno.serve(async (req) => {
       return json({ ok: false, reason: 'Số tháng điều chỉnh mặc định phải từ 1 đến 120.' }, 400);
     }
     const enabled = body.enabled !== false;
+    let applyFrom: string | null | undefined = undefined;
+    if (body.applyFrom !== undefined) {
+      applyFrom = body.applyFrom === null || body.applyFrom === '' ? null : rateIso(body.applyFrom);
+      if (applyFrom === '') return json({ ok: false, reason: 'Ngày bắt đầu điều chỉnh không hợp lệ.' }, 400);
+    }
     const next = new Map<string, { effective_from: string; rate_secured: number; rate_unsecured: number }>();
     for (const r of rowsIn) {
       const from = rateIso(r && r.from);
@@ -2314,9 +2327,13 @@ Deno.serve(async (req) => {
     const dateOf = (r: any): string => String(r.effective_from).slice(0, 10);
     const before = new Map<string, any>((current || []).map((r: any) => [dateOf(r), r]));
     const stamp = new Date().toISOString();
-    const { data: orgRow } = await admin.from('orgs').select('id').limit(1).maybeSingle();
+    const { data: orgRow } = await admin.from('orgs').select('*').limit(1).maybeSingle();
     if (!orgRow) return json({ ok: false, reason: 'Không tìm thấy thông tin quỹ.' }, 500);
-    const { error: orgErr } = await admin.from('orgs').update({ rate_auto_adjust: enabled, rate_default_months: defaultMonths }).eq('id', orgRow.id);
+    const hasApplyFrom = 'rate_apply_from' in orgRow;
+    const oldApplyFrom = hasApplyFrom ? String(orgRow.rate_apply_from || '').slice(0, 10) : '';
+    const orgPatch: Record<string, unknown> = { rate_auto_adjust: enabled, rate_default_months: defaultMonths };
+    if (hasApplyFrom && applyFrom !== undefined) orgPatch.rate_apply_from = applyFrom;
+    const { error: orgErr } = await admin.from('orgs').update(orgPatch).eq('id', orgRow.id);
     if (orgErr) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
     const gone = [...before.keys()].filter((d) => !next.has(d));
     if (gone.length) {
@@ -2338,11 +2355,15 @@ Deno.serve(async (req) => {
       }
     }
     for (const [d, r] of next) if (!before.has(d)) changes.push(`thêm mức **${viDateText(d)}** (${pair(r.rate_secured, r.rate_unsecured)})`);
+    if (hasApplyFrom && applyFrom !== undefined && (applyFrom || '') !== oldApplyFrom) {
+      changes.push(`đổi ngày bắt đầu điều chỉnh từ **${oldApplyFrom ? viDateText(oldApplyFrom) : 'không giới hạn'}** sang **${applyFrom ? viDateText(applyFrom) : 'không giới hạn'}**`);
+    }
     const shown = changes.slice(0, 8).join('; ') + (changes.length > 8 ? `; … và ${changes.length - 8} thay đổi khác` : '');
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-rate-table',
       `Cập nhật Bảng lãi suất: ${shown || 'không đổi mức nào'} — còn **${next.size} mức**, tự động điều chỉnh **${enabled ? 'bật' : 'tắt'}**, mặc định mỗi **${defaultMonths} tháng**`);
     return json({
       ok: true, enabled, defaultMonths,
+      ...(hasApplyFrom ? { applyFrom: applyFrom !== undefined ? applyFrom : (oldApplyFrom || null) } : {}),
       rows: (saved || []).map((r: any) => ({ from: dateOf(r), secured: Number(r.rate_secured), unsecured: Number(r.rate_unsecured) })),
     });
   }
@@ -2359,12 +2380,20 @@ Deno.serve(async (req) => {
     const { data: ct } = await admin.from('contracts').select('*').eq('id', contractId).maybeSingle();
     if (!ct) return json({ ok: false, reason: 'Không tìm thấy hợp đồng.' }, 404);
     if (!('rate_adjust_off' in ct)) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
-    const { error } = await admin.from('contracts').update({ rate_adjust_months: months, rate_adjust_off: off }).eq('id', contractId);
+    const patch: Record<string, unknown> = { rate_adjust_months: months, rate_adjust_off: off };
+    if (!!ct.rate_adjust_off !== off) { patch.rate_initial = null; patch.rate_overrides = []; }
+    const { error } = await admin.from('contracts').update(patch).eq('id', contractId);
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
     const { data: owner } = await admin.from('customers').select('name').eq('id', ct.customer_id).maybeSingle();
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-contract-rate',
-      `Lãi suất hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${off ? 'tắt tự điều chỉnh' : `tự điều chỉnh mỗi **${months || 'mặc định'}${months ? ' tháng' : ''}**`}`);
-    return json({ ok: true, contract: { id: contractId, rateAdjustMonths: months, rateAdjustOff: off } });
+      `Lãi suất hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${off ? 'tắt tự điều chỉnh, dùng đúng lãi suất trong file' : `tự điều chỉnh mỗi **${months ? `${months} tháng` : 'mặc định'}**`}`);
+    return json({
+      ok: true,
+      contract: {
+        id: contractId, rateAdjustMonths: months, rateAdjustOff: off,
+        rateInitial: 'rate_initial' in patch ? null : (ct.rate_initial ?? null), rateOverrides: 'rate_overrides' in patch ? [] : (ct.rate_overrides || []),
+      },
+    });
   }
 
   if (body.type === 'capture-monthly-snapshot') {

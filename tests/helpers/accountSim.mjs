@@ -30,7 +30,7 @@ export async function createAccountSim({ source } = {}) {
         { id: 'a_super', username: 'chuquy', name: 'Chủ quỹ', role: 'super', allowed_thon: [], allowed_xom: [] },
         { id: 'a_staff', username: 'nv1', name: 'Nhân viên', role: 'staff', allowed_thon: ['Thôn 1'], allowed_xom: [] },
       ],
-      orgs: [{ id: 'org1', short_name: 'Quỹ thử', rate_auto_adjust: true, rate_default_months: 6 }],
+      orgs: [{ id: 'org1', short_name: 'Quỹ thử', rate_auto_adjust: true, rate_default_months: 6, rate_apply_from: null }],
       customers: [], contracts: [], interest_rate_table: [], import_history: [], activity_log: [],
       zalo_auto_send_list: [], zalo_customers: [], zalo_send_log: [], notification_log: [], monthly_snapshots: [], customer_notes: [], customer_note_log: [],
     },

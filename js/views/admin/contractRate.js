@@ -1,8 +1,8 @@
 import * as S from '../../state.js';
 import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
-import { rateIso, rateNext, rateLast } from '../../lib/rateAdjust.js';
-import { isoToVi, nextDayIso, monthsToStore, parseMonthsText } from '../../lib/rateTable.js';
+import { rateIso, rateNext, rateLast, rateAfter, rateSame } from '../../lib/rateAdjust.js';
+import { isoToVi, nextDayIso, parseMonthsText } from '../../lib/rateTable.js';
 
 const PRESETS = [3, 6, 12, 24];
 
@@ -12,8 +12,9 @@ function chipOf(contract) {
   if (chip.kind === 'fixed') return { kind: 'fixed', html: `<i class="rr-chip fixed">${icon('lock')}Cố định</i>`, open: false };
   if (chip.kind === 'done') return { kind: 'done', html: `<i class="rr-chip done">${icon('checkCircle')}<span><span class="lg">Đã điều chỉnh </span>${isoToVi(chip.last.date)}</span></i>`, open: true };
   if (chip.kind === 'soon') return { kind: 'soon', html: `<i class="rr-chip soon">${icon('clock')}<span><span class="lg">Điều chỉnh </span>${isoToVi(chip.next.date)}</span></i>`, open: true };
-  if (contract.rateAdjustOff && cfg && cfg.enabled && cfg.table.length) return { kind: 'off', html: `<i class="rr-chip fixed">${icon('lock')}<span>Tắt <span class="lg">điều chỉnh</span></span></i>`, open: true };
-  return { kind: 'none', html: '', open: false };
+  if (!cfg || !cfg.enabled || !cfg.table.length) return { kind: 'none', html: '', open: false };
+  if (contract.rateAdjustOff) return { kind: 'off', html: `<i class="rr-chip fixed">${icon('lock')}<span>Tắt <span class="lg">điều chỉnh</span></span></i>`, open: true };
+  return { kind: 'end', html: `<i class="rr-chip fixed">${icon('clock')}<span>Hết <span class="lg">kỳ điều chỉnh</span></span></i>`, open: true };
 }
 
 export function rateRowHtml(contract) {
@@ -44,6 +45,9 @@ function panelHtml(contract, draft) {
   const recent = last && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last.date}T00:00:00Z`) <= 30 * 86400000;
   const typeName = next && next.cls === 'secured' ? 'Có TSBĐ' : 'Không TSBĐ';
   const done = recent && !draft.off;
+  const nowRate = S.contractRate(contract);
+  const probeRate = draft.off ? Number(contract.interestRate) : rateAfter(probe, cfg, today);
+  const willChange = !rateSame(probeRate, nowRate);
   const stat = (cls, label, big, sub) => `<div class="rp-st${cls}"><small>${label}</small><b>${big}</b><i>${sub}</i></div>`;
   let stats = '';
   let note = '';
@@ -53,7 +57,7 @@ function panelHtml(contract, draft) {
         + stat(' hl', 'Lần tới', next ? isoToVi(next.date) : '—', next ? `mỗi ${next.months} tháng` : 'không còn trong hạn hợp đồng');
       note = `Lãi đến hết <b>${isoToVi(last.date)}</b> tính <b>${last.oldRate}%</b>; từ <b>${isoToVi(nextDayIso(last.date))}</b> tính <b>${last.newRate}%</b>.`;
     } else if (next) {
-      const rate = S.contractRate(contract);
+      const rate = probeRate;
       stats = stat('', 'Lần tới', isoToVi(next.date), `còn ${next.daysLeft} ngày`)
         + stat(' hl', `Mức mới · ${typeName}`, next.newRate ? `${next.newRate}<em>%/năm</em>` : '—', next.newRate ? 'theo Bảng lãi suất' : 'chưa có mức trong Bảng lãi suất');
       note = next.newRate ? `Lãi đến hết <b>${isoToVi(next.date)}</b> tính <b>${rate}%</b>; từ <b>${isoToVi(nextDayIso(next.date))}</b> tính mức mới.` : '';
@@ -74,6 +78,7 @@ function panelHtml(contract, draft) {
       ${stats ? `<div class="rp-sts">${stats}</div>` : ''}
       ${draft.off ? '' : `<div><div class="rp-lb"><span>Mỗi bao nhiêu tháng kể từ ngày vay</span><em>mặc định ${cfg ? cfg.defaultMonths : 6}</em></div><div class="rp-chips">${chips}</div></div>`}
       ${note ? `<p class="rp-note">${icon('info')}<span>${note}</span></p>` : ''}
+      ${willChange ? `<p class="rp-warn">${icon('clock')}<span>Bấm <b>Lưu</b> sẽ đổi ngay lãi suất hợp đồng này từ <b>${nowRate}%</b> sang <b>${probeRate}%</b>${!draft.off && last ? ` (kỳ <b>${isoToVi(last.date)}</b> đã qua)` : ''}; tiền lãi chưa thanh toán tính lại theo đó.</span></p>` : ''}
       ${draft.error ? `<p class="rp-err" role="alert">${draft.error}</p>` : ''}
       <div class="rp-ft"><button type="button" class="btn btn-outline btn-sm" data-rp-cancel>Hủy</button><button type="button" class="btn btn-primary btn-sm" data-rp-save>Lưu</button></div>
     </div></div>`;
@@ -105,7 +110,7 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
 
   async function save() {
     if (busy || !draft) return;
-    const months = draft.off ? (contract.rateAdjustMonths || null) : monthsToStore(draft.months, defaultMonths());
+    const months = draft.off ? (contract.rateAdjustMonths || null) : draft.months;
     busy = true;
     try {
       await S.saveContractRate(contract.id, { months, off: draft.off });

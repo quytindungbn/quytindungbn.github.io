@@ -254,11 +254,14 @@ test('nhập file: lãi file đổi mà mốc vừa qua chưa có dòng bảng n
   assert.deepEqual(legacy.rateOverrides, [{ from: '2026-06-22', rate: 7 }], 'mức cũ lưu ngày nhập (01/12) cùng khung bị thay bằng mức dùng mốc');
 });
 
-test('nhập file khi hợp đồng còn trong khung đầu (chưa tới mốc nào): lãi trong file là lãi của cả khung, không ghi đè, không cảnh báo', () => {
+test('nhập file khi hợp đồng còn trong khung đầu (chưa tới mốc nào): lấy lãi trong file cho cả khung, không ghi đè, CÓ cảnh báo vì khác mức đang dùng', () => {
   const cfg = cfgOf([ROW('2026-01-01', 12, 12)]);
-  const young = contract({ disbursedDate: '2026-10-20', dueDate: '2028-10-20', interestRate: 8, rateInitial: 7, rateOverrides: [{ from: '2026-11-01', rate: 7.5 }] });
-  assert.deepEqual(ratePlanImport(young, 9, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: null });
-  const stored = contract({ ...young, interestRate: 9, rateInitial: null, rateOverrides: [], interestPaidUntil: '2026-11-05' });
+  const young = contract({ disbursedDate: '2026-10-20', dueDate: '2028-10-20', interestRate: 8 });
+  assert.deepEqual(ratePlanImport(young, 9, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: { expected: 8, fileRate: 9 } });
+  const stale = contract({ ...young, rateInitial: 7, rateOverrides: [{ from: '2026-11-01', rate: 7.5 }] });
+  assert.deepEqual(ratePlanImport(stale, 9, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: { expected: 7.5, fileRate: 9 } }, 'cảnh báo nói đúng mức app đang hiện');
+  assert.deepEqual(ratePlanImport(stale, 7.5, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: null }, 'file khớp mức app đang hiện thì không cảnh báo');
+  const stored = contract({ ...young, interestRate: 9, interestPaidUntil: '2026-11-05' });
   assert.deepEqual(rateSegments(stored, cfg, '2026-12-05'), [{ days: 30, rate: 9 }]);
 });
 
@@ -277,3 +280,64 @@ test('interestSegments dùng ngày địa phương của asOf', () => {
   const cfg = cfgOf([ROW('2026-01-01', 10.34, 10.34)]);
   assert.deepEqual(interestSegments(contract(), cfg, new Date(2026, 10, 28, 23, 59)), [{ days: 31, rate: 6.6 }, { days: 6, rate: 10.34 }]);
 });
+
+test('ngày bắt đầu điều chỉnh: mốc đến hết ngày đó coi như đã nằm trong file, chỉ mốc sau đó mới đổi theo bảng', () => {
+  const table = [ROW('2026-07-01', 10.34, 10.95)];
+  const loan = (over = {}) => contract({ disbursedDate: '2026-02-25', dueDate: '2027-02-25', interestRate: 6.69, interestPaidUntil: '2026-11-25', balance: 100e6, ...over });
+  const none = cfgOf(table);
+  const cut = cfgOf(table, { applyFrom: '2026-12-01' });
+  assert.equal(none.applyFrom, '');
+  assert.equal(cut.applyFrom, '2026-12-01');
+  assert.equal(cfgOf(table, { applyFrom: 'abc' }).applyFrom, '', 'ngày sai = không cắt mốc');
+  assert.equal(rateAfter(loan(), none, '2026-12-01'), 10.95, 'không cắt mốc: như cũ, mốc 25/08/2026 đã áp dụng');
+  assert.equal(rateAfter(loan(), cut, '2026-12-01'), 6.69, 'mốc 25/08/2026 trước ngày cắt: giữ đúng lãi trong file');
+  assert.deepEqual(rateSegments(loan(), cut, '2026-12-01'), [{ days: 6, rate: 6.69 }]);
+  assert.equal(rateInterest(100e6, rateSegments(loan(), cut, '2026-12-01')), 110000);
+  const next = rateNext(loan(), cut, '2026-12-01');
+  assert.equal(next.date, '2027-02-25');
+  assert.equal(next.newRate, 10.95);
+  assert.equal(rateChip(loan(), cut, D('2026-12-01')).kind, 'soon');
+  assert.equal(rateLast(loan(), cut, '2026-12-01'), null, 'không còn nhãn "Đã điều chỉnh" cho mốc trước ngày cắt');
+  assert.equal(rateNext(loan({ disbursedDate: '2026-06-22', dueDate: '2027-06-22' }), cfgOf(table, { applyFrom: '2027-01-01' }), '2026-12-01').date, '2027-06-22', 'ngày cắt ở tương lai: mốc 22/12/2026 cũng bị bỏ qua');
+});
+
+test('ví dụ chủ quỹ: vay 22/06/2026, 6 tháng, mốc 22/12/2026 — file vẫn lãi cũ nhưng app có lãi mới thì từ 23/12 tính lãi mới', () => {
+  const cfg = cfgOf([ROW('2026-07-01', 10.34, 10.34)], { applyFrom: '2026-12-01' });
+  const ex = (paid) => contract({ disbursedDate: '2026-06-22', dueDate: '2027-06-22', interestRate: 6.69, interestPaidUntil: paid, balance: 100e6 });
+  assert.equal(rateAfter(ex('2026-11-22'), cfg, '2026-12-01'), 6.69, 'mới 01/12, chưa tới 22/12: vẫn lãi trong file');
+  assert.equal(rateAfter(ex('2026-11-22'), cfg, '2026-12-21'), 6.69);
+  assert.deepEqual(rateSegments(ex('2026-11-22'), cfg, '2026-12-25'), [{ days: 30, rate: 6.69 }, { days: 3, rate: 10.34 }], 'đến hết 22/12 lãi cũ, từ 23/12 lãi mới dù file chưa đổi');
+  assert.deepEqual(rateSegments(ex('2026-12-30'), cfg, '2027-01-05'), [{ days: 6, rate: 10.34 }], 'khách đã trả qua ngày điều chỉnh: chỉ tính lãi mới từ ngày đã trả trở đi');
+  const later = cfgOf([ROW('2026-07-01', 10.34, 10.34), ROW('2027-05-01', 11, 11)], { applyFrom: '2026-12-01' });
+  assert.deepEqual(rateSegments(ex('2026-11-22'), later, '2027-06-25'), [{ days: 30, rate: 6.69 }, { days: 182, rate: 10.34 }, { days: 3, rate: 11 }], 'chưa trả lãi qua 6 tháng kế tiếp: mốc 22/06/2027 lại cập nhật theo bảng mới (file chưa đổi)');
+  assert.equal(rateInterest(100e6, rateSegments(ex('2026-11-22'), cfg, '2026-12-25')), rateInterest(100e6, [{ days: 30, rate: 6.69 }, { days: 3, rate: 10.34 }]));
+});
+
+test('nhập file khi khung hiện tại bắt đầu trước ngày bắt đầu điều chỉnh: lấy lãi trong file làm gốc (không ghi đè) và cảnh báo nếu khác mức app đang dùng; sau ngày đó tính như thường', () => {
+  const cfg = cfgOf([ROW('2026-07-01', 10.34, 10.34)], { applyFrom: '2026-12-01' });
+  const old = contract({ disbursedDate: '2025-12-22', dueDate: '2027-12-22', interestRate: 10.34 });
+  assert.deepEqual(ratePlanImport(old, 6.69, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: { expected: 10.34, fileRate: 6.69 } }, 'file đổi khác mức app đang dùng: lấy theo file + cảnh báo');
+  const junk = contract({ ...old, rateInitial: 9, rateOverrides: [{ from: '2026-11-01', rate: 8 }] });
+  assert.deepEqual(ratePlanImport(junk, 6.69, cfg, '2026-12-05'), { rateInitial: null, rateOverrides: [], warning: { expected: 8, fileRate: 6.69 } });
+  const after = ratePlanImport(contract({ disbursedDate: '2026-06-22', dueDate: '2027-06-22', interestRate: 6.69 }), 9, cfg, '2026-12-28');
+  assert.deepEqual(after, { rateInitial: 6.69, rateOverrides: [{ from: '2026-12-22', rate: 9 }], warning: { expected: 10.34, fileRate: 9 } });
+});
+
+test('nhập file: hợp đồng không còn hiệu lực (công tắc tổng tắt, tắt riêng, sổ tiết kiệm) → coi file là sự thật, dọn lãi đầu và mức ghi đè cũ', () => {
+  const stale = { rateInitial: 10.34, rateOverrides: [{ from: '2026-11-22', rate: 9 }], interestRate: 10.34 };
+  const clean = { rateInitial: null, rateOverrides: [], warning: null };
+  assert.deepEqual(ratePlanImport(contract(stale), 6.69, cfgOf([ROW('2026-07-01', 10.34, 10.34)], { enabled: false }), '2026-12-01'), clean);
+  assert.deepEqual(ratePlanImport(contract({ ...stale, rateAdjustOff: true }), 6.69, cfgOf([ROW('2026-07-01', 10.34, 10.34)]), '2026-12-01'), clean);
+  assert.deepEqual(ratePlanImport(contract({ ...stale, hasCollateral: true, collateralType: '06' }), 6.69, cfgOf([ROW('2026-07-01', 10.34, 10.34)]), '2026-12-01'), clean);
+});
+
+test('file đổi lãi khác mức app đang dùng: lấy theo file và cảnh báo, rồi đến mốc kế tiếp vẫn đổi theo bảng (tính từng mốc)', () => {
+  const cfg = cfgOf([ROW('2026-07-01', 10.34, 10.34), ROW('2027-05-01', 11, 11)], { applyFrom: '2026-12-01' });
+  const base = contract({ disbursedDate: '2026-06-22', dueDate: '2028-06-22', interestRate: 6.69, balance: 100e6 });
+  const plan = ratePlanImport(base, 9, cfg, '2026-12-28');
+  assert.deepEqual(plan, { rateInitial: 6.69, rateOverrides: [{ from: '2026-12-22', rate: 9 }], warning: { expected: 10.34, fileRate: 9 } });
+  const stored = contract({ ...base, interestRate: 9, rateInitial: plan.rateInitial, rateOverrides: plan.rateOverrides, interestPaidUntil: '2026-11-22' });
+  assert.deepEqual(rateSegments(stored, cfg, '2026-12-28'), [{ days: 30, rate: 6.69 }, { days: 6, rate: 9 }], 'từ 23/12 tính theo lãi trong file đã tải lên');
+  assert.deepEqual(rateSegments(stored, cfg, '2027-06-25'), [{ days: 30, rate: 6.69 }, { days: 182, rate: 9 }, { days: 3, rate: 11 }], 'mốc 22/06/2027 lại đổi theo bảng dù file vẫn ghi 9');
+});
+
