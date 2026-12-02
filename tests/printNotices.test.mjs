@@ -134,7 +134,7 @@ function qrMatrix(card) {
   return rows;
 }
 
-test('hai giấy báo có khung QR thanh toán ở góc trái dưới, đúng số tiền và nội dung từng loại', () => {
+test('hai giấy báo có chân trang QR thanh toán ở góc trái dưới, đúng số tiền và nội dung từng loại', () => {
   const interest = buildNoticeHtml({ ...paid, type: 'interest' });
   const due = buildNoticeHtml({ ...paid, type: 'due' });
   for (const html of [interest, due]) {
@@ -144,6 +144,7 @@ test('hai giấy báo có khung QR thanh toán ở góc trái dưới, đúng s�
     assert.match(card, /<dd>Ngân hàng Hợp tác xã Việt Nam \(Co-op Bank\)<\/dd>/);
     assert.match(card, /<dd>QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN<\/dd>/);
     assert.match(card, /<dd class="k">5200000000825012<\/dd>/);
+    assert.deepEqual([...card.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]), ['Ngân hàng', 'Chủ tài khoản', 'Số tài khoản', 'Số tiền', 'Nội dung']);
   }
   assert.match(cardOf(interest), /<dd class="k amt">918\.000 ₫<\/dd>/);
   assert.match(cardOf(interest), /<dd class="k">TRA LAI HDTD 020 26 NGUYEN VAN A<\/dd>/);
@@ -162,7 +163,7 @@ test('mã QR trong giấy báo là chuỗi VietQR đúng số tiền ghi trên g
   }
 });
 
-test('thiếu thông tin ngân hàng hoặc không có khoản phải trả thì giấy báo in như cũ, không có khung QR', () => {
+test('thiếu thông tin ngân hàng hoặc không có khoản phải trả thì giấy báo in như cũ, không có chân trang QR', () => {
   assert.doesNotMatch(buildNoticeHtml({ ...base, type: 'interest' }), /class="pay"|<svg/);
   assert.doesNotMatch(buildNoticeHtml({ ...paid, type: 'due', org: { ...paid.org, bankAccountNo: '' } }), /class="pay"/);
   assert.doesNotMatch(buildNoticeHtml({ ...paid, type: 'interest', interest: 0 }), /class="pay"/);
@@ -179,15 +180,30 @@ test('nội dung chuyển khoản quá 50 ký tự được cắt giống nhau �
   assert.deepEqual(qrMatrix(cardOf(html)), encodeQr(expected, 'M').modules);
 });
 
-test('mã QR in nhỏ gọn nhưng mỗi ô vuông không nhỏ hơn 0,5mm để máy quét đọc được', () => {
+test('mã QR in nhỏ gọn (ô vuông 0,43mm, cạnh không quá 24mm) nhưng đủ lớn để điện thoại quét được', () => {
   for (const html of [buildNoticeHtml({ ...paid, type: 'interest' }), buildNoticeHtml({ ...longNamed, type: 'due' })]) {
     const [, modules, side] = cardOf(html).match(/viewBox="0 0 (\d+) \d+" style="width:([\d.]+)mm/);
-    assert.ok(Number(side) / Number(modules) >= 0.49);
-    assert.ok(Number(side) <= 28);
+    const cell = Number(side) / Number(modules);
+    assert.ok(cell >= 0.42 && cell <= 0.44);
+    assert.ok(Number(side) <= 24);
   }
 });
 
-test('thông tin ngân hàng trong khung QR được mã hóa HTML', () => {
+test('chân trang QR chỉ có một đường kẻ ngắn kết thúc đúng chỗ cột giá trị, không có khung viền hay vạch khác', () => {
+  for (const type of ['interest', 'due']) {
+    const css = buildNoticeHtml({ ...paid, type }).match(/<style>([\s\S]*?)<\/style>/)[1];
+    const withBorder = [...css.matchAll(/(\.pay[^{]*)\{([^}]*)\}/g)].filter((m) => /border/.test(m[2]));
+    assert.equal(withBorder.length, 1);
+    assert.equal(withBorder[0][1], '.pay::before');
+    assert.match(withBorder[0][2], /grid-column:1 \/ 5/);
+    assert.match(withBorder[0][2], /border-top:\.75pt solid var\(--ink\)/);
+    assert.match(css.match(/\.pay\{([^}]*)\}/)[1], /grid-template-columns:auto 5mm auto 7mm minmax\(0,1fr\)/);
+    assert.match(css.match(/\.pay dt\{([^}]*)\}/)[1], /grid-column:3/);
+    assert.match(css.match(/\.pay dd\{([^}]*)\}/)[1], /grid-column:5/);
+  }
+});
+
+test('thông tin ngân hàng trong chân trang QR được mã hóa HTML', () => {
   const html = buildNoticeHtml({ ...paid, type: 'interest', org: { ...paid.org, bankName: '<b>Bank</b>', bankAccountDisplayName: '<i>X</i>', bankAccountNo: '1<2' } });
   assert.doesNotMatch(cardOf(html), /<b>Bank|<i>X|1<2/);
   assert.match(cardOf(html), /&lt;b&gt;Bank&lt;\/b&gt;/);

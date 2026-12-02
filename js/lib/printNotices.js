@@ -86,12 +86,12 @@ export function noticePayment({ type, contract, customer, org, amount }) {
 
 function paymentCardHtml(pay, org) {
   let qr = '';
-  try { qr = vietQrSvg(pay.payload); } catch { return ''; }
+  try { qr = vietQrSvg(pay.payload, { moduleMm: 0.43 }); } catch { return ''; }
   const holder = org.bankAccountDisplayName || org.bankAccountName;
   const rows = [
     org.bankName && ['Ngân hàng', org.bankName, ''],
-    holder && ['Chủ TK', holder, ''],
-    ['Số TK', org.bankAccountNo, 'k'],
+    holder && ['Chủ tài khoản', holder, ''],
+    ['Số tài khoản', org.bankAccountNo, 'k'],
     ['Số tiền', formatVND(pay.amount), 'k amt'],
     ['Nội dung', pay.content, 'k'],
   ].filter(Boolean).map(([label, value, cls]) => `<dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${h(value)}</dd>`).join('');
@@ -169,12 +169,13 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
       .sign{display:grid;grid-template-columns:1fr 1fr;margin-top:8mm;text-align:center;break-inside:avoid}
       .sign strong{display:block;font:700 10.5pt ${SERIF};letter-spacing:.1em;text-transform:uppercase}.sign small{display:block;font-style:italic;font-size:10pt;margin-top:.6mm}
       .sign div{height:36mm}
-      .pay{flex:none;margin-top:auto;align-self:flex-start;max-width:100%;display:flex;align-items:center;gap:4.2mm;padding:2.4mm 4.6mm 2.4mm 2.4mm;border:.75pt solid #000;border-radius:2mm;break-inside:avoid}
-      .pay .qr{display:block;flex:none;fill:#000}
-      .pay .info{min-width:0}
-      .pay h3{margin:0 0 1.5mm;padding-bottom:1.2mm;border-bottom:.5pt solid #000;font:700 7.4pt/1.2 ${SERIF};letter-spacing:.16em}
-      .pay dl{display:grid;grid-template-columns:auto 1fr;gap:.5mm 3mm;margin:0;font-size:8pt;line-height:1.28}
-      .pay dt{white-space:nowrap;font-style:italic}.pay dd{margin:0;overflow-wrap:anywhere}.pay dd.k{font-weight:700}.pay dd.amt{font-size:9.6pt;line-height:1.1}
+      .pay{flex:none;margin-top:auto;align-self:flex-start;max-width:100%;display:grid;grid-template-columns:auto 5mm auto 7mm minmax(0,1fr);row-gap:.9mm;align-items:center;break-inside:avoid}
+      .pay::before{content:"";grid-column:1 / 5;grid-row:1;align-self:start;height:4.2mm;border-top:.75pt solid var(--ink)}
+      .pay .qr{display:block;grid-column:1;grid-row:2 / span 6;fill:#000}
+      .pay .info{display:contents}
+      .pay h3{grid-column:3 / 6;margin:0 0 1.1mm;font:700 7.4pt/1.2 ${SERIF};letter-spacing:.16em}
+      .pay dl{display:contents;font-size:8pt;line-height:1.28}
+      .pay dt{grid-column:3;white-space:nowrap;font-style:italic}.pay dd{grid-column:5;margin:0;overflow-wrap:anywhere}.pay dd.k{font-weight:700}.pay dd.amt{font-size:9.6pt;line-height:1.1}
       @media print{body{background:#fff}.toolbar{display:none}.sheet{margin:0;box-shadow:none;width:210mm;height:296.5mm;min-height:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
     </style></head><body><div class="toolbar"><button onclick="window.print()">In giấy báo</button><span>Kiểm tra số liệu và ngày yêu cầu trước khi phát hành.</span></div><article class="sheet"><div class="page">
       <header class="head">${logoUrl ? `<img class="logo" src="${h(logoUrl)}" alt="" onerror="this.hidden=true">` : '<span></span>'}<div><div class="org">${orgName}</div>${contactLine ? `<div class="contact">${contactLine}</div>` : ''}</div></header>
