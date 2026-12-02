@@ -11,7 +11,7 @@ export function crc16(text) {
 
 const tlv = (id, value) => `${id}${String(value.length).padStart(2, '0')}${value}`;
 
-function asciiOnly(text, max) {
+export function asciiOnly(text, max) {
   return String(text || '')
     .replace(/[đ]/g, 'd').replace(/[Đ]/g, 'D')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -84,6 +84,22 @@ function paintQr(ctx, qr, x, y, mod, quiet) {
       if (qr.modules[r][c]) ctx.fillRect(x + (c + quiet) * mod, y + (r + quiet) * mod, mod, mod);
     }
   }
+}
+
+export function vietQrSvg(payload, { moduleMm = 0.5, label = 'Mã QR thanh toán' } = {}) {
+  const { size, modules } = encodeQr(payload, 'M');
+  let d = '';
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!modules[y][x]) continue;
+      let end = x + 1;
+      while (end < size && modules[y][end]) end++;
+      d += `M${x} ${y}h${end - x}v1h${x - end}z`;
+      x = end;
+    }
+  }
+  const side = `${(size * moduleMm).toFixed(1)}mm`;
+  return `<svg class="qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" style="width:${side};height:${side}" shape-rendering="crispEdges" role="img" aria-label="${label}"><path d="${d}"/></svg>`;
 }
 
 export function drawVietQrCompact(p, { logo = null } = {}) {

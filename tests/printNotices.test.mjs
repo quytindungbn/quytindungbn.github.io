@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { amountInWords, buildNoticeHtml, nextNoticePaymentDate, noticeDeadlineDate } from '../js/lib/printNotices.js';
+import { amountInWords, buildNoticeHtml, nextNoticePaymentDate, noticeDeadlineDate, noticePayment } from '../js/lib/printNotices.js';
+import { encodeQr } from '../js/lib/qrEncode.js';
+import { buildVietQrPayload } from '../js/lib/vietQrLocal.js';
 
 const base = {
   contract: { code: '020/26', balance: 20000000, interestRate: 10.95, disbursedDate: '2026-02-12', interestPaidUntil: '2026-05-12', dueDate: '2026-10-20' },
@@ -118,4 +120,75 @@ test('dòng địa chỉ và Hotline dưới tên Quỹ in thường, màu đen'
     assert.match(rule, /^font:400 /);
     assert.doesNotMatch(rule, /color/);
   }
+});
+
+const bank = { bankName: 'Ngân hàng Hợp tác xã Việt Nam (Co-op Bank)', bankBin: '970446', bankAccountNo: '5200000000825012', bankAccountName: 'QUY TIN DUNG NHAN DAN BINH NGUYEN', bankAccountDisplayName: 'QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN' };
+const paid = { ...base, org: { ...base.org, ...bank } };
+const longNamed = { ...paid, customer: { name: 'Nguyễn Thị Hoàng Anh và Trần Văn Bình', address: 'Xóm 10' }, contract: { ...paid.contract, code: 'HD20261001' } };
+const cardOf = (html) => html.slice(html.indexOf('<aside class="pay">'), html.indexOf('</aside>') + 8);
+
+function qrMatrix(card) {
+  const [, size, path] = card.match(/viewBox="0 0 (\d+) \d+"[^>]*><path d="([^"]*)"/);
+  const rows = Array.from({ length: Number(size) }, () => new Array(Number(size)).fill(false));
+  for (const [, x, y, w] of path.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) for (let i = 0; i < Number(w); i++) rows[Number(y)][Number(x) + i] = true;
+  return rows;
+}
+
+test('hai giấy báo có khung QR thanh toán ở góc trái dưới, đúng số tiền và nội dung từng loại', () => {
+  const interest = buildNoticeHtml({ ...paid, type: 'interest' });
+  const due = buildNoticeHtml({ ...paid, type: 'due' });
+  for (const html of [interest, due]) {
+    assert.ok(html.indexOf('<aside class="pay">') > html.indexOf('</footer>'));
+    const card = cardOf(html);
+    assert.match(card, /QUÉT MÃ ĐỂ THANH TOÁN/);
+    assert.match(card, /<dd>Ngân hàng Hợp tác xã Việt Nam \(Co-op Bank\)<\/dd>/);
+    assert.match(card, /<dd>QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN<\/dd>/);
+    assert.match(card, /<dd class="k">5200000000825012<\/dd>/);
+  }
+  assert.match(cardOf(interest), /<dd class="k amt">918\.000 ₫<\/dd>/);
+  assert.match(cardOf(interest), /<dd class="k">TRA LAI HDTD 020 26 NGUYEN VAN A<\/dd>/);
+  assert.match(cardOf(due), /<dd class="k amt">20\.918\.000 ₫<\/dd>/);
+  assert.match(cardOf(due), /<dd class="k">TAT TOAN HDTD 020 26 NGUYEN VAN A<\/dd>/);
+  assert.match(interest.match(/\.pay\{([^}]*)\}/)[1], /margin-top:auto;align-self:flex-start/);
+});
+
+test('mã QR trong giấy báo là chuỗi VietQR đúng số tiền ghi trên giấy: lãi, hoặc gốc cộng lãi', () => {
+  for (const [type, amount, content] of [['interest', 918000, 'TRA LAI HDTD 020 26 NGUYEN VAN A'], ['due', 20918000, 'TAT TOAN HDTD 020 26 NGUYEN VAN A']]) {
+    const expected = buildVietQrPayload({ bin: '970446', accountNo: '5200000000825012', amount, content });
+    assert.deepEqual(qrMatrix(cardOf(buildNoticeHtml({ ...paid, type }))), encodeQr(expected, 'M').modules);
+    const pay = noticePayment({ type, contract: paid.contract, customer: paid.customer, org: paid.org, amount });
+    assert.equal(pay.payload, expected);
+    assert.ok(pay.payload.includes(`54${String(amount).length.toString().padStart(2, '0')}${amount}`));
+  }
+});
+
+test('thiếu thông tin ngân hàng hoặc không có khoản phải trả thì giấy báo in như cũ, không có khung QR', () => {
+  assert.doesNotMatch(buildNoticeHtml({ ...base, type: 'interest' }), /class="pay"|<svg/);
+  assert.doesNotMatch(buildNoticeHtml({ ...paid, type: 'due', org: { ...paid.org, bankAccountNo: '' } }), /class="pay"/);
+  assert.doesNotMatch(buildNoticeHtml({ ...paid, type: 'interest', interest: 0 }), /class="pay"/);
+  assert.match(buildNoticeHtml({ ...paid, type: 'due', interest: 0 }), /<dd class="k amt">20\.000\.000 ₫<\/dd>/);
+  assert.equal(noticePayment({ type: 'due', contract: paid.contract, customer: paid.customer, org: undefined, amount: 5 }), null);
+});
+
+test('nội dung chuyển khoản quá 50 ký tự được cắt giống nhau ở dòng in và trong mã QR', () => {
+  const html = buildNoticeHtml({ ...longNamed, type: 'due' });
+  const printed = cardOf(html).match(/<dd class="k">(TAT TOAN[^<]*)<\/dd>/)[1];
+  assert.equal(printed, 'TAT TOAN HDTD HD20261001 NGUYEN THI HOANG ANH VA T');
+  assert.equal(printed.length, 50);
+  const expected = buildVietQrPayload({ bin: '970446', accountNo: '5200000000825012', amount: 20918000, content: printed });
+  assert.deepEqual(qrMatrix(cardOf(html)), encodeQr(expected, 'M').modules);
+});
+
+test('mã QR in nhỏ gọn nhưng mỗi ô vuông không nhỏ hơn 0,5mm để máy quét đọc được', () => {
+  for (const html of [buildNoticeHtml({ ...paid, type: 'interest' }), buildNoticeHtml({ ...longNamed, type: 'due' })]) {
+    const [, modules, side] = cardOf(html).match(/viewBox="0 0 (\d+) \d+" style="width:([\d.]+)mm/);
+    assert.ok(Number(side) / Number(modules) >= 0.49);
+    assert.ok(Number(side) <= 28);
+  }
+});
+
+test('thông tin ngân hàng trong khung QR được mã hóa HTML', () => {
+  const html = buildNoticeHtml({ ...paid, type: 'interest', org: { ...paid.org, bankName: '<b>Bank</b>', bankAccountDisplayName: '<i>X</i>', bankAccountNo: '1<2' } });
+  assert.doesNotMatch(cardOf(html), /<b>Bank|<i>X|1<2/);
+  assert.match(cardOf(html), /&lt;b&gt;Bank&lt;\/b&gt;/);
 });

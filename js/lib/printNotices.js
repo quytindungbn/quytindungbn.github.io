@@ -1,4 +1,6 @@
 import { formatDate, formatVND, escapeHtml } from '../utils.js';
+import { asciiOnly, buildVietQrPayload, vietQrSvg } from './vietQrLocal.js';
+import { transferContent } from './transferContent.js';
 
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 const UNITS = ['', 'nghìn', 'triệu', 'tỷ'];
@@ -76,6 +78,26 @@ const FONTS_CSS_URL = 'https://fonts.googleapis.com/css2?family=Inter:wght@500;6
 const SERIF = "'Source Serif 4','Noto Serif',Cambria,'Times New Roman',serif";
 const SANS = "'Inter',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
+export function noticePayment({ type, contract, customer, org, amount }) {
+  if (!org?.bankBin || !org?.bankAccountNo || !(amount > 0)) return null;
+  const { text } = transferContent(type === 'due' ? 'tat_toan' : 'lai', contract, customer);
+  return { amount, content: asciiOnly(text, 50), payload: buildVietQrPayload({ bin: org.bankBin, accountNo: org.bankAccountNo, amount, content: text }) };
+}
+
+function paymentCardHtml(pay, org) {
+  let qr = '';
+  try { qr = vietQrSvg(pay.payload); } catch { return ''; }
+  const holder = org.bankAccountDisplayName || org.bankAccountName;
+  const rows = [
+    org.bankName && ['Ngân hàng', org.bankName, ''],
+    holder && ['Chủ TK', holder, ''],
+    ['Số TK', org.bankAccountNo, 'k'],
+    ['Số tiền', formatVND(pay.amount), 'k amt'],
+    ['Nội dung', pay.content, 'k'],
+  ].filter(Boolean).map(([label, value, cls]) => `<dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${h(value)}</dd>`).join('');
+  return `<aside class="pay">${qr}<div class="info"><h3>QUÉT MÃ ĐỂ THANH TOÁN</h3><dl>${rows}</dl></div></aside>`;
+}
+
 export function buildNoticeHtml({ type, contract, customer, org, interest, rate, asOf = new Date(), logoUrl = '' }) {
   if (!['interest', 'due'].includes(type) || !contract || !customer) throw new Error('Thiếu dữ liệu giấy báo');
   const name = h(customer.name || '');
@@ -85,6 +107,8 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
   const loanBalance = Number(contract.balance) || 0;
   const accrued = Number(interest) || 0;
   const amount = type === 'due' ? loanBalance + accrued : accrued;
+  const pay = noticePayment({ type, contract, customer, org, amount });
+  const payHtml = pay ? paymentCardHtml(pay, org) : '';
   const date = formatDate(asOf);
   const [day, month, year] = date.split('/');
   const title = type === 'due' ? 'GIẤY BÁO HỢP ĐỒNG ĐẾN HẠN' : 'THÔNG BÁO NỘP LÃI';
@@ -122,7 +146,8 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
       body{margin:0;color:var(--ink);background:#e9ebea;font:11pt/1.58 ${SERIF};font-variant-numeric:lining-nums tabular-nums;-webkit-font-smoothing:antialiased}
       .toolbar{font:600 13px ${SANS};padding:11px 18px;background:#fff;border-bottom:1px solid #d5dfdc;display:flex;gap:12px;align-items:center;color:#41524c}
       .toolbar button{background:#222;color:#fff;border:0;border-radius:8px;padding:9px 20px;font:700 13px ${SANS};cursor:pointer}
-      .sheet{position:relative;width:210mm;min-height:297mm;margin:16px auto;background:#fff;padding:18mm 22mm 14mm;box-shadow:0 2px 14px rgba(0,0,0,.16)}
+      .sheet{position:relative;display:flex;flex-direction:column;width:210mm;min-height:297mm;margin:16px auto;background:#fff;padding:18mm 22mm 14mm;box-shadow:0 2px 14px rgba(0,0,0,.16)}
+      .page{flex:none;margin-bottom:4mm}
       .head{display:grid;grid-template-columns:auto 1fr;gap:5mm;align-items:center;padding-bottom:4.2mm;border-bottom:1pt solid var(--ink);position:relative}
       .head::after{content:"";position:absolute;left:0;right:0;bottom:-1.5mm;border-bottom:.35pt solid var(--ink)}
       .logo{width:16mm;height:16mm;object-fit:contain;display:block}.logo[hidden]{display:none}
@@ -144,8 +169,14 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
       .sign{display:grid;grid-template-columns:1fr 1fr;margin-top:8mm;text-align:center;break-inside:avoid}
       .sign strong{display:block;font:700 10.5pt ${SERIF};letter-spacing:.1em;text-transform:uppercase}.sign small{display:block;font-style:italic;font-size:10pt;margin-top:.6mm}
       .sign div{height:36mm}
+      .pay{flex:none;margin-top:auto;align-self:flex-start;max-width:100%;display:flex;align-items:center;gap:4.2mm;padding:2.4mm 4.6mm 2.4mm 2.4mm;border:.75pt solid #000;border-radius:2mm;break-inside:avoid}
+      .pay .qr{display:block;flex:none;fill:#000}
+      .pay .info{min-width:0}
+      .pay h3{margin:0 0 1.5mm;padding-bottom:1.2mm;border-bottom:.5pt solid #000;font:700 7.4pt/1.2 ${SERIF};letter-spacing:.16em}
+      .pay dl{display:grid;grid-template-columns:auto 1fr;gap:.5mm 3mm;margin:0;font-size:8pt;line-height:1.28}
+      .pay dt{white-space:nowrap;font-style:italic}.pay dd{margin:0;overflow-wrap:anywhere}.pay dd.k{font-weight:700}.pay dd.amt{font-size:9.6pt;line-height:1.1}
       @media print{body{background:#fff}.toolbar{display:none}.sheet{margin:0;box-shadow:none;width:210mm;height:296.5mm;min-height:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-    </style></head><body><div class="toolbar"><button onclick="window.print()">In giấy báo</button><span>Kiểm tra số liệu và ngày yêu cầu trước khi phát hành.</span></div><article class="sheet">
+    </style></head><body><div class="toolbar"><button onclick="window.print()">In giấy báo</button><span>Kiểm tra số liệu và ngày yêu cầu trước khi phát hành.</span></div><article class="sheet"><div class="page">
       <header class="head">${logoUrl ? `<img class="logo" src="${h(logoUrl)}" alt="" onerror="this.hidden=true">` : '<span></span>'}<div><div class="org">${orgName}</div>${contactLine ? `<div class="contact">${contactLine}</div>` : ''}</div></header>
       <div class="meta"><span class="no">Số: ............................</span><span class="when">Bình Sơn, ngày ${h(day)} tháng ${h(month)} năm ${h(year)}</span></div>
       <div class="title"><h1>${h(title)}</h1><h2>Hợp đồng tín dụng số ${code}</h2></div>
@@ -153,7 +184,7 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
       <section class="contract">${contractRows}</section>
       <main>${amountRows}${body}</main>
       <footer class="sign"><div><strong>CÁN BỘ TÍN DỤNG</strong><small>(Ký, ghi rõ họ tên)</small></div><div><strong>GIÁM ĐỐC</strong><small>(Ký, đóng dấu)</small></div></footer>
-    </article></body></html>`;
+    </div>${payHtml}</article></body></html>`;
 }
 
 let logoDataUrl = '';
