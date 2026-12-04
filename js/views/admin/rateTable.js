@@ -47,9 +47,9 @@ function upcomingModal() {
   openModal({
     title: 'Hợp đồng sắp điều chỉnh lãi suất',
     bodyHtml: list.length
-      ? `<p class="text-sm text-muted mb-8">Các hợp đồng tới kỳ điều chỉnh trong ${SOON_DAYS} ngày tới (không gồm sổ tiết kiệm). Mức mới lấy theo Bảng lãi suất tại ngày điều chỉnh.</p>
+      ? `<p class="text-sm text-muted mb-8">Các hợp đồng có lãi suất thay đổi trong ${SOON_DAYS} ngày tới (không gồm sổ tiết kiệm); hợp đồng giữ nguyên lãi suất không hiện. Mức mới lấy theo Bảng lãi suất tại ngày điều chỉnh.</p>
          <div class="rt-m-wrap"><table class="rt-m"><thead><tr><th>Số HĐ</th><th>Khách hàng</th><th>Ngày điều chỉnh</th><th>Lãi suất</th></tr></thead><tbody>${rows}</tbody></table></div>`
-      : '<p class="text-sm text-muted">Không có hợp đồng nào tới kỳ điều chỉnh trong thời gian này.</p>',
+      : '<p class="text-sm text-muted">Không có hợp đồng nào đổi lãi suất trong thời gian này.</p>',
   });
 }
 
@@ -74,7 +74,7 @@ export function mountRateTable(root) {
     if (!states.length && editFrom !== '') body.push('<div class="rt-empty">Chưa có mức lãi suất nào. Bấm "Thêm mức lãi suất" để nhập mức đang áp dụng.</div>');
     const soon = S.listUpcomingRateChanges(SOON_DAYS).length;
     const soonHtml = enabled && states.length
-      ? `<div class="rt-soon">${icon('clock')}<span>${soon ? `<b>${soon} hợp đồng</b> sẽ điều chỉnh lãi suất trong ${SOON_DAYS} ngày tới` : `Chưa có hợp đồng nào tới kỳ điều chỉnh trong ${SOON_DAYS} ngày tới`}</span>${soon ? '<button type="button" class="rt-link" id="rt-soon-open"><span class="lg">Xem danh sách </span>›</button>' : ''}</div>` : '';
+      ? `<div class="rt-soon">${icon('clock')}<span>${soon ? `<b>${soon} hợp đồng</b> sẽ điều chỉnh lãi suất trong ${SOON_DAYS} ngày tới` : `Chưa có hợp đồng nào đổi lãi suất trong ${SOON_DAYS} ngày tới`}</span>${soon ? '<button type="button" class="rt-link" id="rt-soon-open"><span class="lg">Xem danh sách </span>›</button>' : ''}</div>` : '';
     card.innerHTML = `
       <div class="section-head rt-head">
         <h2><span class="rt-ico">${icon('percent')}</span>Bảng lãi suất</h2>

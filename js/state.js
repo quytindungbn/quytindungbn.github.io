@@ -3,7 +3,7 @@ import { describeOrgPatch, describeSearch, clipLabel } from './lib/activityLabel
 import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
-import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateNext, rateAfter, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -347,9 +347,8 @@ export function listUpcomingRateChanges(withinDays = 30, asOf = new Date()) {
   const out = [];
   for (const ct of state.contracts || []) {
     if ((Number(ct.balance) || 0) <= 0) continue;
-    const next = rateNext(ct, cfg, today);
-    if (!next || !next.newRate || next.daysLeft > withinDays) continue;
-    out.push({ contract: ct, customer: getCustomer(ct.customerId), next, rate: rateAfter(ct, cfg, today) });
+    const change = rateChangeAhead(ct, cfg, today, withinDays);
+    if (change) out.push({ contract: ct, customer: getCustomer(ct.customerId), next: change.next, rate: change.rate });
   }
   return out.sort((a, b) => (a.next.date < b.next.date ? -1 : a.next.date > b.next.date ? 1 : 0));
 }

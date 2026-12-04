@@ -295,6 +295,19 @@ export function rateUnpaidBefore(contract, last) {
   return !!(last && paid && paid < last.date);
 }
 
+export function rateChangeAhead(contract, cfg, todayIso, withinDays = 30) {
+  const rate = rateAfter(contract, cfg, todayIso);
+  let cursor = todayIso;
+  for (let i = 0; i < 60; i++) {
+    const next = rateNext(contract, cfg, cursor);
+    const daysLeft = next ? rateDayNo(next.date) - rateDayNo(todayIso) : 0;
+    if (!next || daysLeft > withinDays) return null;
+    if (next.newRate && !rateSame(rate, next.newRate)) return { rate, next: { ...next, daysLeft } };
+    cursor = next.date;
+  }
+  return null;
+}
+
 export function rateChip(contract, cfg, asOf = new Date()) {
   const cls = rateClassOf(contract);
   if (cls === 'fixed') return { kind: 'fixed', cls };

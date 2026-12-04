@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateScheduleDates, rateAfter, rateSegments, rateInterest, rateNext, rateLast,
-  ratePlanImport, ratePlanPrev, rateFrameStart, rateFixedOf, rateMarkMonths, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays,
+  ratePlanImport, ratePlanPrev, rateFrameStart, rateFixedOf, rateMarkMonths, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays, rateChangeAhead,
 } from '../js/lib/rateAdjust.js';
 
 const cfgOf = (table, extra = {}) => rateConfigOf({ table, ...extra });
@@ -441,4 +441,39 @@ test('mốc trùng ngày đến hạn thì bỏ hẳn: không hiện, không tí
   assert.equal(rateNext(sameTerm, cfg, '2026-12-01'), null);
   const plan = ratePlanImport(loan(), 7, cfg, '2027-03-10');
   assert.equal(plan.rateOverrides[0].from, '2026-08-25', 'đầu khung là mốc trước đó, không phải mốc trùng ngày đến hạn');
+});
+
+test('danh sách sắp điều chỉnh: chỉ hợp đồng có lãi suất đổi (VD 6 → 10, cả tăng lẫn giảm); mức mới bằng mức hiện tại thì không hiện', () => {
+  const cfg = cfgOf([ROW('2026-01-01', 9, 10)], { applyFrom: '2026-12-01' });
+  const base = { disbursedDate: '2026-06-20', dueDate: '2028-06-20', interestPaidUntil: '2026-11-20' };
+  const today = '2026-12-04';
+  const up = rateChangeAhead(contract({ ...base, interestRate: 6 }), cfg, today, 30);
+  assert.deepEqual([up.rate, up.next.newRate, up.next.date, up.next.daysLeft], [6, 10, '2026-12-20', 16]);
+  assert.equal(rateChangeAhead(contract({ ...base, interestRate: 10 }), cfg, today, 30), null, 'lãi giữ nguyên 10 → 10');
+  const down = rateChangeAhead(contract({ ...base, interestRate: 12 }), cfg, today, 30);
+  assert.deepEqual([down.rate, down.next.newRate], [12, 10]);
+  const secured = { ...base, hasCollateral: true, collateralType: '01' };
+  assert.equal(rateChangeAhead(contract({ ...secured, interestRate: 9 }), cfg, today, 30), null, 'có TSBĐ dùng cột Có TSBĐ: 9 → 9 giữ nguyên');
+  assert.equal(rateChangeAhead(contract({ ...secured, interestRate: 7.5 }), cfg, today, 30).next.newRate, 9);
+  assert.equal(rateChangeAhead(contract({ ...base, disbursedDate: '2026-08-20', interestRate: 6 }), cfg, today, 30), null, 'mốc ngoài 30 ngày thì chưa hiện dù lãi sẽ đổi');
+});
+
+test('danh sách sắp điều chỉnh: mốc đầu giữ nguyên nhưng mốc sau (vẫn trong 30 ngày) đổi lãi thì hiện, số ngày tính từ hôm nay', () => {
+  const cfg = cfgOf([ROW('2026-01-01', 10, 10), ROW('2027-02-20', 12, 12)], { applyFrom: '2026-12-01' });
+  const loan = contract({ disbursedDate: '2026-12-31', dueDate: '2028-12-31', interestRate: 10, rateAdjustMonths: 1, interestPaidUntil: '2026-12-31' });
+  const hit = rateChangeAhead(loan, cfg, '2027-01-30', 30);
+  assert.deepEqual([hit.rate, hit.next.date, hit.next.newRate, hit.next.daysLeft], [10, '2027-02-28', 12, 29]);
+  assert.equal(rateChangeAhead(loan, cfg, '2027-01-30', 20), null, 'cửa sổ hẹp hơn thì chưa tới mốc có đổi lãi');
+});
+
+test('danh sách sắp điều chỉnh: sổ tiết kiệm, tắt điều chỉnh, công tắc tổng tắt, mốc trùng ngày đến hạn, bảng chưa có mức tại mốc đều không hiện', () => {
+  const cfg = cfgOf([ROW('2026-01-01', 9, 10)], { applyFrom: '2026-12-01' });
+  const base = { disbursedDate: '2026-06-20', dueDate: '2028-06-20', interestRate: 6 };
+  const today = '2026-12-04';
+  assert.ok(rateChangeAhead(contract(base), cfg, today, 30));
+  assert.equal(rateChangeAhead(contract({ ...base, hasCollateral: true, collateralType: '06' }), cfg, today, 30), null);
+  assert.equal(rateChangeAhead(contract({ ...base, rateAdjustOff: true }), cfg, today, 30), null);
+  assert.equal(rateChangeAhead(contract(base), cfgOf([ROW('2026-01-01', 9, 10)], { enabled: false }), today, 30), null);
+  assert.equal(rateChangeAhead(contract({ ...base, dueDate: '2026-12-20' }), cfg, today, 30), null);
+  assert.equal(rateChangeAhead(contract(base), cfgOf([ROW('2027-01-01', 9, 10)], { applyFrom: '2026-12-01' }), today, 30), null);
 });

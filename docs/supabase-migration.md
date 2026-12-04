@@ -3932,6 +3932,16 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Việc cần làm**: không có; web tự cập nhật (bản 1.0.51).
 - **Kiểm chứng**: `tests/printNotices.test.mjs` (17 bài; mới/đổi: đủ 5 nhãn đúng thứ tự, mỗi ô vuông 0,43 mm và cạnh ≤ 24 mm, chỉ một đường kẻ trải 4 cột đầu và không có khung viền hay vạch nào khác, lưới 5 cột; thử đảo từng quy tắc thì bài báo lỗi). Chrome: dựng PDF A4 → ảnh 600 / 300 / 200 dpi → lấy mẫu từng ô QR → khớp 100% ở cả ba mẫu.
 
+### 10.146 "Hợp đồng sắp điều chỉnh lãi suất" chỉ hiện hợp đồng có lãi suất thật sự đổi (chỉ cập nhật web — KHÔNG cần SQL, KHÔNG cần deploy)
+
+- **Theo yêu cầu của chủ quỹ**: Cài đặt › Bảng lãi suất đang báo "43 hợp đồng sẽ điều chỉnh lãi suất trong 30 ngày tới"; chủ quỹ muốn **chỉ hiện hợp đồng có thay đổi lãi suất** (VD 6 → 10), còn lãi suất giữ nguyên thì không hiện.
+- **Nguyên nhân**: danh sách lấy mọi hợp đồng có mốc điều chỉnh trong 30 ngày tới và có mức trong Bảng lãi suất, chưa so với lãi suất đang tính — nên hợp đồng mà mức mới bằng mức hiện tại (VD 10% → 10%) cũng bị đếm.
+- **Đã sửa** (`js/lib/rateAdjust.js` hàm mới `rateChangeAhead`, `js/state.js` `listUpcomingRateChanges`): chỉ giữ hợp đồng có mức mới tại mốc **khác** lãi suất đang áp dụng (tăng hay giảm đều hiện; so từng số bằng `rateSame`). Thẻ và danh sách "Xem danh sách" dùng chung một hàm nên **số đếm và danh sách luôn khớp nhau**. Hợp đồng có hai mốc trong 30 ngày (kỳ điều chỉnh 1 tháng): mốc đầu giữ nguyên thì xét tiếp mốc sau, ngày còn lại tính từ hôm nay. Hợp đồng không tự điều chỉnh (sổ tiết kiệm, tắt điều chỉnh, công tắc tổng tắt, mốc trùng ngày đến hạn, bảng chưa có mức tại mốc) vẫn không hiện như trước.
+- **Chữ trên màn hình** (`js/views/admin/rateTable.js`): lời dẫn danh sách ghi rõ chỉ gồm hợp đồng có lãi suất thay đổi, hợp đồng giữ nguyên không hiện; khi không có hợp đồng nào: "Chưa có hợp đồng nào đổi lãi suất trong 30 ngày tới" (thẻ) và "Không có hợp đồng nào đổi lãi suất trong thời gian này" (danh sách).
+- **Không đổi**: nhãn "Điều chỉnh dd/mm" trong dòng Lãi suất của từng hợp đồng vẫn hiện mốc điều chỉnh sắp tới của hợp đồng đó, kể cả khi mức mới bằng mức hiện tại; cách tính lãi, nhập file, Zalo, Edge Function không đổi.
+- **Việc cần làm**: không có; web tự cập nhật (bản 1.0.52).
+- **Kiểm chứng**: `tests/rateAdjust.test.mjs` (3 bài mới: 6 → 10 và giảm đều hiện, 10 → 10 không hiện, có TSBĐ dùng cột Có TSBĐ, ngoài 30 ngày không hiện; mốc đầu không đổi nhưng mốc sau đổi; các trường hợp không tự điều chỉnh; thử bỏ từng quy tắc thì bài báo lỗi). Chrome (1366px và 390px, 6 hợp đồng mẫu): thẻ báo "3 hợp đồng", danh sách đúng 3 dòng 6% → 10%, 12% → 10%, 7% → 9%; hợp đồng 10% → 10%, 9% → 9% (có TSBĐ) và hợp đồng có mốc ngoài 30 ngày không hiện; không lỗi trang.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
