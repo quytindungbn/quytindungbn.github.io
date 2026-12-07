@@ -3942,6 +3942,18 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Việc cần làm**: không có; web tự cập nhật (bản 1.0.52).
 - **Kiểm chứng**: `tests/rateAdjust.test.mjs` (3 bài mới: 6 → 10 và giảm đều hiện, 10 → 10 không hiện, có TSBĐ dùng cột Có TSBĐ, ngoài 30 ngày không hiện; mốc đầu không đổi nhưng mốc sau đổi; các trường hợp không tự điều chỉnh; thử bỏ từng quy tắc thì bài báo lỗi). Chrome (1366px và 390px, 6 hợp đồng mẫu): thẻ báo "3 hợp đồng", danh sách đúng 3 dòng 6% → 10%, 12% → 10%, 7% → 9%; hợp đồng 10% → 10%, 9% → 9% (có TSBĐ) và hợp đồng có mốc ngoài 30 ngày không hiện; không lỗi trang.
 
+### 10.147 Dự phòng: sang tháng sau so cân đối tháng này với mức phải trích tháng trước — đủ thì báo "đã trích đủ", hiện đến hết ngày 15 (chỉ cập nhật web — KHÔNG cần SQL, KHÔNG cần deploy)
+
+- **Theo yêu cầu của chủ quỹ**: tháng 11 báo "Tháng 11/2026: Tổng dự phòng thiếu 4.531.157 ₫ so với mức phải trích; cần trích bổ sung chậm nhất ngày 07/12/2026" là đúng. Nhưng sang tháng 12 dòng nhắc tháng 11 vẫn hiện nguyên như vậy dù quỹ đã trích bổ sung. Chủ quỹ muốn **so cân đối tháng 12 với mức phải trích tháng 11**: đủ thì **không hiện cảnh báo mà báo đã trích đủ**, chưa đủ thì báo chưa; và dòng nhắc **hiện đến hết ngày 15**.
+- **Cách hoạt động** (`js/lib/balanceSheetMetrics.js` hàm mới `provisionFollowUp`, `js/views/admin/balanceSheet.js`): ở mục "Trích lập dự phòng" của báo cáo **tháng hiện tại** (vd xem Tháng 12/2026 khi đang ở tháng 12) có dòng nhắc tháng liền trước, chỉ khi tháng trước từng lệch so với mức phải trích. Nay đối chiếu **Tổng dự phòng trong cân đối tháng này** với **mức Phải trích đã chốt của tháng trước**:
+  - **Tháng trước thiếu**: tổng dự phòng tháng này **≥** mức phải trích tháng trước (bằng đúng cũng là đủ) → ô **xanh** "Tháng 11/2026: Đã trích đủ dự phòng — Tổng dự phòng tháng 12/2026 là X, đạt mức phải trích tháng 11/2026 là Y", không còn ô đỏ. Chưa đủ → ô **đỏ** "Tháng 11/2026: Chưa trích đủ dự phòng — Tổng dự phòng thiếu Z so với mức phải trích (theo cân đối tháng 12/2026); cần trích bổ sung chậm nhất ngày 07/12/2026", Z là số **còn thiếu** (đã trừ phần quỹ trích rồi).
+  - **Tháng trước dư (cần hoàn nhập)**: tổng dự phòng tháng này không còn vượt mức phải trích tháng trước → "Đã hoàn nhập đủ dự phòng dư"; còn vượt → "Chưa hoàn nhập đủ dự phòng dư — … dư Z …".
+  - **Chưa có số liệu để đối chiếu** (cân đối tháng này không có dòng tổng dự phòng) → giữ nguyên dòng cảnh báo cũ.
+- **Thời gian hiện**: dòng nhắc tháng trước hiện ở báo cáo tháng hiện tại **đến hết ngày 15** (trước đây đến hết ngày 10; hằng số `PROVISION_REMINDER_LAST_DAY`); từ ngày 16 ẩn cả ô xanh lẫn ô đỏ. Hạn trích bổ sung vẫn ghi ngày 07 của tháng sau.
+- **Không đổi**: dòng của chính tháng đang xem (xem báo cáo Tháng 11/2026 thì vẫn luôn có dòng "Tháng 11/2026: Tổng dự phòng thiếu 4.531.157 ₫ … chậm nhất ngày 07/12/2026" như số liệu của tháng đó); bảng Khoản mục / Bảng cân đối / Phải trích / Chênh lệch; cách tính Phải trích.
+- **Việc cần làm**: không có; web tự cập nhật (bản 1.0.53).
+- **Kiểm chứng**: `tests/balanceSheetMetrics.test.mjs` (4 bài mới: thiếu được bù đủ / bằng đúng mức / còn thiếu bao nhiêu / dư đã hoàn nhập / không lệch hoặc thiếu số liệu; 3 bài mốc nhắc đổi từ ngày 10 sang ngày 15; thử đảo từng quy tắc thì bài báo lỗi). Chrome (số liệu mẫu giống ví dụ: tháng 11 thiếu 4.531.157 ₫): cân đối tháng 12 = 577.000.000 ₫ → ô xanh "Đã trích đủ"; = 574.000.000 ₫ → ô đỏ "Chưa trích đủ … thiếu 2.531.157 ₫"; ngày 15 còn hiện, ngày 16 ẩn; không lỗi trang.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

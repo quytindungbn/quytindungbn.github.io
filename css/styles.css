@@ -1027,6 +1027,7 @@ svg { display: block; }
 .bs-import-item .bs-warning { margin:9px 0 0; }
 .bs-overprovision { color:#875800; font-weight:700; }
 .bs-provision-alerts { margin:8px 0 14px; padding:8px 12px; border:1px solid #d88984; border-left:4px solid var(--danger); border-radius:8px; background:#fff0ef; color:#a92322; font-size:12px; }
+.bs-provision-alerts.is-ok { border-color:#9fd3c6; border-left-color:#087d6a; background:#eefaf6; color:#0b5d4e; }
 .bs-provision-alerts p { margin:3px 0; }
 .bs-provision-alerts strong { font-weight:800; color:inherit; }
 .bs-ratio-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; align-items:stretch; }

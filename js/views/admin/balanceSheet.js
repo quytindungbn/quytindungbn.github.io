@@ -5,7 +5,7 @@ import { openModal } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { readExcelFirstSheet } from '../../lib/excelLite.js';
 import { parseBalanceSheetRows } from '../../lib/balanceSheet.js';
-import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment } from '../../lib/balanceSheetMetrics.js';
+import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp } from '../../lib/balanceSheetMetrics.js';
 import { callCreateAccountFunction, getSupabaseClient } from '../../lib/supabaseClient.js';
 import { escapeHtml, formatNumber, formatVND, compactParts } from '../../utils.js';
 import { icon } from '../../icons.js';
@@ -519,9 +519,10 @@ function provisionComparison(report) {
   const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   const isUnclosedMonth = report.year_month >= currentMonth;
 
-  const adjustments = provisionAlertTargets(reports, report.year_month, today)
-    .map((target) => provisionAdjustment(target, S.provisionFromSnapshot(S.listMonthlySnapshots().find((x) => x.yearMonth === target.year_month))))
-    .filter(Boolean);
+  const adjustments = provisionAlertTargets(reports, report.year_month, today).map((target) => {
+    const required = S.provisionFromSnapshot(S.listMonthlySnapshots().find((x) => x.yearMonth === target.year_month));
+    return target.year_month === report.year_month ? provisionAdjustment(target, required) : provisionFollowUp(target, report, required);
+  }).filter(Boolean);
   const provisions = [
     ['Dự phòng chung', end.generalProvision, app?.generalProvision],
     ['Dự phòng cụ thể', end.specificProvision, app?.specificProvision],
@@ -530,12 +531,26 @@ function provisionComparison(report) {
     const gap = provisionDifference(fileValue, appValue);
     return `<tr><th scope="row">${label}</th><td>${money(fileValue)}</td><td>${Number.isFinite(appValue) ? money(appValue) : 'Chưa có số liệu'}</td><td class="${gap == null ? '' : gap === 0 ? 'bs-match' : gap > 0 ? 'bs-overprovision' : 'bs-negative'}">${gap == null ? '—' : signed(gap)}</td></tr>`;
   };
-  const alerts = adjustments.map((adjustment) => adjustment.gap > 0
-    ? `<p><b>${monthName(adjustment.yearMonth)}:</b> Tổng dự phòng dư <strong>${money(adjustment.gap)}</strong> so với mức phải trích; cần hoàn nhập chậm nhất ngày ${adjustment.deadline}.</p>`
-    : `<p><b>${monthName(adjustment.yearMonth)}:</b> Tổng dự phòng thiếu <strong>${money(-adjustment.gap)}</strong> so với mức phải trích; cần trích bổ sung chậm nhất ngày ${adjustment.deadline}.</p>`).join('');
+  const lower = (ym) => monthName(ym).toLowerCase();
+  const alertLine = (a) => {
+    const head = `<b>${monthName(a.yearMonth)}:</b>`;
+    const basis = a.comparedWith ? ` (theo cân đối ${lower(a.comparedWith)})` : '';
+    if (a.settled) {
+      return a.short
+        ? `<p>${head} Đã trích đủ dự phòng — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, đạt mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`
+        : `<p>${head} Đã hoàn nhập đủ dự phòng dư — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, không còn vượt mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`;
+    }
+    const lead = a.comparedWith ? (a.gap < 0 ? 'Chưa trích đủ dự phòng — ' : 'Chưa hoàn nhập đủ dự phòng dư — ') : '';
+    return a.gap > 0
+      ? `<p>${head} ${lead}Tổng dự phòng dư <strong>${money(a.gap)}</strong> so với mức phải trích${basis}; cần hoàn nhập chậm nhất ngày ${a.deadline}.</p>`
+      : `<p>${head} ${lead}Tổng dự phòng thiếu <strong>${money(-a.gap)}</strong> so với mức phải trích${basis}; cần trích bổ sung chậm nhất ngày ${a.deadline}.</p>`;
+  };
+  const alerts = adjustments.filter((a) => !a.settled).map(alertLine).join('');
+  const confirmations = adjustments.filter((a) => a.settled).map(alertLine).join('');
   return `<div class="card card-pad bs-section bs-provision-section" id="bs-sec-prov"><h3 class="bs-sec-h">Trích lập dự phòng${isUnclosedMonth ? ' <span class="bs-provision-pending">(Chưa chốt số liệu tháng này)</span>' : ''}</h3>
     ${remote?.error && !app ? '<p class="bs-warning">Không tải được số Phải trích. Bấm Làm mới để thử lại.</p>' : ''}
     ${alerts ? `<div class="bs-provision-alerts" role="status">${alerts}</div>` : ''}
+    ${confirmations ? `<div class="bs-provision-alerts is-ok" role="status">${confirmations}</div>` : ''}
     <div class="bs-table-wrap"><table class="bs-table"><thead><tr><th>Khoản mục</th><th>Bảng cân đối</th><th>Phải trích</th><th>Chênh lệch</th></tr></thead><tbody>
       ${provisions.map(([label, fileValue, appValue]) => compare(label, fileValue, appValue)).join('')}
       ${compare('Tổng dự phòng', end.totalProvision ?? end.generalProvision + end.specificProvision,

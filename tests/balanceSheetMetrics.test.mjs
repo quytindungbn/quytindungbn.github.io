@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, nextProvisionDeadline, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment } from '../js/lib/balanceSheetMetrics.js';
+import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, nextProvisionDeadline, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, PROVISION_REMINDER_LAST_DAY } from '../js/lib/balanceSheetMetrics.js';
 
 test('biến động dùng số gốc tuyệt đối và không tạo tỷ lệ giả khi gốc bằng 0', () => {
   assert.deepEqual(compareBalance(70_147_510_875, 70_726_277_233), {
@@ -129,27 +129,28 @@ test('cảnh báo dự phòng của tháng nào thì tháng đó luôn hiện, k
   assert.deepEqual(alertMonths([], '2026-10', calendarDay(2026, 11, 4)), []);
 });
 
-test('sang tháng sau: xem tháng hiện tại vẫn nhắc cảnh báo tháng liền trước, hết ngày 10 thì ẩn', () => {
+test('sang tháng sau: xem tháng hiện tại vẫn nhắc cảnh báo tháng liền trước, hết ngày 15 thì ẩn', () => {
+  assert.equal(PROVISION_REMINDER_LAST_DAY, 15);
   const closed = ['2026-09', '2026-10'].map((year_month) => ({ year_month }));
-  for (const date of [1, 4, 7, 8, 10]) assert.deepEqual(alertMonths(closed, '2026-11', calendarDay(2026, 11, date)), ['2026-10'], `ngày ${date}`);
-  for (const date of [11, 15, 30]) assert.deepEqual(alertMonths(closed, '2026-11', calendarDay(2026, 11, date)), [], `ngày ${date}`);
+  for (const date of [1, 4, 7, 8, 10, 11, 15]) assert.deepEqual(alertMonths(closed, '2026-11', calendarDay(2026, 11, date)), ['2026-10'], `ngày ${date}`);
+  for (const date of [16, 20, 30]) assert.deepEqual(alertMonths(closed, '2026-11', calendarDay(2026, 11, date)), [], `ngày ${date}`);
   assert.deepEqual(alertMonths(closed, '2026-10', calendarDay(2026, 11, 20)), ['2026-10']);
 });
 
 test('nhắc sang tháng sau chỉ áp dụng khi đang xem tháng hiện tại và đã có báo cáo tháng liền trước', () => {
   const reports = ['2026-09', '2026-10', '2026-11'].map((year_month) => ({ year_month }));
   assert.deepEqual(alertMonths(reports, '2026-11', calendarDay(2026, 11, 4)), ['2026-10', '2026-11']);
-  assert.deepEqual(alertMonths(reports, '2026-11', calendarDay(2026, 11, 12)), ['2026-11']);
+  assert.deepEqual(alertMonths(reports, '2026-11', calendarDay(2026, 11, 16)), ['2026-11']);
   assert.deepEqual(alertMonths(reports, '2026-09', calendarDay(2026, 11, 4)), ['2026-09']);
   assert.deepEqual(alertMonths(reports.filter((item) => item.year_month !== '2026-10'), '2026-11', calendarDay(2026, 11, 4)), ['2026-11']);
   assert.deepEqual(alertMonths(['2026-10'].map((year_month) => ({ year_month })), '2026-12', calendarDay(2026, 12, 4)), []);
 });
 
-test('nhắc cảnh báo qua năm: tháng 12 được nhắc ở tháng 1 đến hết ngày 10', () => {
+test('nhắc cảnh báo qua năm: tháng 12 được nhắc ở tháng 1 đến hết ngày 15', () => {
   const reports = [{ year_month: '2026-12' }];
   assert.deepEqual(alertMonths(reports, '2027-01', calendarDay(2027, 1, 3)), ['2026-12']);
-  assert.deepEqual(alertMonths(reports, '2027-01', calendarDay(2027, 1, 10)), ['2026-12']);
-  assert.deepEqual(alertMonths(reports, '2027-01', calendarDay(2027, 1, 11)), []);
+  assert.deepEqual(alertMonths(reports, '2027-01', calendarDay(2027, 1, 15)), ['2026-12']);
+  assert.deepEqual(alertMonths(reports, '2027-01', calendarDay(2027, 1, 16)), []);
   assert.deepEqual(alertMonths(reports, '2026-12', calendarDay(2027, 6, 1)), ['2026-12']);
 });
 
@@ -167,6 +168,48 @@ test('chênh lệch dự phòng lấy theo dòng Tổng dự phòng: một số 
   assert.equal(provisionAdjustment(report, null), null);
   assert.equal(provisionAdjustment(null, { generalProvision: 1, specificProvision: 1 }), null);
   assert.equal(provisionAdjustment(report, { generalProvision: NaN, specificProvision: 230_000_000 }), null);
+});
+
+const monthReport = (year_month, totalProvision) => ({ year_month, figures: { end: { generalProvision: totalProvision / 2, specificProvision: totalProvision / 2, totalProvision } } });
+
+test('sang tháng sau: cân đối tháng này đã đủ mức phải trích tháng trước thì báo "đã trích đủ", không còn cảnh báo thiếu', () => {
+  const required = { generalProvision: 380_000_000, specificProvision: 196_531_157 };
+  const november = monthReport('2026-11', 572_000_000);
+  assert.equal(provisionAdjustment(november, required).gap, -4_531_157);
+  const enough = provisionFollowUp(november, monthReport('2026-12', 580_000_000), required);
+  assert.deepEqual(enough, { gap: 3_468_843, yearMonth: '2026-11', deadline: '07/12/2026', short: true, settled: true, comparedWith: '2026-12', total: 580_000_000, required: 576_531_157 });
+  assert.equal(provisionFollowUp(november, monthReport('2026-12', 576_531_157), required).settled, true, 'đúng bằng mức phải trích cũng là đủ');
+  assert.equal(provisionFollowUp(november, monthReport('2026-12', 576_531_157.4), required).settled, true);
+});
+
+test('sang tháng sau: cân đối tháng này vẫn thấp hơn mức phải trích tháng trước thì còn cảnh báo, số thiếu là số còn lại', () => {
+  const required = { generalProvision: 380_000_000, specificProvision: 196_531_157 };
+  const left = provisionFollowUp(monthReport('2026-11', 572_000_000), monthReport('2026-12', 575_000_000), required);
+  assert.deepEqual([left.settled, left.gap, left.short, left.comparedWith, left.deadline], [false, -1_531_157, true, '2026-12', '07/12/2026']);
+  assert.equal(provisionFollowUp(monthReport('2026-11', 572_000_000), monthReport('2026-12', 572_000_000), required).gap, -4_531_157, 'chưa trích thêm đồng nào');
+});
+
+test('sang tháng sau: tháng trước dư dự phòng thì đã hoàn nhập khi cân đối tháng này không còn vượt mức phải trích', () => {
+  const required = { generalProvision: 300_000_000, specificProvision: 275_000_000 };
+  const november = monthReport('2026-11', 580_000_000);
+  assert.deepEqual([provisionAdjustment(november, required).gap], [5_000_000]);
+  assert.equal(provisionFollowUp(november, monthReport('2026-12', 575_000_000), required).settled, true);
+  assert.equal(provisionFollowUp(november, monthReport('2026-12', 570_000_000), required).settled, true, 'hoàn nhập quá tay là việc của tháng này, không còn dư của tháng trước');
+  const still = provisionFollowUp(november, monthReport('2026-12', 577_000_000), required);
+  assert.deepEqual([still.settled, still.gap, still.short], [false, 2_000_000, false]);
+});
+
+test('đối chiếu dự phòng tháng sau: tháng trước không lệch thì không có dòng nào; thiếu số liệu để đối chiếu thì giữ nguyên cảnh báo cũ', () => {
+  const required = { generalProvision: 300_000_000, specificProvision: 275_000_000 };
+  assert.equal(provisionFollowUp(monthReport('2026-11', 575_000_000), monthReport('2026-12', 575_000_000), required), null);
+  assert.equal(provisionFollowUp(monthReport('2026-11', 572_000_000), monthReport('2026-12', 575_000_000), null), null);
+  assert.equal(provisionFollowUp(null, monthReport('2026-12', 575_000_000), required), null);
+  const november = monthReport('2026-11', 572_000_000);
+  for (const current of [null, { year_month: '2026-12', figures: { end: {} } }]) {
+    assert.deepEqual(provisionFollowUp(november, current, required), { gap: -3_000_000, yearMonth: '2026-11', deadline: '07/12/2026', short: true, settled: false, comparedWith: null });
+  }
+  const oldImport = { year_month: '2026-12', figures: { end: { generalProvision: 300_000_000, specificProvision: 280_000_000 } } };
+  assert.equal(provisionFollowUp(november, oldImport, required).settled, true, 'bản nạp cũ chưa có dòng Tổng dự phòng thì cộng dự phòng chung và cụ thể');
 });
 
 test('mục con dư nợ cho vay theo kỳ hạn: loại không có số dư thì ẩn, có số ở đầu hoặc cuối kỳ thì hiện; kỳ chưa lưu thì không có mục nào', () => {

@@ -108,7 +108,7 @@ export function previousMonthReport(reports, yearMonth) {
 
 const monthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 
-export const PROVISION_REMINDER_LAST_DAY = 10;
+export const PROVISION_REMINDER_LAST_DAY = 15;
 
 export function provisionAlertTargets(reports, viewedMonth, today = new Date()) {
   const own = reports.find((report) => report.year_month === viewedMonth) || null;
@@ -117,13 +117,28 @@ export function provisionAlertTargets(reports, viewedMonth, today = new Date()) 
   return [carried, own].filter(Boolean);
 }
 
-export function provisionAdjustment(report, required) {
+const totalProvisionOf = (report) => {
   const end = report?.figures?.end;
-  if (!end || !required) return null;
-  const fileTotal = end.totalProvision ?? end.generalProvision + end.specificProvision;
-  const gap = provisionDifference(fileTotal, required.generalProvision + required.specificProvision);
+  return end ? end.totalProvision ?? end.generalProvision + end.specificProvision : NaN;
+};
+
+export function provisionAdjustment(report, required) {
+  if (!report?.figures?.end || !required) return null;
+  const gap = provisionDifference(totalProvisionOf(report), required.generalProvision + required.specificProvision);
   if (gap == null || Math.round(gap) === 0) return null;
   return { gap: Math.round(gap), yearMonth: report.year_month, deadline: nextProvisionDeadline(report.year_month) };
+}
+
+export function provisionFollowUp(previous, current, required) {
+  const base = provisionAdjustment(previous, required);
+  if (!base) return null;
+  const total = totalProvisionOf(current);
+  const mustHave = required.generalProvision + required.specificProvision;
+  const gap = provisionDifference(total, mustHave);
+  if (gap == null) return { ...base, short: base.gap < 0, settled: false, comparedWith: null };
+  const rounded = Math.round(gap);
+  const settled = base.gap < 0 ? rounded >= 0 : rounded <= 0;
+  return { ...base, gap: rounded, short: base.gap < 0, settled, comparedWith: current.year_month, total: Math.round(total), required: Math.round(mustHave) };
 }
 
 export function managementRatios(end) {
