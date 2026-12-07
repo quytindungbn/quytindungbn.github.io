@@ -126,6 +126,12 @@ function mapOrgRow(row) {
 
     zaloTemplateInterestId: row.zalo_template_interest_id || '',
 
+    zaloTemplateNearDueId: row.zalo_template_near_due_id || '',
+
+    zaloTemplateOverdueId: row.zalo_template_overdue_id || '',
+
+    zaloHdtdMaxLen: row.zalo_hdtd_max_len || 30,
+
     zaloNearDueDays: row.zalo_near_due_days || 15,
 
     pushTemplates: row.push_templates || null,
@@ -190,11 +196,12 @@ export async function updateOrg(patch) {
     name: 'name', shortName: 'short_name', hotline: 'hotline', address: 'address',
     bannerEnabled: 'banner_enabled', bannerTitle: 'banner_title', bannerText: 'banner_text',
     zaloTemplateDueId: 'zalo_template_due_id', zaloTemplateInterestId: 'zalo_template_interest_id',
+    zaloTemplateNearDueId: 'zalo_template_near_due_id', zaloTemplateOverdueId: 'zalo_template_overdue_id', zaloHdtdMaxLen: 'zalo_hdtd_max_len',
     zaloNearDueDays: 'zalo_near_due_days', pushTemplates: 'push_templates',
   };
   for (const [k, col] of Object.entries(map)) if (patch[k] !== undefined) dbPatch[col] = patch[k];
   const { error } = await sb.from('orgs').update(dbPatch).eq('id', state.org.id);
-  if (error) throw new Error('Không lưu được cài đặt, thử lại sau.');
+  if (error) throw new Error(/zalo_template_(near_due|overdue)_id|zalo_hdtd_max_len/.test(String(error.message || '')) ? 'Chưa chạy SQL thêm cột cho mẫu Zalo mới (docs mục 10.149). Hãy chạy SQL rồi lưu lại.' : 'Không lưu được cài đặt, thử lại sau.');
   Object.assign(state.org, patch);
   logUiAction('settings', `Sửa cài đặt: **${describeOrgPatch(patch)}**`);
   notify();

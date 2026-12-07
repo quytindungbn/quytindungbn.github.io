@@ -14,7 +14,7 @@ let loadCounter = 0;
 const tmpRoot = () => (tmpRoot.dir ||= mkdtempSync(join(tmpdir(), 'account-sim-')));
 const b64u = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
 
-export async function createAccountSim({ source } = {}) {
+export async function createAccountSim({ source, env = {} } = {}) {
   if (!canStrip) throw new Error('Cần Node có module.stripTypeScriptTypes (22.13 trở lên)');
   const src = source ?? readFileSync(ACCOUNT_FN_PATH, 'utf8');
   const realDeno = globalThis.Deno;
@@ -24,7 +24,7 @@ export async function createAccountSim({ source } = {}) {
     queryLog: [],
     failure: null,
     maxRows: 1000,
-    env: { SUPABASE_URL: 'http://db.test', SUPABASE_SERVICE_ROLE_KEY: 'srk', CUSTOM_JWT_SECRET: secret },
+    env: { SUPABASE_URL: 'http://db.test', SUPABASE_SERVICE_ROLE_KEY: 'srk', CUSTOM_JWT_SECRET: secret, ...env },
     tables: {
       admins: [
         { id: 'a_super', username: 'chuquy', name: 'Chủ quỹ', role: 'super', allowed_thon: [], allowed_xom: [] },

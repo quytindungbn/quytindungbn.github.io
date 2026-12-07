@@ -9,7 +9,8 @@ import { openCustomerDetail, openContractView } from './customers.js';
 import { shortPersonName, logRecipient } from '../../lib/coBorrower.js';
 import { formatPhoneDisplay } from '../../lib/callHistory.js';
 import { groupSendLogs } from '../../lib/sendLogGroups.js';
-import { logTemplateKind } from '../../lib/zaloLogTemplate.js';
+import { logTemplateKind, logKindChip } from '../../lib/zaloLogTemplate.js';
+import { zaloTemplateStatus, joinVi, ZALO_TEMPLATE_PARAMS } from '../../lib/zaloTemplates.js';
 import { describeThonXom, describeDateRange, trailText } from '../../lib/activityLabels.js';
 
 const oaLog = (kind, section, text) => S.logUiAction(kind, `Quản lý OA${section ? ` › ${section}` : ''}: ${text}`);
@@ -86,9 +87,7 @@ function rcvChipsHtml(customer, { mini = false } = {}) {
 
 function summaryHtml(isSuper) {
   const org = S.getOrg();
-  const missing = [];
-  if (!org.zaloTemplateDueId) missing.push('“Đến hạn/Quá hạn”');
-  if (!org.zaloTemplateInterestId) missing.push('“Báo lãi”');
+  const missing = zaloTemplateStatus(org).missing.map((name) => `“${name}”`);
   const since = Date.now() - 30 * 86400000;
   const recent = S.listZaloSendLog().filter((l) => new Date(l.sentAt).getTime() >= since && S.isZaloLogVisible(l));
   const sends = groupSendLogs(recent);
@@ -97,7 +96,7 @@ function summaryHtml(isSuper) {
   const autoCount = S.summarizeZaloAutoByOwner().total;
   const banner = missing.length && activeTab !== 'config' ? `
     <div class="oa-ban"><span class="oa-ban-dot"></span>
-      <div class="oa-ban-tx"><b>Chưa cấu hình mẫu tin ${missing.join(' và ')}</b>
+      <div class="oa-ban-tx"><b>Chưa cấu hình mẫu tin ${joinVi(missing)}</b>
         <small>${isSuper ? 'Nhập Template ID ở tab Cấu hình để gửi được tin.' : 'Nhờ quản trị viên toàn quyền cấu hình để gửi được tin.'}</small></div>
       ${isSuper ? `<button type="button" class="oa-ban-go" data-go-config>Cấu hình ${icon('chevronRight', 'icon-sm')}</button>` : ''}
     </div>` : '';
@@ -924,7 +923,7 @@ function logSenderHtml(l) {
 
 function logRowHtml(it) {
   const { first, customer, contract, recips } = it;
-  const dueTpl = logTemplateKind(first, S.getOrg()) === 'den_han';
+  const tplChip = logKindChip(logTemplateKind(first, S.getOrg()));
   const d = new Date(it.time);
   const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   const stIcon = it.allOk ? 'check' : it.partial ? 'alert' : 'x';
@@ -942,7 +941,7 @@ function logRowHtml(it) {
       <div class="lg-main">
         <div class="lg-who"><b class="lg-name">${customer ? escapeHtml(customer.name) : '—'}</b>${contract ? `<span class="lg-code">${escapeHtml(contract.code)}</span>` : ''}</div>
         <div class="lg-to"><span class="lg-to-l">Gửi tới</span>${recips.map((r) => logToHtml(r.rc, it.partial ? (r.l.status === 'success' ? 'ok' : 'err') : '')).join('')}</div>
-        <div class="lg-meta">${logSenderHtml(first)}<span class="oa-chip ${first.triggeredBy === 'manual' ? 'b' : 'g'}">${first.triggeredBy === 'manual' ? 'Gửi tay' : 'Tự động'}</span><span class="oa-chip ${dueTpl ? 'b' : 'g'}">${dueTpl ? 'Đến hạn' : 'Báo lãi'}</span></div>
+        <div class="lg-meta">${logSenderHtml(first)}<span class="oa-chip ${first.triggeredBy === 'manual' ? 'b' : 'g'}">${first.triggeredBy === 'manual' ? 'Gửi tay' : 'Tự động'}</span><span class="oa-chip ${tplChip.cls}">${tplChip.label}</span></div>
         ${errHtml}
       </div>
       <time class="lg-time">${hh}</time>
@@ -1058,26 +1057,39 @@ function drawLogTab(slot) {
 
 function drawConfigTab(slot) {
   const org = S.getOrg();
-  const bothSet = !!(org.zaloTemplateDueId && org.zaloTemplateInterestId);
+  const st = zaloTemplateStatus(org);
+  const hint = (id, ownText, missingText) => `<p class="oa-hint">${id ? ownText : missingText}</p>`;
   slot.innerHTML = `
     <form id="zalo-form" class="oa-steps">
       <section class="oa-step">
         <div class="oa-sn">1</div>
         <div class="oa-sb">
-          <h2>Mẫu tin Zalo OA <span class="oa-st ${bothSet ? 'ok' : 'warn'}">${bothSet ? 'Đã nhập đủ' : 'Chưa nhập đủ'}</span></h2>
+          <h2>Mẫu tin Zalo OA <span class="oa-st ${st.complete ? 'ok' : 'warn'}">${st.complete ? 'Đã nhập đủ' : 'Chưa nhập đủ'}</span></h2>
           <p class="oa-hint">
             Template ID lấy từ trang quản lý mẫu ZBS Template Message (mục "Quản lý Template" trên Zalo) —
-            mẫu phải ở trạng thái <b>"Đã duyệt"</b> mới dùng được.
+            mẫu phải ở trạng thái <b>"Đã duyệt"</b> mới dùng được. GỬI TAY hay GỬI TỰ ĐỘNG đều tự chọn mẫu theo tình
+            trạng hợp đồng: còn xa hạn dùng mẫu "Báo lãi"; còn đúng số ngày ở ô "Ngưỡng" trở xuống dùng mẫu "Gần đến hạn";
+            đã quá hạn dùng mẫu "Quá hạn" — xét cả ngày đáo hạn hợp đồng gốc lẫn kỳ hạn trả nợ (nếu có).
           </p>
-          <div class="field">
-            <label>Mẫu "Đến hạn/Quá hạn" (Template ID)</label>
-            <input name="zaloTemplateDueId" value="${esc(org.zaloTemplateDueId)}" placeholder="VD: 519351"/>
-            <p class="oa-hint">${org.zaloTemplateDueId ? 'Tự động gửi cho MỌI hợp đồng của khách trong "Danh sách OA" khi đến/quá hạn.' : 'Chưa cấu hình mẫu này.'}</p>
-          </div>
           <div class="field">
             <label>Mẫu "Báo lãi" (Template ID)</label>
             <input name="zaloTemplateInterestId" value="${esc(org.zaloTemplateInterestId)}" placeholder="Dán Template ID khi đã tạo xong mẫu này bên Zalo"/>
-            <p class="oa-hint">${org.zaloTemplateInterestId ? 'Dùng cho 2 mục ở "Gửi tự động" và gửi tay khi hợp đồng chưa đến hạn.' : 'Chưa cấu hình mẫu này.'}</p>
+            ${hint(org.zaloTemplateInterestId, 'Dùng cho 2 mục ở "Gửi tự động" và gửi tay khi hợp đồng chưa gần đến hạn.', 'Chưa cấu hình mẫu này.')}
+          </div>
+          <div class="field">
+            <label>Mẫu "Gần đến hạn" (Template ID)</label>
+            <input name="zaloTemplateNearDueId" value="${esc(org.zaloTemplateNearDueId)}" placeholder="Dán Template ID mẫu Gần đến hạn"/>
+            ${hint(st.nearOwn, 'Dùng khi hợp đồng còn trong ngưỡng bên dưới và chưa quá hạn.', st.nearDue ? 'Chưa nhập — đang dùng tạm mẫu "Đến hạn/Quá hạn" cũ ở mục 2.' : 'Chưa cấu hình mẫu này.')}
+          </div>
+          <div class="field oa-num">
+            <label>Ngưỡng "Gần đến hạn" — còn từ số ngày này trở xuống</label>
+            <div class="oa-num-row"><input type="number" name="zaloNearDueDays" min="1" max="90" value="${org.zaloNearDueDays}"/><span>ngày</span></div>
+            <p class="oa-hint">Do anh/chị ghi (1–90 ngày), dùng chung cho tất cả hợp đồng.</p>
+          </div>
+          <div class="field">
+            <label>Mẫu "Quá hạn" (Template ID)</label>
+            <input name="zaloTemplateOverdueId" value="${esc(org.zaloTemplateOverdueId)}" placeholder="Dán Template ID mẫu Quá hạn"/>
+            ${hint(st.overOwn, 'Dùng khi hợp đồng đã quá ngày đến hạn.', st.overdue ? 'Chưa nhập — đang dùng tạm mẫu "Đến hạn/Quá hạn" cũ ở mục 2.' : 'Chưa cấu hình mẫu này.')}
           </div>
         </div>
       </section>
@@ -1085,16 +1097,31 @@ function drawConfigTab(slot) {
       <section class="oa-step">
         <div class="oa-sn">2</div>
         <div class="oa-sb">
-          <h2>Ngưỡng "Gần đến hạn"</h2>
-          <p class="oa-hint">
-            Còn đúng số ngày này (hoặc đã quá hạn) — GỬI TAY hay GỬI TỰ ĐỘNG đều tự chuyển sang mẫu "Đến
-            hạn/Quá hạn" ở trên thay vì mẫu "Báo lãi" — xét cả ngày đáo hạn hợp đồng gốc lẫn kỳ hạn trả nợ
-            (nếu có), 1 số dùng chung cho tất cả.
-          </p>
+          <h2>Mẫu cũ "Đến hạn/Quá hạn" <span class="oa-st ${st.legacyInUse ? 'warn' : 'ok'}">${st.legacyInUse ? 'Đang dùng tạm' : 'Không cần'}</span></h2>
+          <p class="oa-hint">Chỉ dùng thay cho mẫu "Gần đến hạn" hoặc "Quá hạn" nào chưa nhập ở mục 1. Nhập đủ hai mẫu mới thì có thể xóa ô này.</p>
           <div class="field">
-            <label>Số ngày</label>
-            <input type="number" name="zaloNearDueDays" min="1" max="90" value="${org.zaloNearDueDays}"/>
+            <label>Mẫu "Đến hạn/Quá hạn" cũ (Template ID)</label>
+            <input name="zaloTemplateDueId" value="${esc(org.zaloTemplateDueId)}" placeholder="VD: 519351"/>
           </div>
+        </div>
+      </section>
+
+      <section class="oa-step">
+        <div class="oa-sn">3</div>
+        <div class="oa-sb">
+          <h2>Số hợp đồng trong tin</h2>
+          <p class="oa-hint">
+            Hợp đồng nào có số khế ước khác số hợp đồng thì tin ghi thêm "(khế ước số …)" ngay sau số hợp đồng (ô &lt;SO_HDTD&gt;).
+            Nếu cả cụm dài hơn số ký tự tối đa của ô đó trong mẫu Zalo (xem "Cài đặt kỹ thuật" của ô) thì chỉ ghi số hợp đồng.
+          </p>
+          <div class="field oa-num">
+            <label>Số ký tự tối đa của ô số hợp đồng</label>
+            <div class="oa-num-row"><input type="number" name="zaloHdtdMaxLen" min="10" max="200" value="${org.zaloHdtdMaxLen}"/><span>ký tự</span></div>
+          </div>
+          <details class="oa-params">
+            <summary>Tên các ô dữ liệu có thể dùng khi tạo mẫu</summary>
+            <table><tbody>${ZALO_TEMPLATE_PARAMS.map(([name, text]) => `<tr><th>&lt;${name}&gt;</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>
+          </details>
           <p class="oa-hint">
             Nội dung soạn sẵn cho thông báo qua ứng dụng (App) chuyển sang sửa ở mục "Cài đặt" &gt; "Nội
             dung thông báo qua ứng dụng".
@@ -1110,12 +1137,18 @@ function drawConfigTab(slot) {
     e.preventDefault();
     const fd = new FormData(e.target);
     const days = Math.max(1, Math.min(90, Number(fd.get('zaloNearDueDays')) || 15));
+    const hdtdMax = Math.max(10, Math.min(200, Number(fd.get('zaloHdtdMaxLen')) || 30));
+    const text = (name) => String(fd.get(name) || '').trim();
+    const patch = {
+      zaloTemplateDueId: text('zaloTemplateDueId'),
+      zaloTemplateInterestId: text('zaloTemplateInterestId'),
+      zaloNearDueDays: days,
+    };
+    if (text('zaloTemplateNearDueId') !== org.zaloTemplateNearDueId) patch.zaloTemplateNearDueId = text('zaloTemplateNearDueId');
+    if (text('zaloTemplateOverdueId') !== org.zaloTemplateOverdueId) patch.zaloTemplateOverdueId = text('zaloTemplateOverdueId');
+    if (hdtdMax !== org.zaloHdtdMaxLen) patch.zaloHdtdMaxLen = hdtdMax;
     try {
-      await S.updateOrg({
-        zaloTemplateDueId: fd.get('zaloTemplateDueId').trim(),
-        zaloTemplateInterestId: fd.get('zaloTemplateInterestId').trim(),
-        zaloNearDueDays: days,
-      });
+      await S.updateOrg(patch);
       toast('Đã lưu cấu hình Zalo OA', 'success');
       drawConfigTab(slot);
     } catch (err) { toast(err.message || 'Có lỗi xảy ra', 'error'); }

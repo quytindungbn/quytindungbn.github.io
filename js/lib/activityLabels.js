@@ -3,7 +3,7 @@ import { formatVND, formatDate } from '../utils.js';
 const ORG_FIELD_LABELS = {
   name: 'tên quỹ', shortName: 'tên rút gọn', hotline: 'hotline', address: 'địa chỉ',
   bannerEnabled: 'banner', bannerTitle: 'banner', bannerText: 'banner',
-  zaloTemplateDueId: 'mẫu Zalo', zaloTemplateInterestId: 'mẫu Zalo', zaloNearDueDays: 'số ngày "gần đến hạn"', pushTemplates: 'mẫu thông báo',
+  zaloTemplateDueId: 'mẫu Zalo', zaloTemplateInterestId: 'mẫu Zalo', zaloTemplateNearDueId: 'mẫu Zalo', zaloTemplateOverdueId: 'mẫu Zalo', zaloHdtdMaxLen: 'số ký tự ô số hợp đồng', zaloNearDueDays: 'số ngày "gần đến hạn"', pushTemplates: 'mẫu thông báo',
 };
 
 export function describeOrgPatch(patch) {

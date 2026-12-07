@@ -559,22 +559,22 @@ test('mục "Gửi theo ngày cụ thể" cũng ghi nhật ký theo mẫu đã d
   assert.deepEqual(sim.logsOf('k1').map((r) => [r.kind, r.template_id]), [['den_han', 'T_HAN']]);
 });
 
-test('chưa nhập mẫu "Đến hạn" trong Cài đặt: dòng báo lỗi trong nhật ký cũng mang nhãn "Đến hạn", không bị coi là "Báo lãi"', { skip }, async (t) => {
+test('chưa nhập mẫu nào cho "Gần đến hạn" (cả mẫu cũ Đến hạn/Quá hạn): dòng báo lỗi trong nhật ký mang nhãn "Gần đến hạn", không bị coi là "Báo lãi"', { skip }, async (t) => {
   const sim = await newSim(t);
   sim.tables.orgs[0].zalo_template_due_id = null;
   sim.addDue(1, { due_date: '2026-11-06' });
   await sim.invoke();
   const rows = sim.logsOf('k1');
   assert.equal(rows.length, 1);
-  assert.deepEqual([rows[0].kind, rows[0].template_id, rows[0].status], ['den_han', null, 'error']);
-  assert.ok(rows[0].error_message.includes('"Đến hạn"'));
+  assert.deepEqual([rows[0].kind, rows[0].template_id, rows[0].status], ['gan_den_han', null, 'error']);
+  assert.ok(rows[0].error_message.includes('"Gần đến hạn"'));
 });
 
-test('gửi tay và gửi tự động cùng ghi kind theo mẫu đã dùng (den_han / lai_hang_thang); hàm tự động không còn ghi kind kiểu "lai_hang_thang_auto"', () => {
+test('gửi tay và gửi tự động cùng ghi kind theo mẫu đã chọn (picked.logKind); hàm tự động không còn ghi kind kiểu "lai_hang_thang_auto"', () => {
   const auto = readFileSync(new URL('../supabase/functions/send-due-reminders/index.ts', import.meta.url), 'utf8');
   const manual = readFileSync(new URL('../supabase/functions/create-account/index.ts', import.meta.url), 'utf8');
-  assert.ok(auto.includes("const kind = picked.dueTemplate ? 'den_han' : 'lai_hang_thang';"));
-  assert.ok(manual.includes("const kind = usesDueTemplate ? 'den_han' : 'lai_hang_thang';"));
+  assert.ok(auto.includes('const kind = picked.logKind;'));
+  assert.ok(manual.includes('const kind = picked.logKind;'));
   assert.ok(!/autoZalo\(ct, 'lai_hang_thang/.test(auto));
 });
 

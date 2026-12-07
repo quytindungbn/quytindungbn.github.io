@@ -17,8 +17,6 @@ const NEAR_DUE_START_DAYS = 10;
 const NEAR_DUE_REPEAT_DAYS = 3;
 const MONTHLY_REMINDER_OFFSETS = [0, 2];
 
-const DEFAULT_NEAR_DUE_DAYS_ZALO = 15;
-
 const ZALO_FETCH_TIMEOUT_MS = 15000;
 const ZALO_TOKEN_TIMEOUT_MS = 10000;
 const RUN_BUDGET_MS = 100000;
@@ -968,38 +966,111 @@ function formatVNDZaloTemplate(n: number): string {
   return String(Math.round(n));
 }
 
-function isNearOrPastDueZalo(contract: any, asOf: Date, nearDueDays: number): boolean {
-  const d = daysBetween(asOf, new Date(contract.due_date));
-  if (d <= nearDueDays) return true;
+// <zalo-core>
+const ZALO_DEFAULT_NEAR_DAYS = 15;
+const ZALO_DEFAULT_HDTD_MAX = 30;
+const ZALO_PERIOD_MAX = 100;
+
+function zaloText(value: unknown): string {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+}
+
+function zaloNumberKey(value: unknown): string {
+  return zaloText(value).replace(/\s/g, '').toLowerCase();
+}
+
+function zaloContractNumber(code: unknown, agreementCode: unknown, maxLen: number): string {
+  const main = zaloText(code);
+  const agreement = zaloText(agreementCode);
+  if (!agreement || zaloNumberKey(agreement) === zaloNumberKey(main)) return main;
+  const text = `${main} (khế ước số ${agreement})`;
+  return text.length <= maxLen ? text : main;
+}
+
+function zaloRateNumber(rate: unknown): string {
+  return String(Number(rate));
+}
+
+function zaloViDate(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+function zaloRateText(segments: { days: number; rate: number }[], rateNow: unknown): string {
+  const rates = segments.length ? segments.map((s) => zaloRateNumber(s.rate)) : [zaloRateNumber(rateNow)];
+  return `${rates.join('% → ')}%/năm`;
+}
+
+function zaloPeriodText(paidUntilIso: string, asOfIso: string, segments: { days: number; rate: number }[]): string {
+  const days = segments.reduce((sum, s) => sum + s.days, 0);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidUntilIso) || !/^\d{4}-\d{2}-\d{2}$/.test(asOfIso)) return `${days} ngày`;
+  const base = `${zaloViDate(paidUntilIso)} – ${zaloViDate(asOfIso)} (${days} ngày)`;
+  if (segments.length < 2) return base;
+  const text = `${base}: ${segments.map((s) => `${s.days} ngày × ${zaloRateNumber(s.rate)}%`).join(' + ')}`;
+  return text.length <= ZALO_PERIOD_MAX ? text : base;
+}
+
+function zaloPickTemplate(daysLeft: number, org: any): { kind: string; logKind: string; templateId: string | null; label: string; due: boolean } {
+  const near = Number(org?.zalo_near_due_days) > 0 ? Number(org.zalo_near_due_days) : ZALO_DEFAULT_NEAR_DAYS;
+  const own = (key: string): string => zaloText(org?.[key]);
+  if (!(daysLeft <= near)) {
+    return { kind: 'lai_hang_thang', logKind: 'lai_hang_thang', templateId: own('zalo_template_interest_id') || null, label: 'Báo lãi', due: false };
+  }
+  const over = daysLeft < 0;
+  const kind = over ? 'qua_han' : 'gan_den_han';
+  const specific = own(over ? 'zalo_template_overdue_id' : 'zalo_template_near_due_id');
+  const legacy = own('zalo_template_due_id');
+  return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true };
+}
+
+function zaloExtraData(input: {
+  code: unknown; agreementCode: unknown; paidUntilIso: string; asOfIso: string;
+  segments: { days: number; rate: number }[]; rateNow: unknown; due: boolean; daysLeft: number; hdtdMax: unknown;
+}): Record<string, string> {
+  const max = Number(input.hdtdMax) > 0 ? Number(input.hdtdMax) : ZALO_DEFAULT_HDTD_MAX;
+  const data: Record<string, string> = {
+    SO_HDTD: zaloContractNumber(input.code, input.agreementCode, max),
+    SO_KHE_UOC: zaloText(input.agreementCode) || zaloText(input.code),
+    LAI_SUAT: zaloRateText(input.segments, input.rateNow),
+    KY_TINH_LAI: zaloPeriodText(input.paidUntilIso, input.asOfIso, input.segments),
+  };
+  if (input.due) data.SO_NGAY = `${Math.abs(Math.round(input.daysLeft))} ngày`;
+  return data;
+}
+// </zalo-core>
+
+function zaloDaysToDue(contract: any, asOf: Date): number {
+  const main = daysBetween(asOf, new Date(contract.due_date));
   const inst = nextInstallmentInfo(contract, asOf);
-  return inst != null && inst.next.daysLeft <= nearDueDays;
+  return inst ? Math.min(main, inst.next.daysLeft) : main;
 }
 
-function pickZaloTemplate(ct: any, now: Date, orgRow: { zalo_template_due_id?: string | null; zalo_template_interest_id?: string | null; zalo_near_due_days?: number | null } | null): { templateId: string | null; dueTemplate: boolean } {
-  const nearDueDays = orgRow?.zalo_near_due_days || DEFAULT_NEAR_DUE_DAYS_ZALO;
-  const dueTemplate = isNearOrPastDueZalo(ct, now, nearDueDays);
-  const templateId = (dueTemplate ? orgRow?.zalo_template_due_id : orgRow?.zalo_template_interest_id) || null;
-  return { templateId, dueTemplate };
+function pickZaloTemplate(ct: any, now: Date, orgRow: any) {
+  const daysLeft = zaloDaysToDue(ct, now);
+  return { ...zaloPickTemplate(daysLeft, orgRow), daysLeft };
 }
 
-function buildZaloTemplateData(ct: any, customer: { name: string; phone: string }, now: Date, dueTemplate: boolean): Record<string, string> {
+function buildZaloTemplateData(ct: any, customer: { name: string; phone: string }, now: Date, picked: { due: boolean; daysLeft: number }, hdtdMax: unknown): Record<string, string> {
   const interest = accruedInterest(ct, now);
-  const inst = dueTemplate ? nextInstallmentInfo(ct, now) : null;
-  const goc = dueTemplate ? (inst ? inst.next.dueAmount : Number(ct.balance)) : 0;
+  const inst = picked.due ? nextInstallmentInfo(ct, now) : null;
+  const goc = picked.due ? (inst ? inst.next.dueAmount : Number(ct.balance)) : 0;
   const total = goc + interest;
   const dueDate = inst ? inst.next.dueDate : ct.due_date;
   const nameNoDiacritics = stripDiacriticsUpper(customer.name || '');
+  const view = rateView(ct);
+  const asOfIso = rateIso(now);
   return {
     TEN_KHACH_HANG: customer.name || '',
-    SO_HDTD: ct.code,
-    SO_KHE_UOC: ct.code,
     SO_DU: formatVNDZaloTemplate(ct.balance),
     GOC_PHAI_TRA: formatVNDZaloTemplate(goc),
     LAI_PHAI_TRA: formatVNDZaloTemplate(interest),
     SO_TIEN_CHUYEN_KHOAN: formatVNDZaloTemplate(total),
     NGAY_KE_HOACH: formatDateVN(now.toISOString()),
-    NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${dueTemplate ? 'TAT TOAN' : 'TRA LAI'} HDTD ${ct.code} ${nameNoDiacritics}`),
+    NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${picked.due ? 'TAT TOAN' : 'TRA LAI'} HDTD ${ct.code} ${nameNoDiacritics}`),
     NGAY_DAO_HAN: formatDateVN(dueDate),
+    ...zaloExtraData({
+      code: ct.code, agreementCode: ct.agreement_code, paidUntilIso: rateIso(rateBonusDays(view) ? ct.disbursed_date : (ct.interest_paid_until || ct.disbursed_date)), asOfIso,
+      segments: rateSegments(view, rateCfg, asOfIso), rateNow: rateAfter(view, rateCfg, asOfIso), due: picked.due, daysLeft: picked.daysLeft, hdtdMax,
+    }),
   };
 }
 
@@ -1030,7 +1101,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
   const result = { laiHangThang: 0, ganDenHanQuaHan: 0, zaloBaoLai: 0, loiHeThong: 0, chuaXuLy: 0, canThuLai: 0 };
   const warnings: string[] = [];
 
-  const { data: orgRow } = await admin.from('orgs').select('short_name, zalo_template_interest_id, zalo_template_due_id, zalo_near_due_days, push_templates').limit(1).maybeSingle();
+  const { data: orgRow } = await admin.from('orgs').select('*').limit(1).maybeSingle();
   const pushTpl = (orgRow?.push_templates as typeof DEFAULT_PUSH_TEMPLATES | null) || DEFAULT_PUSH_TEMPLATES;
   const shortName = orgRow?.short_name || 'Quỹ tín dụng';
   const NOTI_TITLE = renderNotificationTemplate(pushTpl.title, { Ten_quy: shortName });
@@ -1052,7 +1123,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     if (list) list.push(c); else contractsByCustomer.set(c.customer_id, [c]);
   }
 
-  const zaloWanted = purpose !== 'monthly-close' && !!(orgRow?.zalo_template_interest_id || orgRow?.zalo_template_due_id);
+  const zaloWanted = purpose !== 'monthly-close' && !!(orgRow?.zalo_template_interest_id || orgRow?.zalo_template_due_id || orgRow?.zalo_template_near_due_id || orgRow?.zalo_template_overdue_id);
   const zaloAccessToken = zaloWanted ? await getZaloAccessToken() : null;
   const zaloTokenFailed = zaloWanted && !zaloAccessToken;
   if (zaloTokenFailed) warnings.push('Không lấy được mã truy cập Zalo OA');
@@ -1120,9 +1191,9 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     if (!customer || !contractRecipients(ct, customer).length || noZaloCustomerIds.has(ct.customer_id)) return;
     if (!await shouldSendAutoZalo(ct.id, logKind)) return;
     const picked = pickZaloTemplate(ct, now, orgRow);
-    const kind = picked.dueTemplate ? 'den_han' : 'lai_hang_thang';
+    const kind = picked.logKind;
     if (!picked.templateId) {
-      await logZaloNote(ct, customer, null, kind, `Chưa chọn mẫu tin Zalo "${picked.dueTemplate ? 'Đến hạn' : 'Báo lãi'}" trong Cài đặt nên chưa gửi được`);
+      await logZaloNote(ct, customer, null, kind, `Chưa chọn mẫu tin Zalo "${picked.label}" trong Cài đặt nên chưa gửi được`);
       return;
     }
     if (!zaloAccessToken) {
@@ -1134,7 +1205,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     }
     const sent = await sendZaloToCustomer({
       accessToken: zaloAccessToken, customer, contract: ct, contractsOfCustomer: contractsByCustomer.get(ct.customer_id) || [ct], templateId: picked.templateId,
-      templateData: buildZaloTemplateData(ct, customer, now, picked.dueTemplate),
+      templateData: buildZaloTemplateData(ct, customer, now, picked, orgRow?.zalo_hdtd_max_len),
       contractId: ct.id, customerId: ct.customer_id, kind, finalChance,
     });
     if (sent.ok) { await logSent(ct.customer_id, ct.id, logKind); result.zaloBaoLai++; }

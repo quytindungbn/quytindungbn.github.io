@@ -1,6 +1,6 @@
 {
- "v": "1.0.54",
- "h": "5dbb26d6a328",
+ "v": "1.0.55",
+ "h": "c6a4dfb69df9",
  "files": [
   "css/styles.css",
   "index.html",
@@ -54,6 +54,8 @@
   "js/lib/xlsxWrite.js",
   "js/lib/zaloErrors.js",
   "js/lib/zaloLogTemplate.js",
+  "js/lib/zaloTemplateData.js",
+  "js/lib/zaloTemplates.js",
   "js/state.js",
   "js/utils.js",
   "js/version.js",
