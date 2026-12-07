@@ -5,7 +5,7 @@ import { openModal } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { readExcelFirstSheet } from '../../lib/excelLite.js';
 import { parseBalanceSheetRows } from '../../lib/balanceSheet.js';
-import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp } from '../../lib/balanceSheetMetrics.js';
+import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, PROVISION_TOLERANCE } from '../../lib/balanceSheetMetrics.js';
 import { callCreateAccountFunction, getSupabaseClient } from '../../lib/supabaseClient.js';
 import { escapeHtml, formatNumber, formatVND, compactParts } from '../../utils.js';
 import { icon } from '../../icons.js';
@@ -529,7 +529,7 @@ function provisionComparison(report) {
   ];
   const compare = (label, fileValue, appValue) => {
     const gap = provisionDifference(fileValue, appValue);
-    return `<tr><th scope="row">${label}</th><td>${money(fileValue)}</td><td>${Number.isFinite(appValue) ? money(appValue) : 'Chưa có số liệu'}</td><td class="${gap == null ? '' : gap === 0 ? 'bs-match' : gap > 0 ? 'bs-overprovision' : 'bs-negative'}">${gap == null ? '—' : signed(gap)}</td></tr>`;
+    return `<tr><th scope="row">${label}</th><td>${money(fileValue)}</td><td>${Number.isFinite(appValue) ? money(appValue) : 'Chưa có số liệu'}</td><td class="${gap == null ? '' : Math.abs(gap) <= PROVISION_TOLERANCE ? 'bs-match' : gap > 0 ? 'bs-overprovision' : 'bs-negative'}">${gap == null ? '—' : signed(gap)}</td></tr>`;
   };
   const lower = (ym) => monthName(ym).toLowerCase();
   const alertLine = (a) => {
@@ -537,8 +537,8 @@ function provisionComparison(report) {
     const basis = a.comparedWith ? ` (theo cân đối ${lower(a.comparedWith)})` : '';
     if (a.settled) {
       return a.short
-        ? `<p>${head} Đã trích đủ dự phòng — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, đạt mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`
-        : `<p>${head} Đã hoàn nhập đủ dự phòng dư — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, không còn vượt mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`;
+        ? `<p>${head} Đã trích đủ dự phòng — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`
+        : `<p>${head} Đã hoàn nhập đủ dự phòng dư — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`;
     }
     const lead = a.comparedWith ? (a.gap < 0 ? 'Chưa trích đủ dự phòng — ' : 'Chưa hoàn nhập đủ dự phòng dư — ') : '';
     return a.gap > 0

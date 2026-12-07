@@ -3954,6 +3954,14 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Việc cần làm**: không có; web tự cập nhật (bản 1.0.53).
 - **Kiểm chứng**: `tests/balanceSheetMetrics.test.mjs` (4 bài mới: thiếu được bù đủ / bằng đúng mức / còn thiếu bao nhiêu / dư đã hoàn nhập / không lệch hoặc thiếu số liệu; 3 bài mốc nhắc đổi từ ngày 10 sang ngày 15; thử đảo từng quy tắc thì bài báo lỗi). Chrome (số liệu mẫu giống ví dụ: tháng 11 thiếu 4.531.157 ₫): cân đối tháng 12 = 577.000.000 ₫ → ô xanh "Đã trích đủ"; = 574.000.000 ₫ → ô đỏ "Chưa trích đủ … thiếu 2.531.157 ₫"; ngày 15 còn hiện, ngày 16 ẩn; không lỗi trang.
 
+### 10.148 Chênh lệch dự phòng từ 1.000 ₫ trở xuống không cảnh báo, chỉ lệch trên 1.000 ₫ mới báo (chỉ cập nhật web — KHÔNG cần SQL, KHÔNG cần deploy)
+
+- **Theo yêu cầu của chủ quỹ**: sau bản 1.0.53 (mục 10.147), dòng "Tháng 11/2026: Chưa trích đủ dự phòng — Tổng dự phòng thiếu 4 ₫ so với mức phải trích (theo cân đối tháng 12/2026)…" vẫn hiện dù chỉ thiếu 4 đồng (lệch làm tròn giữa số kế toán và số tính của app). Chủ quỹ: **thiếu 4 đồng không cần cảnh báo; chỉ thiếu trên 1.000 ₫ mới phải cảnh báo**.
+- **Đã sửa** (`js/lib/balanceSheetMetrics.js`, hằng `PROVISION_TOLERANCE = 1000`; `js/views/admin/balanceSheet.js`): **(1)** dòng của chính tháng đang xem (`provisionAdjustment`): lệch từ 1.000 ₫ trở xuống (thiếu hoặc dư) không có dòng nào, từ 1.001 ₫ mới có. **(2)** dòng nhắc tháng trước (`provisionFollowUp`): đối chiếu cân đối tháng này xong mà còn thiếu từ 1.000 ₫ trở xuống vẫn tính là **đã trích đủ** (ô xanh), còn thiếu từ 1.001 ₫ thì ô đỏ kèm số còn thiếu; tháng trước vốn chỉ lệch từ 1.000 ₫ trở xuống thì không có dòng nào. Dự phòng **dư** dùng cùng ngưỡng. **(3)** bảng Khoản mục / Bảng cân đối / Phải trích / Chênh lệch: cột Chênh lệch vẫn hiện đúng số (VD −4 ₫) nhưng **không còn tô đỏ/vàng** khi lệch từ 1.000 ₫ trở xuống (tô như "khớp").
+- **Chữ ô xanh**: bỏ chữ "đạt" / "không còn vượt" (vì có thể còn lệch vài đồng): "Tháng 11/2026: Đã trích đủ dự phòng — Tổng dự phòng tháng 12/2026 là X, mức phải trích tháng 11/2026 là Y."
+- **Việc cần làm**: không có; web tự cập nhật (bản 1.0.54).
+- **Kiểm chứng**: `tests/balanceSheetMetrics.test.mjs` (2 bài mới: ngưỡng cho dòng của tháng đang xem — lệch 4, 999, 1.000 không báo, 1.001 báo, cả thiếu lẫn dư; ngưỡng cho đối chiếu tháng sau — còn thiếu 4 và 1.000 là đủ, 1.001 vẫn báo, dư tương tự; thử đảo từng quy tắc thì bài báo lỗi; bài cũ dùng số quá nhỏ (lệch 2 đồng) đã đổi sang số triệu). Chrome (trang cân đối, số liệu mẫu giống ví dụ): còn thiếu 4 ₫ và 1.000 ₫ → ô xanh "Đã trích đủ"; còn thiếu 1.001 ₫ → ô đỏ "Chưa trích đủ … thiếu 1.001 ₫"; bảng chênh lệch −4 ₫ không tô đỏ, −1.001 ₫ tô đỏ; không lỗi trang.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

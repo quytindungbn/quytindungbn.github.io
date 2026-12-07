@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, nextProvisionDeadline, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, PROVISION_REMINDER_LAST_DAY } from '../js/lib/balanceSheetMetrics.js';
+import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, nextProvisionDeadline, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, PROVISION_REMINDER_LAST_DAY, PROVISION_TOLERANCE } from '../js/lib/balanceSheetMetrics.js';
 
 test('biến động dùng số gốc tuyệt đối và không tạo tỷ lệ giả khi gốc bằng 0', () => {
   assert.deepEqual(compareBalance(70_147_510_875, 70_726_277_233), {
@@ -162,8 +162,8 @@ test('chênh lệch dự phòng lấy theo dòng Tổng dự phòng: một số 
   assert.equal(provisionAdjustment(report, { generalProvision: 352_000_000, specificProvision: 220_000_000 }), null);
   const withOther = { ...report, figures: { end: { ...report.figures.end, totalProvision: 575_000_000 } } };
   assert.equal(provisionAdjustment(withOther, { generalProvision: 342_000_000, specificProvision: 230_000_000 }).gap, 3_000_000);
-  const oldImport = { year_month: '2026-12', figures: { end: { generalProvision: 10, specificProvision: 5 } } };
-  assert.deepEqual(provisionAdjustment(oldImport, { generalProvision: 12, specificProvision: 5 }), { gap: -2, yearMonth: '2026-12', deadline: '07/01/2027' });
+  const oldImport = { year_month: '2026-12', figures: { end: { generalProvision: 10_000_000, specificProvision: 5_000_000 } } };
+  assert.deepEqual(provisionAdjustment(oldImport, { generalProvision: 12_000_000, specificProvision: 5_000_000 }), { gap: -2_000_000, yearMonth: '2026-12', deadline: '07/01/2027' });
   assert.equal(provisionAdjustment(report, { generalProvision: 342_000_000.3, specificProvision: 230_000_000 }), null);
   assert.equal(provisionAdjustment(report, null), null);
   assert.equal(provisionAdjustment(null, { generalProvision: 1, specificProvision: 1 }), null);
@@ -210,6 +210,29 @@ test('đối chiếu dự phòng tháng sau: tháng trước không lệch thì 
   }
   const oldImport = { year_month: '2026-12', figures: { end: { generalProvision: 300_000_000, specificProvision: 280_000_000 } } };
   assert.equal(provisionFollowUp(november, oldImport, required).settled, true, 'bản nạp cũ chưa có dòng Tổng dự phòng thì cộng dự phòng chung và cụ thể');
+});
+
+test('chênh lệch dự phòng từ 1.000 ₫ trở xuống không cảnh báo, trên 1.000 ₫ mới cảnh báo (cả thiếu lẫn dư)', () => {
+  assert.equal(PROVISION_TOLERANCE, 1000);
+  const report = monthReport('2026-11', 572_000_000);
+  const need = (shortfall) => ({ generalProvision: 300_000_000, specificProvision: 272_000_000 + shortfall });
+  for (const shortfall of [4, 999, 1000, -4, -1000]) assert.equal(provisionAdjustment(report, need(shortfall)), null, `lệch ${shortfall}`);
+  assert.equal(provisionAdjustment(report, need(1001)).gap, -1001);
+  assert.equal(provisionAdjustment(report, need(-1001)).gap, 1001);
+});
+
+test('sang tháng sau: còn thiếu hoặc còn dư từ 1.000 ₫ trở xuống coi như đủ, trên 1.000 ₫ vẫn cảnh báo', () => {
+  const required = { generalProvision: 380_000_000, specificProvision: 196_531_157 };
+  const november = monthReport('2026-11', 572_000_000);
+  const december = (total) => monthReport('2026-12', total);
+  for (const left of [4, 1000]) assert.equal(provisionFollowUp(november, december(576_531_157 - left), required).settled, true, `còn thiếu ${left}`);
+  const open = provisionFollowUp(november, december(576_531_157 - 1001), required);
+  assert.deepEqual([open.settled, open.gap], [false, -1001]);
+  assert.equal(provisionFollowUp(monthReport('2026-11', 576_531_153), december(576_531_153), required), null, 'tháng trước chỉ lệch 4 ₫ thì không có dòng nào');
+  const excessRequired = { generalProvision: 300_000_000, specificProvision: 275_000_000 };
+  const excessNovember = monthReport('2026-11', 580_000_000);
+  assert.equal(provisionFollowUp(excessNovember, december(575_001_000), excessRequired).settled, true);
+  assert.equal(provisionFollowUp(excessNovember, december(575_001_001), excessRequired).settled, false);
 });
 
 test('mục con dư nợ cho vay theo kỳ hạn: loại không có số dư thì ẩn, có số ở đầu hoặc cuối kỳ thì hiện; kỳ chưa lưu thì không có mục nào', () => {

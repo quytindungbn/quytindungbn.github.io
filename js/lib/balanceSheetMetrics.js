@@ -117,6 +117,8 @@ export function provisionAlertTargets(reports, viewedMonth, today = new Date()) 
   return [carried, own].filter(Boolean);
 }
 
+export const PROVISION_TOLERANCE = 1000;
+
 const totalProvisionOf = (report) => {
   const end = report?.figures?.end;
   return end ? end.totalProvision ?? end.generalProvision + end.specificProvision : NaN;
@@ -125,7 +127,7 @@ const totalProvisionOf = (report) => {
 export function provisionAdjustment(report, required) {
   if (!report?.figures?.end || !required) return null;
   const gap = provisionDifference(totalProvisionOf(report), required.generalProvision + required.specificProvision);
-  if (gap == null || Math.round(gap) === 0) return null;
+  if (gap == null || Math.abs(Math.round(gap)) <= PROVISION_TOLERANCE) return null;
   return { gap: Math.round(gap), yearMonth: report.year_month, deadline: nextProvisionDeadline(report.year_month) };
 }
 
@@ -137,7 +139,7 @@ export function provisionFollowUp(previous, current, required) {
   const gap = provisionDifference(total, mustHave);
   if (gap == null) return { ...base, short: base.gap < 0, settled: false, comparedWith: null };
   const rounded = Math.round(gap);
-  const settled = base.gap < 0 ? rounded >= 0 : rounded <= 0;
+  const settled = base.gap < 0 ? rounded >= -PROVISION_TOLERANCE : rounded <= PROVISION_TOLERANCE;
   return { ...base, gap: rounded, short: base.gap < 0, settled, comparedWith: current.year_month, total: Math.round(total), required: Math.round(mustHave) };
 }
 
