@@ -151,6 +151,7 @@ function effectiveStatusZalo(contract: any, asOf: Date): 'da_tat_toan' | 'qua_ha
 const ZALO_DEFAULT_NEAR_DAYS = 15;
 const ZALO_DEFAULT_HDTD_MAX = 30;
 const ZALO_PERIOD_MAX = 100;
+const ZALO_OVERDUE_FACTOR = 1.5;
 
 function zaloText(value: unknown): string {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
@@ -203,16 +204,43 @@ function zaloPickTemplate(daysLeft: number, org: any): { kind: string; logKind: 
   return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true };
 }
 
+function zaloOverdueRate(rate: unknown): number {
+  return Number((Number(rate) * ZALO_OVERDUE_FACTOR).toFixed(6));
+}
+
+function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { days: number; rate: number }[]; overdueDays: number }) {
+  const total = input.segments.reduce((sum, s) => sum + s.days, 0);
+  let left = Math.min(Math.max(0, Math.round(Number(input.overdueDays) || 0)), total);
+  const inTerm: { days: number; rate: number }[] = [];
+  const late: { days: number; rate: number }[] = [];
+  for (let i = input.segments.length - 1; i >= 0; i--) {
+    const s = input.segments[i];
+    const take = Math.min(left, s.days);
+    left -= take;
+    if (take > 0) late.unshift({ days: take, rate: s.rate });
+    if (s.days > take) inTerm.unshift({ days: s.days - take, rate: s.rate });
+  }
+  const balance = Math.max(0, Number(input.balance) || 0);
+  const goc = Math.min(Math.max(0, Number(input.goc) || 0), balance);
+  const lateHigh = late.map((s) => ({ days: s.days, rate: zaloOverdueRate(s.rate) }));
+  const inTermInterest = rateInterest(balance, inTerm) + rateInterest(balance - goc, late);
+  const overdueInterest = rateInterest(goc, lateHigh);
+  return { inTermInterest, overdueInterest, interest: inTermInterest + overdueInterest, segments: [...inTerm, ...lateHigh] };
+}
+
 function zaloExtraData(input: {
   code: unknown; agreementCode: unknown; paidUntilIso: string; asOfIso: string;
-  segments: { days: number; rate: number }[]; rateNow: unknown; due: boolean; daysLeft: number; hdtdMax: unknown;
+  parts: { inTermInterest: number; overdueInterest: number; segments: { days: number; rate: number }[] };
+  rateNow: unknown; due: boolean; daysLeft: number; hdtdMax: unknown;
 }): Record<string, string> {
   const max = Number(input.hdtdMax) > 0 ? Number(input.hdtdMax) : ZALO_DEFAULT_HDTD_MAX;
   const data: Record<string, string> = {
     SO_HDTD: zaloContractNumber(input.code, input.agreementCode, max),
     SO_KHE_UOC: zaloText(input.agreementCode) || zaloText(input.code),
-    LAI_SUAT: zaloRateText(input.segments, input.rateNow),
-    KY_TINH_LAI: zaloPeriodText(input.paidUntilIso, input.asOfIso, input.segments),
+    LAI_SUAT: zaloRateText(input.parts.segments, input.rateNow),
+    KY_TINH_LAI: zaloPeriodText(input.paidUntilIso, input.asOfIso, input.parts.segments),
+    LAI_TRONG_HAN: String(Math.round(input.parts.inTermInterest)),
+    LAI_QUA_HAN: String(Math.round(input.parts.overdueInterest)),
   };
   if (input.due) data.SO_NGAY = `${Math.abs(Math.round(input.daysLeft))} ngày`;
   return data;
@@ -2242,15 +2270,15 @@ Deno.serve(async (req) => {
         if (asOfDays < 0 || asOfDays > 3650) return json({ ok: false, reason: 'Ngày tính lãi nằm ngoài khoảng cho phép của hợp đồng này.' }, 400);
       }
       const rateConfig = await loadRateConfig();
-      const interest = accruedInterestZalo(contract, asOfDate || now, rateConfig);
-
       const instForGoc = usesDueTemplate ? nextInstallmentInfoZalo(contract, now) : null;
       const goc = usesDueTemplate ? (instForGoc ? instForGoc.next.dueAmount : Number(contract.balance)) : 0;
+      const view = rateView(contract);
+      const asOfIso = rateIso(asOfDate || now);
+      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: -zaloDaysToDue(contract, asOfDate || now) });
+      const interest = parts.interest;
       const total = goc + interest;
       const dueDateForZalo = instForGoc ? instForGoc.next.dueDate : contract.due_date;
       const nameNoDiacritics = stripDiacriticsUpper(customer.name || '');
-      const view = rateView(contract);
-      const asOfIso = rateIso(asOfDate || now);
       const templateData = {
         TEN_KHACH_HANG: customer.name || '',
         SO_DU: formatVNDZaloTemplate(contract.balance),
@@ -2263,7 +2291,7 @@ Deno.serve(async (req) => {
         NGAY_KE_HOACH: formatDateVNZalo(asOfText || now.toISOString()),
         ...zaloExtraData({
           code: contract.code, agreementCode: contract.agreement_code, paidUntilIso: rateIso(rateBonusDays(view) ? contract.disbursed_date : (contract.interest_paid_until || contract.disbursed_date)), asOfIso,
-          segments: rateSegments(view, rateConfig, asOfIso), rateNow: rateAfter(view, rateConfig, asOfIso), due: picked.due, daysLeft, hdtdMax: orgRow?.zalo_hdtd_max_len,
+          parts, rateNow: rateAfter(view, rateConfig, asOfIso), due: picked.due, daysLeft, hdtdMax: orgRow?.zalo_hdtd_max_len,
         }),
       };
       const results = await Promise.all(recipients.map((r) => sendZaloTemplateLogged({

@@ -64,7 +64,7 @@ test('banner nhắc chưa nhập mẫu liệt kê đúng các mẫu còn thiếu
 test('danh sách tên ô dữ liệu trong màn hình đủ các ô hệ thống gửi cho Zalo, không trùng', () => {
   const names = ZALO_TEMPLATE_PARAMS.map(([name]) => name);
   assert.equal(new Set(names).size, names.length);
-  for (const name of ['TEN_KHACH_HANG', 'SO_HDTD', 'SO_KHE_UOC', 'SO_DU', 'LAI_SUAT', 'KY_TINH_LAI', 'LAI_PHAI_TRA', 'GOC_PHAI_TRA', 'SO_TIEN_CHUYEN_KHOAN', 'NOI_DUNG_CHUYEN_KHOAN', 'NGAY_DAO_HAN', 'NGAY_KE_HOACH', 'SO_NGAY']) {
+  for (const name of ['TEN_KHACH_HANG', 'SO_HDTD', 'SO_KHE_UOC', 'SO_DU', 'LAI_SUAT', 'KY_TINH_LAI', 'LAI_PHAI_TRA', 'LAI_TRONG_HAN', 'LAI_QUA_HAN', 'GOC_PHAI_TRA', 'SO_TIEN_CHUYEN_KHOAN', 'NOI_DUNG_CHUYEN_KHOAN', 'NGAY_DAO_HAN', 'NGAY_KE_HOACH', 'SO_NGAY']) {
     assert.ok(names.includes(name), name);
   }
   const fn = read('../supabase/functions/send-due-reminders/index.ts');
