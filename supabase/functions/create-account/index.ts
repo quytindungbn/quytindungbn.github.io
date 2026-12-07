@@ -191,17 +191,18 @@ function zaloPeriodText(paidUntilIso: string, asOfIso: string, segments: { days:
   return text.length <= ZALO_PERIOD_MAX ? text : base;
 }
 
-function zaloPickTemplate(daysLeft: number, org: any): { kind: string; logKind: string; templateId: string | null; label: string; due: boolean } {
+function zaloPickTemplate(daysLeft: number, org: any): { kind: string; logKind: string; templateId: string | null; label: string; due: boolean; lateInterest: boolean } {
   const near = Number(org?.zalo_near_due_days) > 0 ? Number(org.zalo_near_due_days) : ZALO_DEFAULT_NEAR_DAYS;
   const own = (key: string): string => zaloText(org?.[key]);
+  const lateInterest = !!own('zalo_template_overdue_id');
   if (!(daysLeft <= near)) {
-    return { kind: 'lai_hang_thang', logKind: 'lai_hang_thang', templateId: own('zalo_template_interest_id') || null, label: 'Báo lãi', due: false };
+    return { kind: 'lai_hang_thang', logKind: 'lai_hang_thang', templateId: own('zalo_template_interest_id') || null, label: 'Báo lãi', due: false, lateInterest };
   }
   const over = daysLeft < 0;
   const kind = over ? 'qua_han' : 'gan_den_han';
   const specific = own(over ? 'zalo_template_overdue_id' : 'zalo_template_near_due_id');
   const legacy = own('zalo_template_due_id');
-  return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true };
+  return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true, lateInterest };
 }
 
 function zaloOverdueRate(rate: unknown): number {
@@ -2274,7 +2275,7 @@ Deno.serve(async (req) => {
       const goc = usesDueTemplate ? (instForGoc ? instForGoc.next.dueAmount : Number(contract.balance)) : 0;
       const view = rateView(contract);
       const asOfIso = rateIso(asOfDate || now);
-      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: -zaloDaysToDue(contract, asOfDate || now) });
+      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: picked.lateInterest ? -zaloDaysToDue(contract, asOfDate || now) : 0 });
       const interest = parts.interest;
       const total = goc + interest;
       const dueDateForZalo = instForGoc ? instForGoc.next.dueDate : contract.due_date;

@@ -292,12 +292,24 @@ test('gửi tự động mẫu Quá hạn: tách lãi trong hạn và lãi quá 
   assert.ok(['SO_DU', 'GOC_PHAI_TRA', 'LAI_TRONG_HAN', 'LAI_QUA_HAN', 'LAI_PHAI_TRA', 'SO_TIEN_CHUYEN_KHOAN'].every((k) => /^\d+$/.test(d[k])), 'tiền chỉ gồm chữ số');
 });
 
-test('gửi tự động: mẫu Quá hạn cũ (chưa dán mã mẫu mới) cũng nhận số tiền đã gồm lãi quá hạn', { skip }, async (t) => {
+test('gửi tự động: chưa nhập mẫu Quá hạn mới thì tin quá hạn gửi y như cũ — mẫu cũ, số tiền cũ, chưa tính lãi quá hạn', { skip }, async (t) => {
   const sim = await newSim(t);
   sim.addDue(1, { due_date: '2026-10-15' });
   await send(sim);
   const d = dataOf(sim, 'T_HAN');
-  assert.deepEqual([d.LAI_PHAI_TRA, d.SO_TIEN_CHUYEN_KHOAN, d.LAI_QUA_HAN], ['1065000', '51065000', '450000']);
+  assert.deepEqual([d.GOC_PHAI_TRA, d.LAI_PHAI_TRA, d.SO_TIEN_CHUYEN_KHOAN, d.LAI_TRONG_HAN, d.LAI_QUA_HAN], ['50000000', '915000', '50915000', '915000', '0']);
+  assert.deepEqual([d.SO_NGAY, d.LAI_SUAT, d.KY_TINH_LAI], ['20 ngày', '10.95%/năm', '04/09/2026 – 04/11/2026 (61 ngày)']);
+});
+
+test('lãi quá hạn chỉ bật khi đã nhập mẫu Quá hạn mới (chưa nhập, ô trống hoặc thiếu cột thì tin gửi y như cũ)', () => {
+  const on = (org, days = -5) => zaloPickTemplate(days, org).lateInterest;
+  assert.equal(on({ zalo_template_overdue_id: 'QUA' }), true);
+  assert.equal(on({ zalo_template_overdue_id: ' QUA ' }), true);
+  assert.equal(on({ zalo_template_overdue_id: '   ' }), false);
+  assert.equal(on({ zalo_template_overdue_id: null, zalo_template_due_id: 'CU' }), false, 'mẫu cũ không bật lãi quá hạn');
+  assert.equal(on({}), false);
+  assert.equal(on(null), false);
+  assert.equal(on({ zalo_template_overdue_id: 'QUA' }, 5), true, 'cờ theo cấu hình; số ngày quá hạn do nơi gọi tính');
 });
 
 test('gửi tự động: đúng ngày đến hạn vẫn là lãi trong hạn; hôm sau là ngày quá hạn đầu tiên (1 ngày lãi quá hạn); chưa đến hạn không có lãi quá hạn', { skip }, async (t) => {
@@ -449,6 +461,17 @@ test('gửi tay mẫu Quá hạn: lãi trong hạn và lãi quá hạn 1,5 lần
   const e = calls[1].data;
   assert.deepEqual([e.LAI_TRONG_HAN, e.LAI_QUA_HAN, e.LAI_PHAI_TRA, e.SO_TIEN_CHUYEN_KHOAN], ['633000', '475000', '1108000', '51108000']);
   assert.equal(e.KY_TINH_LAI, `${vi(addDays(-56))} – ${vi(addDays(10))} (66 ngày): 44 ngày × 10.5% + 22 ngày × 15.75%`);
+});
+
+test('gửi tay: chưa nhập mẫu Quá hạn mới thì số tiền y như cũ (chưa có lãi quá hạn)', { skip }, async (t) => {
+  const { sim, calls, add } = await manualSim(t);
+  add({ id: 'ko', due_date: addDays(-12), interest_paid_until: addDays(-56), interest_rate: 10.5, principal: 50e6, balance: 50e6 });
+  const res = await sim.call({ type: 'send-zalo-manual', contractId: 'ko' });
+  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+  assert.equal(calls[0].templateId, 'T_HAN');
+  const d = calls[0].data;
+  assert.deepEqual([d.LAI_TRONG_HAN, d.LAI_QUA_HAN, d.LAI_PHAI_TRA, d.SO_TIEN_CHUYEN_KHOAN], ['805000', '0', '805000', '50805000']);
+  assert.equal(d.KY_TINH_LAI, `${vi(addDays(-56))} – ${vi(addDays(0))} (56 ngày)`);
 });
 
 test('gửi tay: hợp đồng chưa quá hạn tính như trước (không có lãi quá hạn)', { skip }, async (t) => {

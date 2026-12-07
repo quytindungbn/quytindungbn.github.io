@@ -47,14 +47,15 @@ function zaloPeriodText(paidUntilIso, asOfIso, segments) {
 function zaloPickTemplate(daysLeft, org) {
   const near = Number(org?.zalo_near_due_days) > 0 ? Number(org.zalo_near_due_days) : ZALO_DEFAULT_NEAR_DAYS;
   const own = (key) => zaloText(org?.[key]);
+  const lateInterest = !!own('zalo_template_overdue_id');
   if (!(daysLeft <= near)) {
-    return { kind: 'lai_hang_thang', logKind: 'lai_hang_thang', templateId: own('zalo_template_interest_id') || null, label: 'Báo lãi', due: false };
+    return { kind: 'lai_hang_thang', logKind: 'lai_hang_thang', templateId: own('zalo_template_interest_id') || null, label: 'Báo lãi', due: false, lateInterest };
   }
   const over = daysLeft < 0;
   const kind = over ? 'qua_han' : 'gan_den_han';
   const specific = own(over ? 'zalo_template_overdue_id' : 'zalo_template_near_due_id');
   const legacy = own('zalo_template_due_id');
-  return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true };
+  return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true, lateInterest };
 }
 
 function zaloOverdueRate(rate) {

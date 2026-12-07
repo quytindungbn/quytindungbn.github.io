@@ -1089,7 +1089,7 @@ function drawConfigTab(slot) {
           <div class="field">
             <label>Mẫu "Quá hạn" (Template ID)</label>
             <input name="zaloTemplateOverdueId" value="${esc(org.zaloTemplateOverdueId)}" placeholder="Dán Template ID mẫu Quá hạn"/>
-            ${hint(st.overOwn, 'Dùng khi hợp đồng đã quá ngày đến hạn.', st.overdue ? 'Chưa nhập — đang dùng tạm mẫu "Đến hạn/Quá hạn" cũ ở mục 2.' : 'Chưa cấu hình mẫu này.')}
+            ${hint(st.overOwn, 'Dùng khi hợp đồng đã quá ngày đến hạn; tin theo mẫu này có tính lãi quá hạn (1,5 lần lãi trong hạn).', st.overdue ? 'Chưa nhập — đang dùng tạm mẫu "Đến hạn/Quá hạn" cũ ở mục 2, tin vẫn gửi như cũ (chưa tính lãi quá hạn).' : 'Chưa cấu hình mẫu này.')}
           </div>
         </div>
       </section>
