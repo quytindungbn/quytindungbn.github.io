@@ -7,20 +7,21 @@ const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
 const rowFn = view.slice(view.indexOf('function logRowHtml'), view.indexOf('function drawLogTab'));
 const tabFn = view.slice(view.indexOf('function drawLogTab'), view.indexOf('function drawConfigTab'));
 
-test('Lịch sử gửi: dòng có hợp đồng hoặc khách thì bấm / Enter được và có nhãn trợ năng', () => {
+test('Lịch sử gửi: mọi dòng bấm / Enter được (mở nội dung tin) và có nhãn trợ năng', () => {
   assert.ok(rowFn.includes('is-link'));
-  assert.ok(rowFn.includes('data-contract='));
-  assert.ok(rowFn.includes('data-customer='));
+  assert.ok(rowFn.includes('data-log="${escapeHtml(String(it.id))}"'));
   assert.ok(rowFn.includes('role="button" tabindex="0"'));
-  assert.ok(rowFn.includes('Xem chi tiết hợp đồng'));
-  assert.ok(rowFn.includes('!contract && !customer'));
+  assert.ok(rowFn.includes('Xem nội dung tin đã gửi'));
+  assert.ok(!rowFn.includes('!contract && !customer'), 'dòng không có hợp đồng hay khách vẫn xem được nội dung tin');
 });
 
-test('Lịch sử gửi: bấm dòng mở chi tiết hợp đồng; không còn hợp đồng thì mở hồ sơ khách; không còn gì thì báo', () => {
+test('Lịch sử gửi: bấm dòng mở nội dung tin; nút Xem hợp đồng trong cửa sổ mở chi tiết hợp đồng, không còn hợp đồng thì mở hồ sơ khách, không còn gì thì báo', () => {
+  const msgFn = view.slice(view.indexOf('function openLogMessage'), view.indexOf('function drawLogTab'));
   assert.ok(tabFn.includes("closest('.lg-row.is-link')"));
-  assert.ok(tabFn.includes('openContractView(row.dataset.customer, contract, { readOnly: true })'));
-  assert.ok(tabFn.includes('openCustomerDetail(row.dataset.customer'));
-  assert.ok(tabFn.includes('Không tìm thấy hợp đồng này'));
+  assert.ok(tabFn.includes('openLogMessage(it)'));
+  assert.ok(msgFn.includes('openContractView(customerId, contract, { readOnly: true })'));
+  assert.ok(msgFn.includes('openCustomerDetail(customerId'));
+  assert.ok(msgFn.includes('Không tìm thấy hợp đồng này'));
   assert.ok(tabFn.includes("e.key === 'Enter' || e.key === ' '"));
   assert.ok(tabFn.includes('window.getSelection'));
 });

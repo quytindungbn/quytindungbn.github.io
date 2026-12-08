@@ -868,14 +868,16 @@ async function sendZaloTemplateLogged(opts: {
   const logRow: Record<string, unknown> = {
     contract_id: opts.contractId, customer_id: opts.customerId, kind: opts.kind, template_id: opts.templateId,
     phone: opts.phone, status, error_message: errorMessage || null,
-    triggered_by: opts.triggeredBy, triggered_by_admin_id: opts.triggeredByAdminId || null,
+    triggered_by: opts.triggeredBy, triggered_by_admin_id: opts.triggeredByAdminId || null, template_data: opts.templateData,
   };
   if (opts.who) { logRow.recipient_who = opts.who; logRow.recipient_name = opts.whoName || null; }
-  const { error: logErr } = await admin.from('zalo_send_log').insert(logRow);
-  if (logErr && opts.who && /recipient_(who|name)/i.test(String(logErr.message || ''))) {
-
-    delete logRow.recipient_who; delete logRow.recipient_name;
-    await admin.from('zalo_send_log').insert(logRow);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { error: logErr } = await admin.from('zalo_send_log').insert(logRow);
+    if (!logErr) break;
+    const message = String(logErr.message || '');
+    if ('template_data' in logRow && /template_data/i.test(message)) delete logRow.template_data;
+    else if ('recipient_who' in logRow && /recipient_(who|name)/i.test(message)) { delete logRow.recipient_who; delete logRow.recipient_name; }
+    else break;
   }
   return status === 'success' ? { ok: true } : { ok: false, reason: errorMessage || 'Gửi thất bại.', noAccount };
 }

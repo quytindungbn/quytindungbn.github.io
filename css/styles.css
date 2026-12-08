@@ -3743,3 +3743,35 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
   .rr-chip .lg { display: none; }
   .rp-ft .btn { flex: 1; }
 }
+
+.sheet-zm .modal-body { padding-bottom: 8px; }
+.zm { display: flex; flex-direction: column; gap: 12px; }
+.zm-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.zm-st { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px 0 9px; border-radius: 15px; font: 700 13px Inter, sans-serif; }
+.zm-st.is-ok { background: #e3f3ef; color: #16803c; }
+.zm-st.is-err { background: #fdeceb; color: #b4261f; }
+.zm-st.is-part { background: #fff4d2; color: #8a6a22; }
+.zm-top time { font: 700 13.5px Inter, sans-serif; font-variant-numeric: tabular-nums; color: #0b3b33; }
+.zm-meta { display: flex; flex-direction: column; gap: 9px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.zm-line { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 8px; }
+.zm-line > span { font: 700 10.5px Inter, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--text-muted); }
+.zm-to { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.zm-phone { padding: 10px; border-radius: 16px; background: #eef1f5; }
+.zm-card { padding: 14px 14px 12px; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
+.zm-logo { display: block; width: auto; height: 36px; margin: 0 0 8px; }
+.zm-rows { display: flex; flex-direction: column; }
+.zm-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e4e8ec; font-size: 13.5px; line-height: 1.45; }
+.zm-row:last-child { border-bottom: 0; }
+.zm-row span { color: #5a6770; }
+.zm-row b { font-weight: 600; color: #1c1c1e; overflow-wrap: anywhere; }
+.zm-pay { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding: 10px 12px; border: 1px solid #d3e4f5; border-radius: 10px; background: #f0f7fe; }
+.zm-pay small { font-size: 11px; color: #5b6772; }
+.zm-pay strong { margin-bottom: 6px; font-size: 20px; font-weight: 700; line-height: 1.25; }
+.zm-pay b { font: 700 12.5px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .02em; overflow-wrap: anywhere; }
+.zm-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.zm-none { display: flex; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: 12px; background: #f3f5f4; color: #51615a; font: 600 13px/1.5 Inter, sans-serif; }
+.zm-none svg { flex: none; margin-top: 2px; }
+
+.lg-time { display: inline-flex; align-items: center; gap: 2px; }
+.lg-time svg { flex: none; color: var(--text-muted); }
+.zm-note.is-warn { padding: 8px 12px; border-radius: 10px; background: #fff4d2; color: #7a5a14; font-weight: 600; }

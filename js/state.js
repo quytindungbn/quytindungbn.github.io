@@ -1732,6 +1732,7 @@ function mapZaloSendLogRow(row) {
     triggeredBy: row.triggered_by, triggeredByAdminId: row.triggered_by_admin_id, sentAt: row.sent_at,
     recipientWho: row.recipient_who === 'main' || row.recipient_who === 'co' ? row.recipient_who : null,
     recipientName: row.recipient_name ? String(row.recipient_name) : '',
+    templateData: row.template_data && typeof row.template_data === 'object' && !Array.isArray(row.template_data) ? row.template_data : null,
   };
 }
 

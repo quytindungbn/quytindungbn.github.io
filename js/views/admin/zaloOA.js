@@ -10,6 +10,7 @@ import { shortPersonName, logRecipient } from '../../lib/coBorrower.js';
 import { formatPhoneDisplay } from '../../lib/callHistory.js';
 import { groupSendLogs } from '../../lib/sendLogGroups.js';
 import { logTemplateKind, logKindChip } from '../../lib/zaloLogTemplate.js';
+import { zaloMessageCard } from '../../lib/zaloMessageView.js';
 import { zaloTemplateStatus, joinVi, ZALO_TEMPLATE_PARAMS } from '../../lib/zaloTemplates.js';
 import { describeThonXom, describeDateRange, trailText } from '../../lib/activityLabels.js';
 
@@ -921,6 +922,14 @@ function logSenderHtml(l) {
   return short ? `<span class="lg-by" title="Người gửi: ${escapeHtml(a.name)}">${escapeHtml(short)}</span>` : '';
 }
 
+function logErrHtml(recips) {
+  const fails = recips.filter((r) => r.l.status !== 'success' && r.l.errorMessage);
+  const sameMsg = fails.length > 0 && fails.length === recips.length && fails.every((r) => r.l.errorMessage === fails[0].l.errorMessage);
+  return !fails.length ? '' : (recips.length === 1 || sameMsg
+    ? `<div class="lg-err">${icon('info', 'icon-sm')}<span>${escapeHtml(fails[0].l.errorMessage)}</span></div>`
+    : fails.map((r) => `<div class="lg-err">${icon('info', 'icon-sm')}<span><b>${escapeHtml(logWhoLabel(r.rc))}:</b> ${escapeHtml(r.l.errorMessage)}</span></div>`).join(''));
+}
+
 function logRowHtml(it) {
   const { first, customer, contract, recips } = it;
   const tplChip = logKindChip(logTemplateKind(first, S.getOrg()));
@@ -928,13 +937,9 @@ function logRowHtml(it) {
   const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   const stIcon = it.allOk ? 'check' : it.partial ? 'alert' : 'x';
   const stTitle = it.allOk ? 'Gửi thành công' : it.partial ? `Gửi được ${recips.filter((r) => r.l.status === 'success').length}/${recips.length} người` : 'Gửi lỗi';
-  const fails = recips.filter((r) => r.l.status !== 'success' && r.l.errorMessage);
-  const sameMsg = fails.length > 0 && fails.length === recips.length && fails.every((r) => r.l.errorMessage === fails[0].l.errorMessage);
-  const errHtml = !fails.length ? '' : (recips.length === 1 || sameMsg
-    ? `<div class="lg-err">${icon('info', 'icon-sm')}<span>${escapeHtml(fails[0].l.errorMessage)}</span></div>`
-    : fails.map((r) => `<div class="lg-err">${icon('info', 'icon-sm')}<span><b>${escapeHtml(logWhoLabel(r.rc))}:</b> ${escapeHtml(r.l.errorMessage)}</span></div>`).join(''));
+  const errHtml = logErrHtml(recips);
   const customerId = customer ? customer.id : (contract ? contract.customerId : '');
-  const linkAttrs = !contract && !customer ? '' : ` is-link" data-customer="${escapeHtml(customerId)}" data-contract="${contract ? escapeHtml(contract.id) : ''}" role="button" tabindex="0" title="${contract ? 'Xem chi tiết hợp đồng' : 'Xem hồ sơ khách hàng'}`;
+  const linkAttrs = ` is-link" data-log="${escapeHtml(String(it.id))}" role="button" tabindex="0" title="Xem nội dung tin đã gửi`;
   return `
     <div class="lg-row ${it.allOk ? 'is-ok' : it.partial ? 'is-part' : 'is-err'}${linkAttrs}">
       <span class="lg-st" title="${stTitle}">${icon(stIcon, 'icon-sm')}</span>
@@ -944,8 +949,64 @@ function logRowHtml(it) {
         <div class="lg-meta">${logSenderHtml(first)}<span class="oa-chip ${first.triggeredBy === 'manual' ? 'b' : 'g'}">${first.triggeredBy === 'manual' ? 'Gửi tay' : 'Tự động'}</span><span class="oa-chip ${tplChip.cls}">${tplChip.label}</span></div>
         ${errHtml}
       </div>
-      <time class="lg-time">${hh}</time>
+      <time class="lg-time">${hh}${icon('chevronRight', 'icon-sm')}</time>
     </div>`;
+}
+
+function logMessageCardHtml(card) {
+  const rows = [['Khách hàng', card.name], ['Hợp đồng', card.contract]].filter(([, v]) => v).concat(card.rows.map((r) => [r.label, r.value]));
+  return `<div class="zm-phone"><div class="zm-card">
+    <img class="zm-logo" src="icons/logo-pcf.png" alt="">
+    <div class="zm-rows">${rows.map(([l, v]) => `<div class="zm-row"><span>${escapeHtml(l)}</span><b>${escapeHtml(v)}</b></div>`).join('')}</div>
+    ${card.pay ? `<div class="zm-pay"><small>Số tiền chuyển khoản</small><strong>${escapeHtml(card.pay.amount)}</strong>${card.pay.content ? `<small>Nội dung chuyển khoản</small><b>${escapeHtml(card.pay.content)}</b>` : ''}</div>` : ''}
+  </div></div>`;
+}
+
+function logMessageBodyHtml(it) {
+  const { first, recips } = it;
+  const kind = logTemplateKind(first, S.getOrg());
+  const chip = logKindChip(kind);
+  const d = new Date(it.time);
+  const okN = recips.filter((r) => r.l.status === 'success').length;
+  const cls = it.allOk ? 'is-ok' : it.partial ? 'is-part' : 'is-err';
+  const text = it.allOk ? 'Gửi thành công' : it.partial ? `Gửi được ${okN}/${recips.length} người` : 'Gửi lỗi';
+  const card = zaloMessageCard(kind, first.templateData);
+  const manual = first.triggeredBy === 'manual';
+  return `
+    <div class="zm">
+      <div class="zm-top"><span class="zm-st ${cls}">${icon(it.allOk ? 'check' : it.partial ? 'alert' : 'x', 'icon-sm')}${text}</span><time>${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${formatDate(d)}</time></div>
+      <div class="zm-meta">
+        <div class="zm-line"><span>Gửi tới</span><div class="zm-to">${recips.map((r) => logToHtml(r.rc, it.partial ? (r.l.status === 'success' ? 'ok' : 'err') : '')).join('')}</div></div>
+        <div class="zm-line"><span>Cách gửi</span><div class="lg-meta">${logSenderHtml(first)}<span class="oa-chip ${manual ? 'b' : 'g'}">${manual ? 'Gửi tay' : 'Tự động'}</span><span class="oa-chip ${chip.cls}">${chip.label}</span></div></div>
+      </div>
+      ${logErrHtml(recips)}
+      ${card
+        ? `${it.allOk ? '' : `<p class="zm-note is-warn">${it.partial ? 'Có người chưa nhận được tin này.' : 'Tin chưa gửi được.'} Nội dung dưới đây là nội dung hệ thống đã định gửi.</p>`}${logMessageCardHtml(card)}<p class="zm-note">Hiển thị theo các ô dữ liệu đã gửi cho Zalo. Lời chào, lời nhắc và nút bấm do mẫu trên Zalo quy định nên không lưu lại.</p>`
+        : `<div class="zm-none">${icon('info', 'icon-sm')}<span>${first.templateId ? 'Tin này gửi trước khi hệ thống lưu nội dung nên chưa xem lại được. Các tin gửi từ nay về sau sẽ xem lại được đầy đủ.' : 'Hệ thống chưa soạn và gửi tin này (chưa có mẫu tin Zalo) nên không có nội dung.'}</span></div>`}
+    </div>`;
+}
+
+function openLogMessage(it) {
+  const { customer, contract } = it;
+  const customerId = customer ? customer.id : (contract ? contract.customerId : '');
+  const canOpen = !!(contract || customerId);
+  oaLog('oa-open', 'Lịch sử gửi', `mở **Nội dung tin đã gửi**${contract ? ` của hợp đồng **${trailText(contract.code)}**` : ''}`);
+  return openModal({
+    title: 'Nội dung tin đã gửi',
+    sheetClass: 'sheet-zm',
+    bodyHtml: logMessageBodyHtml(it),
+    footHtml: `${canOpen ? `<button class="btn btn-outline btn-block" data-zm-open>${contract ? 'Xem hợp đồng' : 'Xem hồ sơ khách'}</button>` : ''}<button class="btn btn-primary btn-block" data-close-zm>Đóng</button>`,
+    onMount(sheet, close) {
+      sheet.querySelector('[data-close-zm]').addEventListener('click', close);
+      const open = sheet.querySelector('[data-zm-open]');
+      if (open) open.addEventListener('click', () => {
+        close();
+        if (contract) openContractView(customerId, contract, { readOnly: true });
+        else if (S.getCustomer(customerId)) openCustomerDetail(customerId, { readOnly: false, context: 'customer' });
+        else toast('Không tìm thấy hợp đồng này (có thể đã bị xóa).', 'error');
+      });
+    },
+  });
 }
 
 function drawLogTab(slot) {
@@ -970,18 +1031,17 @@ function drawLogTab(slot) {
     drawList();
   });
   const logListEl = slot.querySelector('#log-list');
-  const openLogTarget = (row) => {
-    const contract = row.dataset.contract ? S.getContract(row.dataset.contract) : null;
-    if (contract) openContractView(row.dataset.customer, contract, { readOnly: true });
-    else if (S.getCustomer(row.dataset.customer)) openCustomerDetail(row.dataset.customer, { readOnly: false, context: 'customer' });
-    else toast('Không tìm thấy hợp đồng này (có thể đã bị xóa).', 'error');
+  let logItemsById = new Map();
+  const openLogRow = (row) => {
+    const it = logItemsById.get(row.dataset.log);
+    if (it) openLogMessage(it);
   };
   logListEl.addEventListener('click', (e) => {
     const row = e.target.closest('.lg-row.is-link');
-    if (row && !String(window.getSelection?.() || '').trim()) openLogTarget(row);
+    if (row && !String(window.getSelection?.() || '').trim()) openLogRow(row);
   });
   logListEl.addEventListener('keydown', (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('is-link')) { e.preventDefault(); openLogTarget(e.target); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('is-link')) { e.preventDefault(); openLogRow(e.target); }
   });
   drawList();
 
@@ -1001,6 +1061,7 @@ function drawLogTab(slot) {
     let base = allLoadedLogs().filter((l) => logTime(l) >= viewFromMs && S.isZaloLogVisible(l));
     if (logToDate) base = base.filter((l) => new Date(l.sentAt) <= new Date(`${logToDate}T23:59:59`));
     let items = buildLogItems(base);
+    logItemsById = new Map(items.map((x) => [String(x.id), x]));
     if (logQuery.trim()) items = items.filter(logMatchesQuery(logQuery));
 
     const statusCnt = { all: items.length, success: items.filter((x) => x.allOk).length };
