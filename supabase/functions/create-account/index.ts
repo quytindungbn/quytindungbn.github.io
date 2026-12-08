@@ -572,7 +572,25 @@ function rateSame(a: any, b: any): boolean {
   return Math.abs(Number(a) - Number(b)) < 1e-9;
 }
 
-function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: string): any {
+function rateRemember(view: any, cfg: any, from: string, overrides: any[], paidIso?: any): any[] {
+  if (!cfg.applyFrom) return overrides;
+  const stored = rateIso(view.interestPaidUntil);
+  const fresh = rateIso(paidIso);
+  const paid = stored && fresh ? (stored < fresh ? stored : fresh) : stored || fresh || rateIso(view.disbursedDate);
+  const floor = rateFrameStart(view, cfg, paid);
+  const cls = rateClassOf(view);
+  const have = new Set(overrides.map((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from))));
+  const added: any[] = [];
+  for (const date of rateScheduleDates(view, cfg, from)) {
+    if (date <= floor || date >= from || date > cfg.applyFrom || have.has(date)) continue;
+    const rate = rateTableAt(cfg, date, cls);
+    if (rate) added.push({ from: date, rate });
+  }
+  if (!added.length) return overrides;
+  return [...overrides, ...added].sort((a: any, b: any) => (rateIso(a.from) < rateIso(b.from) ? -1 : rateIso(a.from) > rateIso(b.from) ? 1 : 0));
+}
+
+function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: string, paidIso?: any): any {
   const keep = {
     rateInitial: existing && Number(existing.rateInitial) > 0 ? Number(existing.rateInitial) : null,
     rateOverrides: existing && Array.isArray(existing.rateOverrides) ? existing.rateOverrides : [],
@@ -593,9 +611,9 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   const table = early ? rateTableAt(cfg, from, rateClassOf(view)) : null;
   const expected = mine ? Number(mine.rate) : table || rateAfter(view, cfg, importIso);
   const same = rateSame(rate, expected);
-  if (same && (mine || !early)) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
+  if (same && (mine || !early)) return { rateInitial, rateOverrides: rateRemember(view, cfg, from, keep.rateOverrides, paidIso).slice(-24), warning: null };
   const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
-  return { rateInitial, rateOverrides: [...others, { from, rate }].slice(-12), warning: same ? null : { expected, fileRate: rate } };
+  return { rateInitial, rateOverrides: rateRemember(view, cfg, from, [...others, { from, rate }], paidIso).slice(-24), warning: same ? null : { expected, fileRate: rate } };
 }
 
 function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, fileRate: any): any {
@@ -608,7 +626,7 @@ function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, 
   const rateOverrides = Array.isArray(view.rateOverrides) ? view.rateOverrides : [];
   if (rateSame(rateAfter(view, cfg, todayIso), fileNow)) return { rateInitial, rateOverrides };
   const others = rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
-  return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-12) };
+  return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-24) };
 }
 // </rate-core>
 
@@ -3200,7 +3218,7 @@ Deno.serve(async (req) => {
           : null,
       };
       if (rateReady) {
-        const plan = ratePlanImport(ct ? rateView(ct) : null, contractRow.interest_rate, rateCfg, todayIso);
+        const plan = ratePlanImport(ct ? rateView(ct) : null, contractRow.interest_rate, rateCfg, todayIso, contractRow.interest_paid_until);
         Object.assign(contractRow, {
           rate_initial: plan.rateInitial, rate_overrides: plan.rateOverrides,
           rate_adjust_months: ct ? (ct.rate_adjust_months ?? null) : newContractMonths, rate_adjust_off: ct ? !!ct.rate_adjust_off : false,

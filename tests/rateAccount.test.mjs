@@ -1,7 +1,8 @@
 // Chạy THẬT create-account: Bảng lãi suất (lưu, xóa/sửa mọi mức, chỉ toàn quyền), kỳ điều chỉnh từng hợp đồng, nhập file (lấy theo file + cảnh báo).
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAccountSim, canStrip } from './helpers/accountSim.mjs';
+import { rateConfigOf, rateSegments, rateInterest } from '../js/lib/rateAdjust.js';
 
 const skip = canStrip ? false : 'Cần Node 22.13 trở lên (module.stripTypeScriptTypes)';
 const TODAY = new Date();
@@ -494,4 +495,93 @@ test('nhập file: hợp đồng đã có giữ kỳ điều chỉnh và kỳ c�
   const added = old.tables.contracts.find((x) => x.code === '777/26');
   assert.equal(added.rate_adjust_months, 6, 'hợp đồng mới vẫn được ghi kỳ mặc định');
   assert.equal('rate_fixed_months' in added, false);
+});
+
+// ───────── Nhập file THẬT qua nhiều mốc (đồng hồ giả 2026 → 2028): mỗi mốc lãi suất được nhớ để tính từng kỳ ─────────
+const LATE_TABLE = [['2026-01-01', 6], ['2026-07-01', 10], ['2027-01-01', 11], ['2027-07-01', 12], ['2028-01-01', 13], ['2028-07-01', 14]]
+  .map(([effective_from, r]) => ({ effective_from, rate_secured: r, rate_unsecured: r }));
+const noonOf = (day) => Date.parse(`${day}T05:00:00Z`);
+const rateViewOf = (row) => ({
+  balance: row.balance, disbursedDate: row.disbursed_date, dueDate: row.due_date, interestRate: Number(row.interest_rate), interestPaidUntil: row.interest_paid_until,
+  hasCollateral: !!row.has_collateral, collateralType: row.collateral_type, rateInitial: Number(row.rate_initial) > 0 ? Number(row.rate_initial) : null,
+  rateOverrides: row.rate_overrides || [], rateAdjustMonths: row.rate_adjust_months, rateAdjustOff: !!row.rate_adjust_off, rateFixedMonths: row.rate_fixed_months,
+});
+
+async function lateWorld(t, table = LATE_TABLE) {
+  mock.timers.enable({ apis: ['Date'], now: noonOf('2026-12-08') });
+  t.after(() => mock.timers.reset());
+  const sim = await newSim(t);
+  sim.tables.interest_rate_table = table;
+  sim.tables.orgs[0].rate_apply_from = '2026-12-01';
+  const ct = seedContract(sim, { disbursed_date: '2026-01-01', due_date: '2029-01-01', interest_rate: 6, interest_paid_until: '2026-01-01' });
+  const cfg = rateConfigOf({ enabled: true, defaultMonths: 6, applyFrom: '2026-12-01', table: table.map((r) => ({ from: r.effective_from, secured: r.rate_secured, unsecured: r.rate_unsecured })) });
+  const importOn = async (day, interestRate, interestPaidUntil) => {
+    mock.timers.setTime(noonOf(day));
+    const rows = [fileRow({ disbursedDate: '2026-01-01', dueDate: '2029-01-01', interestPaidUntil, interestRate })];
+    const done = await sim.call({ type: 'import', rows, fullSync: false, fileName: `f-${day}.xlsx` });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    return done.body.details.rateWarnings.map((w) => ({ fileRate: w.fileRate, expectedRate: w.expectedRate }));
+  };
+  const owed = (asOf) => {
+    const view = rateViewOf(ct);
+    const segs = rateSegments(view, cfg, asOf);
+    return { segs: segs.map((s) => [s.days, s.rate]), money: rateInterest(view.balance, segs) };
+  };
+  return { ct, importOn, owed };
+}
+
+test('nhập file thật qua từng mốc: vay 01/01/2026 (3 năm), chưa đóng lãi lần nào, file cuối ghi 15% (bảng 14%) → vẫn tính đủ 6 → 10 → 11 → 12 → 13 → 15', { skip }, async (t) => {
+  const w = await lateWorld(t);
+  assert.deepEqual(await w.importOn('2026-12-08', 10, '2026-01-01'), []);
+  assert.deepEqual(await w.importOn('2027-02-01', 11, '2026-01-01'), []);
+  assert.deepEqual(await w.importOn('2027-08-02', 12, '2026-01-01'), []);
+  assert.deepEqual(await w.importOn('2028-02-01', 13, '2026-01-01'), []);
+  assert.deepEqual(await w.importOn('2028-08-01', 15, '2026-01-01'), [{ fileRate: 15, expectedRate: 14 }], 'file khác bảng: lấy theo file và cảnh báo');
+  assert.equal(w.ct.rate_initial, 6);
+  assert.deepEqual(w.ct.rate_overrides, [{ from: '2026-07-01', rate: 10 }, { from: '2028-07-01', rate: 15 }]);
+  const r = w.owed('2028-08-15');
+  assert.deepEqual(r.segs, [[181, 6], [184, 10], [181, 11], [184, 12], [182, 13], [45, 15]]);
+  assert.equal(r.money, 27852000);
+});
+
+test('nhập file thật MỘT LẦN muộn (không nhập giữa chừng): mốc cũ trước 01/12/2026 được ghi nhớ theo Bảng lãi suất, file chỉ đổi khung gần nhất', { skip }, async (t) => {
+  const exact = await lateWorld(t);
+  assert.deepEqual(await exact.importOn('2028-08-01', 14, '2026-01-01'), [], 'file đúng bảng: không cảnh báo');
+  assert.equal(exact.ct.rate_initial, 6);
+  assert.deepEqual(exact.ct.rate_overrides, [{ from: '2026-07-01', rate: 10 }], 'nhớ mốc 01/07/2026 (trước ngày bắt đầu điều chỉnh); các mốc sau tự theo bảng');
+  const a = exact.owed('2028-08-15');
+  assert.deepEqual(a.segs, [[181, 6], [184, 10], [181, 11], [184, 12], [182, 13], [45, 14]]);
+  assert.equal(a.money, 27729000);
+  mock.timers.reset();
+
+  const differs = await lateWorld(t);
+  assert.deepEqual(await differs.importOn('2028-08-01', 15, '2026-01-01'), [{ fileRate: 15, expectedRate: 14 }]);
+  assert.deepEqual(differs.ct.rate_overrides, [{ from: '2026-07-01', rate: 10 }, { from: '2028-07-01', rate: 15 }]);
+  const b = differs.owed('2028-08-15');
+  assert.deepEqual(b.segs, [[181, 6], [184, 10], [181, 11], [184, 12], [182, 13], [45, 15]]);
+  assert.equal(b.money, 27852000);
+});
+
+test('khách đã trả lãi đến 01/08/2027, file ghi 13% (mốc cuối): từ 02/08/2027 vẫn 12% theo bảng, sang mốc 01/01/2028 mới 13%, không áp 13% cho cả kỳ', { skip }, async (t) => {
+  const regular = await lateWorld(t);
+  await regular.importOn('2026-12-08', 10, '2026-01-01');
+  assert.deepEqual(await regular.importOn('2027-08-02', 12, '2027-08-01'), []);
+  const first = regular.owed('2027-09-01');
+  assert.deepEqual(first.segs, [[31, 12]]);
+  assert.equal(first.money, 1019000);
+  assert.deepEqual(await regular.importOn('2028-02-01', 13, '2027-08-01'), [], 'file 13% đúng bảng tại mốc 01/01/2028: không cảnh báo');
+  const second = regular.owed('2028-02-01');
+  assert.deepEqual(second.segs, [[153, 12], [31, 13]]);
+  assert.equal(second.money, 6134000);
+  assert.equal(regular.ct.interest_rate, 13, 'lãi hiện tại là mức mốc cuối');
+  mock.timers.reset();
+
+  const once = await lateWorld(t);
+  assert.deepEqual(await once.importOn('2028-02-01', 13, '2027-08-01'), []);
+  assert.deepEqual(once.owed('2028-02-01').segs, [[153, 12], [31, 13]], 'lần nhập đầu tiên muộn cũng vậy');
+  mock.timers.reset();
+
+  const ahead = await lateWorld(t, LATE_TABLE.slice(0, 4));
+  assert.deepEqual(await ahead.importOn('2028-02-01', 13, '2027-08-01'), [{ fileRate: 13, expectedRate: 12 }], 'bảng chưa có dòng 01/2028: file 13% đi trước bảng, cảnh báo');
+  assert.deepEqual(ahead.owed('2028-02-01').segs, [[153, 12], [31, 13]], 'mức 13% của file chỉ tính từ đầu khung 01/01/2028');
 });
