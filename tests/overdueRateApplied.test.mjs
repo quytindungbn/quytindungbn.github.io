@@ -235,10 +235,12 @@ test('quyền: chỉ quản trị toàn quyền bấm được; nhân viên ch�
 
 test('nối dây ô tích: đổi ngay trên màn hình rồi lưu ở nền (ct:recalc ngay sau khi gọi lưu, lỗi thì tính lại và báo); kiểu nhỏ gọn cách số tiền một khoảng', () => {
   assert.match(customersSource, /const saving = S\.saveContractNoOverdue\(contract\.id, want\);\s*sheet\.dispatchEvent\(new CustomEvent\('ct:recalc'\)\);/);
-  assert.match(customersSource, /\(err\) => \{ sheet\.dispatchEvent\(new CustomEvent\('ct:recalc'\)\); toast\(err\.message/, 'lỗi: tính lại về mức máy chủ rồi báo');
+  assert.match(customersSource, /saving\.catch\(\(err\) => \{ sheet\.dispatchEvent\(new CustomEvent\('ct:recalc'\)\); toast\(err\.message/, 'lỗi: tính lại về mức máy chủ rồi báo');
+  assert.ok(!/Đã tích: mọi ngày|Đã bỏ tích/.test(customersSource) && !/saving\.then/.test(customersSource), 'tích / bỏ tích thành công: không hiện thông báo (màn hình đã đổi ngay, thông báo gây giật)');
   assert.ok(!/noodEl\.disabled = true/.test(customersSource), 'không khóa ô trong lúc lưu');
   const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.cv-nood \{[^}]*margin-left: 10px[^}]*min-height: 24px/);
+  assert.match(css, /\.cv-nood \{[^}]*margin-left: 28px[^}]*min-height: 20px/, 'khung nhỏ hơn, dời sang phải hơn');
+  assert.match(css, /\.cv-nood \.bx \{[^}]*width: 12px; height: 12px/);
   assert.match(css, /\.cv-nood\.is-on \{[^}]*border-color: #2f7d62/);
   assert.ok(!css.includes('fx-off'));
   assert.match(readFileSync(new URL('../js/state.js', import.meta.url), 'utf8'), /noOverdueInterest: row\.no_overdue_interest === true/);

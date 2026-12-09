@@ -2088,10 +2088,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
         const want = noodEl.checked;
         const saving = S.saveContractNoOverdue(contract.id, want);
         sheet.dispatchEvent(new CustomEvent('ct:recalc'));
-        saving.then(
-          (saved) => { if (typeof saved === 'boolean') toast(saved ? 'Đã tích: mọi ngày tính lãi suất trong hạn' : 'Đã bỏ tích: ngày quá hạn tính lãi quá hạn như thường', 'success'); },
-          (err) => { sheet.dispatchEvent(new CustomEvent('ct:recalc')); toast(err.message || 'Có lỗi xảy ra', 'error'); },
-        );
+        saving.catch((err) => { sheet.dispatchEvent(new CustomEvent('ct:recalc')); toast(err.message || 'Có lỗi xảy ra', 'error'); });
       });
       const valEls = sheet.querySelectorAll('.cv-cells .cv-val');
       const fxEls = sheet.querySelectorAll('.cv-fx');
