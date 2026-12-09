@@ -249,7 +249,7 @@ function zaloOverdueRate(rate: unknown): number {
   return Number((Number(rate) * ZALO_OVERDUE_FACTOR).toFixed(6));
 }
 
-function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { days: number; rate: number }[]; overdueDays: number }) {
+function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { days: number; rate: number }[]; overdueDays: number; lateRate?: number }) {
   const total = input.segments.reduce((sum, s) => sum + s.days, 0);
   let left = Math.min(Math.max(0, Math.round(Number(input.overdueDays) || 0)), total);
   const inTerm: { days: number; rate: number }[] = [];
@@ -263,7 +263,8 @@ function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { 
   }
   const balance = Math.max(0, Number(input.balance) || 0);
   const goc = Math.min(Math.max(0, Number(input.goc) || 0), balance);
-  const lateHigh = late.map((s) => ({ days: s.days, rate: zaloOverdueRate(s.rate) }));
+  const lateRate = Number(input.lateRate) > 0 ? Number(input.lateRate) : 0;
+  const lateHigh = late.map((s) => ({ days: s.days, rate: lateRate || zaloOverdueRate(s.rate) }));
   const inTermInterest = rateInterest(balance, inTerm) + rateInterest(balance - goc, late);
   const overdueInterest = rateInterest(goc, lateHigh);
   return { inTermInterest, overdueInterest, interest: inTermInterest + overdueInterest, segments: [...inTerm, ...lateHigh] };
@@ -528,21 +529,36 @@ function rateFrameStart(contract: any, cfg: any, iso: string): string {
   return marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate);
 }
 
-function rateFollows(contract: any, cfg: any, refIso: string): boolean {
-  if (!refIso || !rateActive(contract, cfg)) return false;
+function rateChecks(contract: any, cfg: any, refIso: string): { now: number; tables: number[]; lateTables: number[] } | null {
+  if (!refIso || !rateActive(contract, cfg)) return null;
   const now = Number(contract.interestRate);
+  if (!(now > 0)) return null;
   const marks = rateScheduleDates(contract, cfg, refIso);
-  if (!(now > 0) || !marks.length) return false;
   const cls = rateClassOf(contract);
-  const check = [marks[marks.length - 1]];
-  if (cfg.applyFrom) {
+  const dates = marks.length ? [marks[marks.length - 1]] : [];
+  if (marks.length && cfg.applyFrom) {
     const old = marks.filter((d: string) => d <= cfg.applyFrom);
-    if (old.length) check.push(old[old.length - 1]);
+    if (old.length) dates.push(old[old.length - 1]);
   }
-  return check.some((d: string) => {
-    const table = rateTableAt(cfg, d, cls);
-    return table != null && rateSame(table, now);
-  });
+  const due = rateIso(contract.dueDate);
+  const lateDates = due && refIso > due ? [...dates, ...(marks.length ? [] : [rateIso(contract.disbursedDate)]), due] : [];
+  const tableOf = (list: string[]) => list.map((d: string) => rateTableAt(cfg, d, cls)).filter((t: number | null) => t != null) as number[];
+  return { now, tables: tableOf(dates), lateTables: tableOf(lateDates) };
+}
+
+function rateOverdueSame(table: number, now: number): boolean {
+  return Math.abs(Number(now) - Number(table) * 1.5) < 0.0105;
+}
+
+function rateFollows(contract: any, cfg: any, refIso: string): boolean {
+  const c = rateChecks(contract, cfg, refIso);
+  return !!c && (c.tables.some((t: number) => rateSame(t, c.now)) || c.lateTables.some((t: number) => rateOverdueSame(t, c.now)));
+}
+
+function rateLateFileRate(contract: any, cfg: any, refIso: string): number {
+  const c = rateChecks(contract, cfg, refIso);
+  if (!c || c.tables.some((t: number) => rateSame(t, c.now))) return 0;
+  return c.lateTables.some((t: number) => rateOverdueSame(t, c.now)) ? c.now : 0;
 }
 
 function rateEvents(contract: any, cfg: any, untilIso: string, refIso?: string): any[] {
@@ -2417,7 +2433,8 @@ Deno.serve(async (req) => {
       const goc = picked.note ? picked.note.amount : usesDueTemplate ? (instForGoc ? instForGoc.next.dueAmount : Number(contract.balance)) : 0;
       const view = rateView(contract);
       const asOfIso = rateIso(asOfDate || now);
-      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: picked.lateInterest && !picked.note ? -zaloDaysToDue(contract, asOfDate || now) : 0 });
+      const lateRate = rateLateFileRate(view, rateConfig, asOfIso);
+      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: (picked.lateInterest || lateRate > 0) && !picked.note ? -zaloDaysToDue(contract, asOfDate || now) : 0, lateRate });
       const interest = parts.interest;
       const total = goc + interest;
       const dueDateForZalo = picked.note ? (asOfText || now.toISOString()) : instForGoc ? instForGoc.next.dueDate : contract.due_date;
@@ -2706,6 +2723,22 @@ Deno.serve(async (req) => {
         rateInitial: 'rate_initial' in patch ? patch.rate_initial : (ct.rate_initial ?? null), rateOverrides: 'rate_overrides' in patch ? patch.rate_overrides : (ct.rate_overrides || []),
       },
     });
+  }
+
+  if (body.type === 'save-contract-no-overdue') {
+    if (!isSuper) return json({ ok: false, reason: 'Chỉ quản trị viên toàn quyền mới đổi được "Không tính quá hạn".' }, 403);
+    const contractId = String(body.contractId || '').trim();
+    if (!contractId) return json({ ok: false, reason: 'Thiếu mã hợp đồng.' }, 400);
+    if (typeof body.noOverdue !== 'boolean') return json({ ok: false, reason: 'Giá trị không hợp lệ.' }, 400);
+    const { data: ct } = await admin.from('contracts').select('*').eq('id', contractId).maybeSingle();
+    if (!ct) return json({ ok: false, reason: 'Không tìm thấy hợp đồng.' }, 404);
+    if (!('no_overdue_interest' in ct)) return json({ ok: false, reason: 'Chưa chạy SQL "Không tính quá hạn" trên Supabase (docs mục 10.161).' }, 500);
+    const { error } = await admin.from('contracts').update({ no_overdue_interest: body.noOverdue }).eq('id', contractId);
+    if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
+    const { data: owner } = await admin.from('customers').select('name').eq('id', ct.customer_id).maybeSingle();
+    await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-contract-no-overdue',
+      `Hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${body.noOverdue ? 'tích **Không tính quá hạn** (ứng dụng không tính lãi quá hạn; tin Zalo OA vẫn tính như thường)' : 'bỏ tích Không tính quá hạn'}`);
+    return json({ ok: true, contract: { id: contractId, noOverdueInterest: body.noOverdue } });
   }
 
   if (body.type === 'capture-monthly-snapshot') {

@@ -156,21 +156,36 @@ function rateFrameStart(contract: any, cfg: any, iso: string): string {
   return marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate);
 }
 
-function rateFollows(contract: any, cfg: any, refIso: string): boolean {
-  if (!refIso || !rateActive(contract, cfg)) return false;
+function rateChecks(contract: any, cfg: any, refIso: string): { now: number; tables: number[]; lateTables: number[] } | null {
+  if (!refIso || !rateActive(contract, cfg)) return null;
   const now = Number(contract.interestRate);
+  if (!(now > 0)) return null;
   const marks = rateScheduleDates(contract, cfg, refIso);
-  if (!(now > 0) || !marks.length) return false;
   const cls = rateClassOf(contract);
-  const check = [marks[marks.length - 1]];
-  if (cfg.applyFrom) {
+  const dates = marks.length ? [marks[marks.length - 1]] : [];
+  if (marks.length && cfg.applyFrom) {
     const old = marks.filter((d: string) => d <= cfg.applyFrom);
-    if (old.length) check.push(old[old.length - 1]);
+    if (old.length) dates.push(old[old.length - 1]);
   }
-  return check.some((d: string) => {
-    const table = rateTableAt(cfg, d, cls);
-    return table != null && rateSame(table, now);
-  });
+  const due = rateIso(contract.dueDate);
+  const lateDates = due && refIso > due ? [...dates, ...(marks.length ? [] : [rateIso(contract.disbursedDate)]), due] : [];
+  const tableOf = (list: string[]) => list.map((d: string) => rateTableAt(cfg, d, cls)).filter((t: number | null) => t != null) as number[];
+  return { now, tables: tableOf(dates), lateTables: tableOf(lateDates) };
+}
+
+function rateOverdueSame(table: number, now: number): boolean {
+  return Math.abs(Number(now) - Number(table) * 1.5) < 0.0105;
+}
+
+function rateFollows(contract: any, cfg: any, refIso: string): boolean {
+  const c = rateChecks(contract, cfg, refIso);
+  return !!c && (c.tables.some((t: number) => rateSame(t, c.now)) || c.lateTables.some((t: number) => rateOverdueSame(t, c.now)));
+}
+
+function rateLateFileRate(contract: any, cfg: any, refIso: string): number {
+  const c = rateChecks(contract, cfg, refIso);
+  if (!c || c.tables.some((t: number) => rateSame(t, c.now))) return 0;
+  return c.lateTables.some((t: number) => rateOverdueSame(t, c.now)) ? c.now : 0;
 }
 
 function rateEvents(contract: any, cfg: any, untilIso: string, refIso?: string): any[] {
@@ -1123,7 +1138,7 @@ function zaloOverdueRate(rate: unknown): number {
   return Number((Number(rate) * ZALO_OVERDUE_FACTOR).toFixed(6));
 }
 
-function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { days: number; rate: number }[]; overdueDays: number }) {
+function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { days: number; rate: number }[]; overdueDays: number; lateRate?: number }) {
   const total = input.segments.reduce((sum, s) => sum + s.days, 0);
   let left = Math.min(Math.max(0, Math.round(Number(input.overdueDays) || 0)), total);
   const inTerm: { days: number; rate: number }[] = [];
@@ -1137,7 +1152,8 @@ function zaloInterestParts(input: { balance: unknown; goc: unknown; segments: { 
   }
   const balance = Math.max(0, Number(input.balance) || 0);
   const goc = Math.min(Math.max(0, Number(input.goc) || 0), balance);
-  const lateHigh = late.map((s) => ({ days: s.days, rate: zaloOverdueRate(s.rate) }));
+  const lateRate = Number(input.lateRate) > 0 ? Number(input.lateRate) : 0;
+  const lateHigh = late.map((s) => ({ days: s.days, rate: lateRate || zaloOverdueRate(s.rate) }));
   const inTermInterest = rateInterest(balance, inTerm) + rateInterest(balance - goc, late);
   const overdueInterest = rateInterest(goc, lateHigh);
   return { inTermInterest, overdueInterest, interest: inTermInterest + overdueInterest, segments: [...inTerm, ...lateHigh] };
@@ -1223,6 +1239,7 @@ function accruedInterestDue(contract: any, asOf: Date): number {
     goc: inst ? inst.next.dueAmount : Number(contract.balance),
     segments: rateSegments(rateView(contract), rateCfg, rateIso(asOf)),
     overdueDays: -daysLeft,
+    lateRate: rateLateFileRate(rateView(contract), rateCfg, rateIso(asOf)),
   }).interest;
 }
 
@@ -1239,7 +1256,8 @@ function buildZaloTemplateData(ct: any, customer: { name: string; phone: string 
   const goc = picked.note ? picked.note.amount : picked.due ? (inst ? inst.next.dueAmount : Number(ct.balance)) : 0;
   const view = rateView(ct);
   const asOfIso = rateIso(now);
-  const parts = zaloInterestParts({ balance: ct.balance, goc, segments: rateSegments(view, rateCfg, asOfIso), overdueDays: picked.lateInterest && !picked.note ? -picked.daysLeft : 0 });
+  const lateRate = rateLateFileRate(view, rateCfg, asOfIso);
+  const parts = zaloInterestParts({ balance: ct.balance, goc, segments: rateSegments(view, rateCfg, asOfIso), overdueDays: (picked.lateInterest || lateRate > 0) && !picked.note ? -picked.daysLeft : 0, lateRate });
   const interest = parts.interest;
   const total = goc + interest;
   const dueDate = picked.note ? now.toISOString() : inst ? inst.next.dueDate : ct.due_date;

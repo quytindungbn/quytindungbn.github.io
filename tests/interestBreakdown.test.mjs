@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { overdueInfoOf, splitOverdueSegments, interestBreakdown, breakdownLines, breakdownLineText, breakdownTermText, hasOverdueLine, isoAddDays } from '../js/lib/interestBreakdown.js';
+import { overdueInfoOf, splitOverdueSegments, interestBreakdown, breakdownLines, breakdownLineText, breakdownTermText, hasOverdueLine, hasWaivedLine, isoAddDays } from '../js/lib/interestBreakdown.js';
+import { icon } from '../js/icons.js';
 import { zaloInterestParts } from '../js/lib/zaloTemplateData.js';
 import { rateConfigOf, rateInterest } from '../js/lib/rateAdjust.js';
 import { formatVND, formatDate, toDateInputValue } from '../js/utils.js';
@@ -145,8 +146,8 @@ test('ứng dụng: trả gốc theo kỳ — kỳ 2026 quá hạn 96 ngày: lã
 // Cách tính hiển thị trong màn hình hợp đồng của quản trị (đọc đúng mã nguồn, chỉ giả lập phần trạng thái)
 const customersSource = readFileSync(new URL('../js/views/admin/customers.js', import.meta.url), 'utf8');
 const block = customersSource.slice(customersSource.indexOf('function contractFormulaMulti'), customersSource.indexOf('export function openContractView'));
-const formulaFns = new Function('S', 'formatVND', 'formatDate', 'toDateInputValue', 'hasOverdueLine', 'isoAddDays', 'breakdownLines', 'breakdownTermText', `${block}\nreturn { contractFormulaMulti, contractFormulaHtml };`)(
-  S, formatVND, formatDate, toDateInputValue, hasOverdueLine, isoAddDays, breakdownLines, breakdownTermText,
+const formulaFns = new Function('S', 'formatVND', 'formatDate', 'toDateInputValue', 'hasOverdueLine', 'hasWaivedLine', 'isoAddDays', 'breakdownLines', 'breakdownTermText', 'icon', `${block}\nreturn { contractFormulaMulti, contractFormulaHtml, noOverdueHtml };`)(
+  S, formatVND, formatDate, toDateInputValue, hasOverdueLine, hasWaivedLine, isoAddDays, breakdownLines, breakdownTermText, icon,
 );
 const plainText = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const noticeText = (html) => html.replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

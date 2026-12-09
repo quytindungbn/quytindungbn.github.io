@@ -4,7 +4,7 @@ import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
 import { overdueInfoOf, interestBreakdown } from './lib/interestBreakdown.js';
-import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, rateLateFileRate, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -261,6 +261,17 @@ export async function saveContractRate(contractId, { months, off, fixedMonths, p
   return ct;
 }
 
+export async function saveContractNoOverdue(contractId, noOverdue) {
+  const ct = getContract(contractId);
+  if (!ct) throw new Error('Không tìm thấy hợp đồng.');
+  const res = await callCreateAccountFunction(getSession()?.sbToken, { type: 'save-contract-no-overdue', contractId, noOverdue: noOverdue === true });
+  if (!res.ok) throw new Error(res.reason || 'Không lưu được, thử lại sau.');
+  if (!res.contract || typeof res.contract.noOverdueInterest !== 'boolean') throw new Error('Máy chủ chưa cập nhật chức năng này — cần deploy lại Edge Function create-account (docs mục 10.161).');
+  ct.noOverdueInterest = res.contract.noOverdueInterest;
+  notify();
+  return ct;
+}
+
 export function importRateWarnings(details) {
   return Array.isArray(details?.rateWarnings) ? details.rateWarnings : [];
 }
@@ -348,7 +359,7 @@ export function contractInterestSegments(contract, asOf = new Date()) { return i
 
 export function contractInterestBreakdown(contract, asOf = new Date()) {
   const info = contractOverdueInfo(contract, asOf);
-  return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays });
+  return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays, noOverdue: contract.noOverdueInterest === true, lateRate: rateLateFileRate(contract, getRateConfig(), rateIso(asOf)) });
 }
 
 export function accruedInterest(contract, asOf = new Date(), { overdue = true } = {}) {
@@ -357,7 +368,7 @@ export function accruedInterest(contract, asOf = new Date(), { overdue = true } 
   if (!overdue) return plain;
   const info = contractOverdueInfo(contract, asOf);
   if (!(info.overdueDays > 0)) return plain;
-  return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays }).interest;
+  return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays, noOverdue: contract.noOverdueInterest === true, lateRate: rateLateFileRate(contract, getRateConfig(), rateIso(asOf)) }).interest;
 }
 export function contractRate(contract, asOf = new Date()) { return currentRate(contract, getRateConfig(), asOf); }
 export function contractRateChip(contract, asOf = new Date()) { return rateChip(contract, getRateConfig(), asOf); }
@@ -642,6 +653,7 @@ function mapContractRow(row) {
     rateAdjustMonths: Number.isInteger(Number(row.rate_adjust_months)) && Number(row.rate_adjust_months) > 0 ? Number(row.rate_adjust_months) : null,
     rateAdjustOff: !!row.rate_adjust_off,
     rateFixedMonths: Number.isInteger(Number(row.rate_fixed_months)) && Number(row.rate_fixed_months) > 0 ? Number(row.rate_fixed_months) : null,
+    noOverdueInterest: row.no_overdue_interest === true,
 
     agreementCode: row.agreement_code || null,
     installmentSchedule: row.installment_schedule || null,

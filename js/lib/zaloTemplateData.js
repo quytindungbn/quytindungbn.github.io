@@ -114,7 +114,8 @@ function zaloInterestParts(input) {
   }
   const balance = Math.max(0, Number(input.balance) || 0);
   const goc = Math.min(Math.max(0, Number(input.goc) || 0), balance);
-  const lateHigh = late.map((s) => ({ days: s.days, rate: zaloOverdueRate(s.rate) }));
+  const lateRate = Number(input.lateRate) > 0 ? Number(input.lateRate) : 0;
+  const lateHigh = late.map((s) => ({ days: s.days, rate: lateRate || zaloOverdueRate(s.rate) }));
   const inTermInterest = rateInterest(balance, inTerm) + rateInterest(balance - goc, late);
   const overdueInterest = rateInterest(goc, lateHigh);
   return { inTermInterest, overdueInterest, interest: inTermInterest + overdueInterest, segments: [...inTerm, ...lateHigh] };

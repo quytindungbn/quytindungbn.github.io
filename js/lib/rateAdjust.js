@@ -100,21 +100,36 @@ function rateFrameStart(contract, cfg, iso) {
   return marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate);
 }
 
-function rateFollows(contract, cfg, refIso) {
-  if (!refIso || !rateActive(contract, cfg)) return false;
+function rateChecks(contract, cfg, refIso) {
+  if (!refIso || !rateActive(contract, cfg)) return null;
   const now = Number(contract.interestRate);
+  if (!(now > 0)) return null;
   const marks = rateScheduleDates(contract, cfg, refIso);
-  if (!(now > 0) || !marks.length) return false;
   const cls = rateClassOf(contract);
-  const check = [marks[marks.length - 1]];
-  if (cfg.applyFrom) {
+  const dates = marks.length ? [marks[marks.length - 1]] : [];
+  if (marks.length && cfg.applyFrom) {
     const old = marks.filter((d) => d <= cfg.applyFrom);
-    if (old.length) check.push(old[old.length - 1]);
+    if (old.length) dates.push(old[old.length - 1]);
   }
-  return check.some((d) => {
-    const table = rateTableAt(cfg, d, cls);
-    return table != null && rateSame(table, now);
-  });
+  const due = rateIso(contract.dueDate);
+  const lateDates = due && refIso > due ? [...dates, ...(marks.length ? [] : [rateIso(contract.disbursedDate)]), due] : [];
+  const tableOf = (list) => list.map((d) => rateTableAt(cfg, d, cls)).filter((t) => t != null);
+  return { now, tables: tableOf(dates), lateTables: tableOf(lateDates) };
+}
+
+function rateOverdueSame(table, now) {
+  return Math.abs(Number(now) - Number(table) * 1.5) < 0.0105;
+}
+
+function rateFollows(contract, cfg, refIso) {
+  const c = rateChecks(contract, cfg, refIso);
+  return !!c && (c.tables.some((t) => rateSame(t, c.now)) || c.lateTables.some((t) => rateOverdueSame(t, c.now)));
+}
+
+function rateLateFileRate(contract, cfg, refIso) {
+  const c = rateChecks(contract, cfg, refIso);
+  if (!c || c.tables.some((t) => rateSame(t, c.now))) return 0;
+  return c.lateTables.some((t) => rateOverdueSame(t, c.now)) ? c.now : 0;
 }
 
 function rateEvents(contract, cfg, untilIso, refIso) {
@@ -317,7 +332,7 @@ export const RECENT_ADJUST_DAYS = 30;
 
 export {
   rateIso, rateDayNo, rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateMonthsOf, rateFixedOf, rateMarkMonths, rateActive, rateScheduleDates,
-  rateEvents, rateFollows, rateFrameStart, rateAfter, rateSegments, rateInterest, rateNext, rateLast, ratePlanImport, ratePlanPrev, rateSame,
+  rateEvents, rateFollows, rateLateFileRate, rateFrameStart, rateAfter, rateSegments, rateInterest, rateNext, rateLast, ratePlanImport, ratePlanPrev, rateSame,
 };
 
 export function interestSegments(contract, cfg, asOf = new Date()) {

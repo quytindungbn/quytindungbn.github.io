@@ -5,7 +5,7 @@ import { installmentNextBoxHtml, bindInstallmentNextBox } from '../components/ui
 import { cwChip, cwTermPercent } from '../components/customerHero.js';
 import { openModal } from '../components/modal.js';
 import { formatVND, formatDate, formatNumber, stripDiacritics, debounce, escapeHtml, toDateInputValue } from '../utils.js';
-import { breakdownLines, breakdownTermText, hasOverdueLine, isoAddDays } from '../lib/interestBreakdown.js';
+import { breakdownLines, breakdownTermText, hasOverdueLine, hasWaivedLine, isoAddDays } from '../lib/interestBreakdown.js';
 import { toast } from '../components/toast.js';
 import { drawVietQrCard, drawVietQrCompact } from '../lib/vietQrLocal.js';
 import { transferContent } from '../lib/transferContent.js';
@@ -33,9 +33,12 @@ export function render(contentEl, filterEl, params) {
     : `${formatVND(contract.balance)} × ${interestDays} ngày × ${rateNow}%/năm ÷ 365`;
   const breakdown = S.contractInterestBreakdown(contract);
   const overdueFrom = isoAddDays(toDateInputValue(new Date()), 1 - breakdown.overdueDays);
-  const formulaHtml = hasOverdueLine(breakdown)
-    ? breakdownLines(breakdown).map((line) => `<p><b>${line.kind === 'overdue' ? `Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}, 150% lãi suất)` : 'Lãi trong hạn'}:</b> ${line.terms.map((term) => breakdownTermText(term, { money: formatVND })).join(' + ')} = ${formatVND(line.amount)}</p>`).join('')
-    : `<p>(${formulaText})</p>`;
+  const lineHtml = (line) => {
+    if (line.waived) return `<p><b>Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}):</b> không tính</p>`;
+    const label = line.kind === 'overdue' ? `Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}, ${breakdown.lateApplied ? 'đã áp lãi suất quá hạn' : '150% lãi suất'})` : 'Lãi trong hạn';
+    return `<p><b>${label}:</b> ${line.terms.map((term) => breakdownTermText(term, { money: formatVND })).join(' + ')} = ${formatVND(line.amount)}</p>`;
+  };
+  const formulaHtml = hasOverdueLine(breakdown) || hasWaivedLine(breakdown) ? breakdownLines(breakdown).map(lineHtml).join('') : `<p>(${formulaText})</p>`;
   const canPay = S.effectiveContractStatus(contract) !== 'da_tat_toan';
   const row = (label, value) => `<div class="cw-sl"><span>${label}</span><b>${value}</b></div>`;
   const alertHtml = canPay && info.source !== 'installment'

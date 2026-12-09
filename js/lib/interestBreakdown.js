@@ -33,22 +33,29 @@ export function splitOverdueSegments(segments, overdueDays) {
   return { inTerm, late };
 }
 
-export function interestBreakdown({ balance, goc, segments, overdueDays }) {
-  const parts = zaloInterestParts({ balance, goc, segments, overdueDays });
+export function interestBreakdown({ balance, goc, segments, overdueDays, noOverdue = false, lateRate = 0 }) {
+  const waive = noOverdue === true;
+  const parts = zaloInterestParts({ balance, goc, segments, overdueDays, lateRate });
   const { inTerm, late } = splitOverdueSegments(segments, overdueDays);
   const bal = Math.max(0, Number(balance) || 0);
   const principal = Math.min(Math.max(0, Number(goc) || 0), bal);
+  const lateDays = late.reduce((sum, s) => sum + s.days, 0);
+  const high = parts.segments.slice(inTerm.length);
   return {
     balance: bal,
     goc: principal,
     rest: bal - principal,
     inTerm,
     late,
-    lateHigh: parts.segments.slice(inTerm.length),
-    overdueDays: late.reduce((sum, s) => sum + s.days, 0),
+    lateHigh: waive ? [] : high,
+    overdueDays: lateDays,
+    lateApplied: Number(lateRate) > 0,
+    waived: waive && lateDays > 0 && principal > 0,
+    waivedHigh: waive ? high : [],
+    waivedInterest: waive ? parts.overdueInterest : 0,
     inTermInterest: parts.inTermInterest,
-    overdueInterest: parts.overdueInterest,
-    interest: parts.interest,
+    overdueInterest: waive ? 0 : parts.overdueInterest,
+    interest: waive ? parts.inTermInterest : parts.interest,
   };
 }
 
@@ -63,6 +70,10 @@ export function hasOverdueLine(bd) {
   return !!bd && bd.lateHigh.length > 0 && bd.goc > 0;
 }
 
+export function hasWaivedLine(bd) {
+  return !!bd && bd.waived === true;
+}
+
 export function breakdownLines(bd) {
   const lines = [];
   const terms = [];
@@ -70,6 +81,7 @@ export function breakdownLines(bd) {
   if (bd.late.length && bd.rest > 0) terms.push({ base: bd.rest, segs: bd.late });
   if (terms.length) lines.push({ kind: 'inTerm', label: 'Lãi trong hạn', terms, amount: bd.inTermInterest });
   if (bd.lateHigh.length && bd.goc > 0) lines.push({ kind: 'overdue', label: 'Lãi quá hạn', terms: [{ base: bd.goc, segs: bd.lateHigh }], amount: bd.overdueInterest });
+  if (hasWaivedLine(bd)) lines.push({ kind: 'overdue', waived: true, label: 'Lãi quá hạn', terms: [{ base: bd.goc, segs: bd.waivedHigh }], amount: bd.waivedInterest });
   return lines;
 }
 
