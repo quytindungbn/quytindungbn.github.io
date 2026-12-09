@@ -664,3 +664,28 @@ test('gửi tay mẫu Quá hạn HĐTD 525/25 (đổi lãi 10,83% → 10,95% ở
   assert.equal(missing.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 232 ngày × 10.95% + 19 ngày × 16.425%', 'bảng chưa có dòng lãi cũ thì như trước: một mức cho cả kỳ trong hạn');
   assert.deepEqual([missing.LAI_TRONG_HAN, missing.LAI_QUA_HAN, missing.LAI_PHAI_TRA], ['1531000', '188000', '1719000']);
 });
+
+// Tin THẬT chủ quỹ chụp (HĐ 77/26: vay 12/02/2026, dư nợ 3.000.000, lãi 10,83% → 10,95%, gửi 09/12/2026): ô Kỳ tính lãi của mẫu Báo lãi chỉ chứa 30 ký tự
+// nên tin ra "12/02/26 – 09/12/26 (300 ngày)", còn ô Số dư nợ gốc hiện "3000000 đ" vì hệ thống (và mọi ô tiền) chỉ gửi chữ số thuần, Zalo tự chấm nghìn tuỳ loại ô.
+test('HĐ 77/26 đổi lãi: ô 100 ký tự nhận đủ cách tính; ô 30 ký tự rút đúng như tin Zalo thật (12/02/26 – 09/12/26 (300 ngày)); số tiền luôn là chữ số thuần', { skip }, async (t) => {
+  const run = async (limit) => {
+    const sim = await createSim({ now: '2026-12-09T01:00:00Z' });
+    t.after(() => sim.teardown());
+    sim.tables.interest_rate_table = [
+      { effective_from: '2024-07-16', rate_secured: 10.83, rate_unsecured: 10.83 },
+      { effective_from: '2026-02-24', rate_secured: 10.95, rate_unsecured: 10.95 },
+    ];
+    sim.addDue(77, { code: '77/26', balance: 3000000, disbursed_date: '2026-02-12', due_date: '2027-02-12', interest_paid_until: null, interest_rate: 10.95, rate_adjust_months: 6 });
+    Object.assign(sim.tables.zalo_auto_send_list[0], { kind: 'lai_hang_thang_custom_day', custom_day: 9, interval_months: 1 });
+    sim.zalo.respond = zaloLimits({ KY_TINH_LAI: limit });
+    await send(sim);
+    return sim.zalo.calls.map((c) => c.data);
+  };
+  const FULL = '12/02/2026 – 09/12/2026 (300 ngày): 181 ngày × 10.83% + 119 ngày × 10.95%';
+  const wide = await run(100);
+  assert.deepEqual(wide.map((d) => d.KY_TINH_LAI), [FULL], 'ô 100 ký tự: gửi một lần, đủ cách tính');
+  const tight = await run(30);
+  assert.deepEqual(tight.map((d) => d.KY_TINH_LAI), [FULL, '12/02/2026 – 09/12/2026 (300 ngày)', '12/02/26 – 09/12/26 (300 ngày)'], 'ô 30 ký tự: bỏ cách tính rồi năm hai chữ số');
+  const sent = tight[tight.length - 1];
+  assert.deepEqual([sent.LAI_SUAT, sent.SO_DU, sent.LAI_PHAI_TRA, sent.SO_TIEN_CHUYEN_KHOAN], ['10.83% → 10.95%/năm', '3000000', '268000', '268000'], 'tiền chỉ chữ số; 181 ngày × 10.83% + 119 ngày × 10.95% = 268.000');
+});
