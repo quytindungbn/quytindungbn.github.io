@@ -158,9 +158,19 @@ function zaloFitValue(name, value, level) {
   return out;
 }
 
+// Ô số dư nợ gốc gửi sẵn dạng 3.000.000: ô loại chữ của Zalo hiện đúng như gửi. Ô loại số/tiền của Zalo tự chấm nghìn và chỉ nhận chữ số
+// nên sẽ từ chối: khi đó gửi lại chữ số thuần (bậc 1) và nhớ bậc đó cho mẫu này, nhưng chỉ nhớ khi gửi lại được.
+const ZALO_DOTTED_KEYS = ['SO_DU'];
+const ZALO_NOT_FORMAT = /token|expire|quota|rate.?limit|too\s+many|balance|insufficient|permission|unauthori[sz]ed|forbidden|not\s+approved|blocked|refus|consent|interact|follow/i;
+
+function zaloDotted(value) {
+  return /^\d{4,}$/.test(value) ? value.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : value;
+}
+
 function zaloFitData(data, levels) {
   const out = { ...data };
   for (const name of Object.keys(levels)) if (typeof out[name] === 'string') out[name] = zaloFitValue(name, out[name], levels[name]);
+  for (const name of ZALO_DOTTED_KEYS) if (typeof out[name] === 'string' && !levels[name]) out[name] = zaloDotted(out[name]);
   return out;
 }
 
@@ -177,6 +187,52 @@ function zaloShrinkNext(data, levels, message) {
   }
   return null;
 }
+
+// Zalo từ chối mà chưa rút gọn được ô nào: thử gửi lại số dư nợ gốc dạng chữ số thuần. Bỏ qua khi Zalo chỉ kêu ô KHÁC quá dài hoặc lỗi rõ ràng không phải do định dạng (token, hạn mức, quyền...).
+function zaloPlainNext(data, levels, message) {
+  const text = String(message ?? '');
+  const length = /max(imum)?\s*length|too\s+long/i.test(text);
+  for (const name of ZALO_DOTTED_KEYS) {
+    if (typeof data[name] !== 'string' || levels[name] || zaloDotted(data[name]) === data[name]) continue;
+    if (!text.includes(name) && (length || ZALO_NOT_FORMAT.test(text))) continue;
+    return { [name]: 1 };
+  }
+  return null;
+}
+
+// Gửi một tin tới Zalo và tự xử lý khi Zalo từ chối: rút gọn ô quá dài (chắc chắn, nhớ ngay) hoặc bỏ dấu chấm số dư gốc (chỉ nhớ khi gửi lại được).
+// `learned` là bộ nhớ các bậc đã học của MỘT mẫu trong một lần chạy. `post` gửi dữ liệu đã chỉnh và trả về JSON của Zalo; lỗi mạng cứ để nó ném ra.
+async function zaloSendFitted(
+  post,
+  templateData,
+  learned,
+  isNoAccount,
+) {
+  let tentative = {};
+  let levels = { ...learned };
+  let data = zaloFitData(templateData, levels);
+  for (let tries = 0; ; tries++) {
+    const resp = await post(data);
+    if (resp && resp.error === 0) {
+      for (const [name, level] of Object.entries(tentative)) learned[name] = Math.max(learned[name] || 0, level);
+      return { ok: true, noAccount: false, resp };
+    }
+    if (isNoAccount(resp)) return { ok: false, noAccount: true, resp };
+    const room = tries < ZALO_SHRINK_TRIES;
+    const shrunk = room ? zaloShrinkNext(templateData, levels, resp && resp.message) : null;
+    if (shrunk) {
+      for (const [name, level] of Object.entries(shrunk)) if (level !== (levels[name] || 0)) learned[name] = Math.max(learned[name] || 0, level);
+      console.error('Zalo báo ô vượt độ dài, rút gọn rồi gửi lại:', resp && resp.message);
+    } else {
+      const plain = room ? zaloPlainNext(templateData, levels, resp && resp.message) : null;
+      if (!plain) return { ok: false, noAccount: false, resp };
+      tentative = { ...tentative, ...plain };
+      console.error('Zalo từ chối, thử gửi lại số dư nợ gốc dạng chữ số thuần:', resp && resp.message);
+    }
+    levels = { ...learned, ...tentative };
+    data = zaloFitData(templateData, levels);
+  }
+}
 // </zalo-core>
 
-export { ZALO_DEFAULT_NEAR_DAYS, ZALO_DEFAULT_HDTD_MAX, ZALO_PERIOD_MAX, ZALO_OVERDUE_FACTOR, zaloText, zaloContractNumber, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloNotePick, zaloPickWithNote, zaloPayVerb, zaloOverdueRate, zaloInterestParts, zaloExtraData, ZALO_SHRINK_TRIES, ZALO_SHRINK_STEPS, zaloFitValue, zaloFitData, zaloShrinkNext };
+export { ZALO_DEFAULT_NEAR_DAYS, ZALO_DEFAULT_HDTD_MAX, ZALO_PERIOD_MAX, ZALO_OVERDUE_FACTOR, zaloText, zaloContractNumber, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloNotePick, zaloPickWithNote, zaloPayVerb, zaloOverdueRate, zaloInterestParts, zaloExtraData, ZALO_SHRINK_TRIES, ZALO_SHRINK_STEPS, zaloFitValue, zaloFitData, zaloShrinkNext, ZALO_DOTTED_KEYS, zaloDotted, zaloPlainNext, zaloSendFitted };

@@ -24,7 +24,7 @@ export const ZALO_TEMPLATE_PARAMS = [
   ['TEN_KHACH_HANG', 'Tên khách hàng'],
   ['SO_HDTD', 'Số hợp đồng tín dụng; nếu số khế ước khác số hợp đồng thì ghi thêm "(khế ước số …)" ngay sau'],
   ['SO_KHE_UOC', 'Số khế ước (chưa có thì lấy số hợp đồng)'],
-  ['SO_DU', 'Dư nợ gốc, chỉ chữ số'],
+  ['SO_DU', 'Dư nợ gốc, gửi sẵn dạng 3.000.000 (ô loại số của Zalo từ chối thì hệ thống tự gửi lại chữ số thuần 3000000)'],
   ['LAI_SUAT', 'Lãi suất đang tính, VD 10.34%/năm; đổi lãi trong kỳ hoặc quá hạn ghi cả các mức: 10.34% → 15.51%/năm'],
   ['KY_TINH_LAI', 'VD 12/10/2026 – 07/12/2026 (56 ngày); đổi lãi hoặc quá hạn có thêm cách tính: … : 44 ngày × 10.34% + 12 ngày × 15.51%. Ô trong mẫu ngắn hơn thì Zalo báo quá dài và hệ thống tự rút gọn (bỏ cách tính, rồi năm 2 số, rồi chỉ số ngày) rồi gửi lại'],
   ['LAI_PHAI_TRA', 'Tổng lãi tạm tính đến ngày gửi (đã gồm lãi quá hạn nếu có), chỉ chữ số'],

@@ -88,7 +88,7 @@ test('gửi tự động: ghi chú đã tích → mẫu Gần đến hạn "báo
   const interest = hand(36e6, 30, 10.95);
   assert.equal(interest, 324000);
   assert.deepEqual(calls[0].data, {
-    TEN_KHACH_HANG: 'Nguyễn Văn A', SO_DU: '36000000', GOC_PHAI_TRA: '2000000', LAI_PHAI_TRA: String(interest), SO_TIEN_CHUYEN_KHOAN: String(2e6 + interest),
+    TEN_KHACH_HANG: 'Nguyễn Văn A', SO_DU: '36.000.000', GOC_PHAI_TRA: '2000000', LAI_PHAI_TRA: String(interest), SO_TIEN_CHUYEN_KHOAN: String(2e6 + interest),
     NGAY_KE_HOACH: '09/12/2026', NOI_DUNG_CHUYEN_KHOAN: 'TRA GOC VA LAI HDTD 465 26 NGUYEN VAN A', NGAY_DAO_HAN: '09/12/2026',
     SO_HDTD: '465/26', SO_KHE_UOC: '465/26', LAI_SUAT: '10.95%/năm', KY_TINH_LAI: '09/11/2026 – 09/12/2026 (30 ngày)',
     LAI_TRONG_HAN: String(interest), LAI_QUA_HAN: '0', SO_NGAY: '0 ngày',

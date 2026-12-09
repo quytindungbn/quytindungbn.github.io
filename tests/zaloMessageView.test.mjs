@@ -92,7 +92,8 @@ test('gửi tự động: tin gửi lỗi vẫn lưu nội dung định gửi; d
   await sim.invoke();
   const failed = sim.tables.zalo_send_log.find((r) => r.contract_id === 'k1');
   assert.equal(failed.status, 'error');
-  assert.deepEqual(failed.template_data, sim.zalo.calls[0].data);
+  assert.deepEqual(sim.zalo.calls.map((c) => c.data.SO_DU), ['50.000.000', '50000000'], 'Zalo từ chối: thử thêm một lần với số dư gốc chữ số thuần');
+  assert.deepEqual(failed.template_data, sim.zalo.calls[sim.zalo.calls.length - 1].data, 'nhật ký lưu nội dung của lần gửi cuối');
 
   const none = await newSim(t);
   none.tables.orgs[0].zalo_template_due_id = null;
@@ -157,4 +158,11 @@ test('gửi tay: dòng nhật ký lưu đúng các ô dữ liệu đã gửi; ch
   assert.equal(res2.body.ok, true, JSON.stringify(res2.body));
   const row2 = legacy.sim.tables.zalo_send_log.find((r) => r.contract_id === 'k1');
   assert.ok(row2 && row2.status === 'success' && !('template_data' in row2));
+});
+
+test('trang Lịch sử OA: số dư nợ gốc gửi sẵn có dấu chấm (3.000.000) hay chữ số thuần (3000000) đều hiện "3.000.000 đ"', () => {
+  for (const value of ['3.000.000', '3000000']) {
+    const card = zaloMessageCard('lai_hang_thang', { TEN_KHACH_HANG: 'NGUYỄN NGA', SO_HDTD: '77/26', SO_DU: value, LAI_SUAT: '10.83% → 10.95%/năm', KY_TINH_LAI: '12/02/26 – 09/12/26 (300 ngày)', LAI_PHAI_TRA: '268000', SO_TIEN_CHUYEN_KHOAN: '268000' });
+    assert.deepEqual(card.rows.map((r) => [r.label, r.value]), [['Số dư nợ gốc', '3.000.000 đ'], ['Lãi suất', '10.83% → 10.95%/năm'], ['Kỳ tính lãi', '12/02/26 – 09/12/26 (300 ngày)'], ['Lãi phải trả', '268.000 đ']], value);
+  }
 });
