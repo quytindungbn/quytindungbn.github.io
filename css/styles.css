@@ -3774,8 +3774,6 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .cv-fx .fxl em small { font: 500 11.5px/1 var(--lux-sans); color: var(--text-muted); }
 .cv-fx .fxt { padding-top: 3px; border-top: 1px dashed rgba(138, 106, 34, .35); }
 .cv-fx .seg { white-space: nowrap; }
-.cv-fx .fx-off { color: #7d6a3e; text-decoration: line-through; text-decoration-color: rgba(138, 106, 34, .7); }
-.cv-fx .fx-off strong { color: inherit; font-weight: 700; }
 @media (max-width: 640px) {
   .rr-chip .lg { display: none; }
   .rp-ft .btn { flex: 1; }

@@ -1604,23 +1604,23 @@ function openCopyFallback(text) {
 }
 
 function contractFormulaMulti(contract, asOf) {
-  const bd = S.contractInterestBreakdown(contract, asOf);
-  return S.contractInterestSegments(contract, asOf).length > 1 || hasOverdueLine(bd) || hasWaivedLine(bd);
+  return S.contractInterestSegments(contract, asOf).length > 1 || hasOverdueLine(S.contractInterestBreakdown(contract, asOf));
+}
+
+function overdueNote(bd) {
+  return hasWaivedLine(bd) ? 'tính lãi suất trong hạn' : bd.lateApplied ? 'đã áp lãi suất quá hạn' : '150% lãi suất';
 }
 
 function contractFormulaHtml(contract, asOf, accrued) {
   const bd = S.contractInterestBreakdown(contract, asOf);
-  const chip = noOverdueHtml(contract);
-  if (hasOverdueLine(bd) || hasWaivedLine(bd)) {
+  if (hasOverdueLine(bd)) {
     const opts = { money: formatVND, seg: (text) => `<span class="seg">${text}</span>` };
     const from = isoAddDays(toDateInputValue(asOf), 1 - bd.overdueDays);
     const rows = breakdownLines(bd).map((line) => {
-      const late = line.kind === 'overdue';
-      const label = late ? `Lãi quá hạn <small>(${bd.overdueDays} ngày từ ${formatDate(from)}, ${bd.lateApplied ? 'đã áp lãi suất quá hạn' : '150% lãi suất'})</small>` : 'Lãi trong hạn';
-      const body = `${line.terms.map((term) => breakdownTermText(term, opts)).join(' + ')} = <strong>${formatVND(line.amount)}</strong>`;
-      return `<span class="fxl"><em>${label}</em> ${line.waived ? `<s class="fx-off">${body}</s>` : body}${late ? chip : ''}</span>`;
+      const label = line.kind === 'overdue' ? `Lãi quá hạn <small>(${bd.overdueDays} ngày từ ${formatDate(from)}, ${overdueNote(bd)})</small>` : 'Lãi trong hạn';
+      return `<span class="fxl"><em>${label}</em> ${line.terms.map((term) => breakdownTermText(term, opts)).join(' + ')} = <strong>${formatVND(line.amount)}</strong></span>`;
     });
-    rows.push(`<span class="fxl fxt"><em>Tổng lãi</em> = <strong>${formatVND(accrued)}</strong></span>`);
+    rows.push(`<span class="fxl fxt"><em>Tổng lãi</em> = <strong>${formatVND(accrued)}</strong>${noOverdueHtml(contract)}</span>`);
     return rows.join('');
   }
   const segs = S.contractInterestSegments(contract, asOf);
@@ -1637,7 +1637,7 @@ function noOverdueHtml(contract) {
   const on = contract.noOverdueInterest === true;
   const canEdit = S.canEditRates();
   if (!canEdit && !on) return '';
-  return `<label class="cv-nood${on ? ' is-on' : ''}${canEdit ? '' : ' is-ro'}" title="Tích để ứng dụng không tính lãi quá hạn của hợp đồng này (chỉ đổi cách tính hiển thị; tin Zalo OA vẫn tính như thường)"><input type="checkbox" id="ct-nood" ${on ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><span class="bx">${icon('check')}</span>Không tính quá hạn</label>`;
+  return `<label class="cv-nood${on ? ' is-on' : ''}${canEdit ? '' : ' is-ro'}" title="Tích để ứng dụng tính toàn bộ ngày theo lãi suất trong hạn, không nhân lãi quá hạn (chỉ đổi cách tính hiển thị; tin Zalo OA vẫn tính như thường)"><input type="checkbox" id="ct-nood" ${on ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><span class="bx">${icon('check')}</span>Không tính quá hạn</label>`;
 }
 
 export function openContractView(customerId, contract, { readOnly = false, reopen = false } = {}) {
@@ -2082,22 +2082,16 @@ export function openContractView(customerId, contract, { readOnly = false, reope
         },
       });
       const formulaBox = sheet.querySelector('.cv-formula');
-      if (formulaBox) formulaBox.addEventListener('change', async (e) => {
+      if (formulaBox) formulaBox.addEventListener('change', (e) => {
         const noodEl = e.target;
         if (!noodEl || noodEl.id !== 'ct-nood' || noodEl.disabled) return;
-        const box = noodEl.closest('.cv-nood');
         const want = noodEl.checked;
-        box.classList.add('is-busy'); noodEl.disabled = true;
-        try {
-          await S.saveContractNoOverdue(contract.id, want);
-          toast(want ? 'Đã tích: không tính lãi quá hạn' : 'Đã bỏ tích: tính lãi quá hạn như thường', 'success');
-          sheet.dispatchEvent(new CustomEvent('ct:recalc'));
-        } catch (err) {
-          noodEl.checked = !want;
-          toast(err.message || 'Có lỗi xảy ra', 'error');
-        } finally {
-          box.classList.remove('is-busy'); noodEl.disabled = false;
-        }
+        const saving = S.saveContractNoOverdue(contract.id, want);
+        sheet.dispatchEvent(new CustomEvent('ct:recalc'));
+        saving.then(
+          (saved) => { if (typeof saved === 'boolean') toast(saved ? 'Đã tích: mọi ngày tính lãi suất trong hạn' : 'Đã bỏ tích: ngày quá hạn tính lãi quá hạn như thường', 'success'); },
+          (err) => { sheet.dispatchEvent(new CustomEvent('ct:recalc')); toast(err.message || 'Có lỗi xảy ra', 'error'); },
+        );
       });
       const valEls = sheet.querySelectorAll('.cv-cells .cv-val');
       const fxEls = sheet.querySelectorAll('.cv-fx');

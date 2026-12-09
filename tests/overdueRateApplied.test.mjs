@@ -5,7 +5,7 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createSim, canStrip } from './helpers/reminderSim.mjs';
 import { createAccountSim } from './helpers/accountSim.mjs';
-import { rateConfigOf, rateIso, rateLateFileRate, rateFollows, interestSegments, rateInterest } from '../js/lib/rateAdjust.js';
+import { rateConfigOf, rateIso, rateLateFileRate, rateFollows, interestSegments, rateInterest, currentRate } from '../js/lib/rateAdjust.js';
 import { zaloInterestParts } from '../js/lib/zaloTemplateData.js';
 import { interestBreakdown, breakdownLines, hasOverdueLine, hasWaivedLine, breakdownTermText, isoAddDays } from '../js/lib/interestBreakdown.js';
 import { buildNoticeHtml } from '../js/lib/printNotices.js';
@@ -22,6 +22,11 @@ const cfgRaw = { enabled: true, defaultMonths: 6, applyFrom: '2026-12-01', table
 const cfg = rateConfigOf(cfgRaw);
 // Hợp đồng 429/21: vay 429 triệu 21/06/2021, hạn 21/06/2024, trả lãi đến 08/11/2022, lãi file 13,69% = 150% × 9,13% (mức bảng ở mốc cuối trước hạn)
 const BIG = { id: 'k429', customerId: 'c1', code: '429/21', balance: 429e6, principal: 429e6, interestRate: 13.69, disbursedDate: '2021-06-21', dueDate: '2024-06-21', interestPaidUntil: '2022-11-08', hasCollateral: false, collateralType: null, rateInitial: null, rateOverrides: [], rateAdjustMonths: null, rateAdjustOff: false, rateFixedMonths: null, installmentSchedule: null };
+const TABLE_REAL = [['2022-01-01', 9.13], ['2023-06-01', 10.34], ['2024-07-16', 10.83], ['2026-05-01', 10.95]];
+const cfgRealRaw = { ...cfgRaw, table: TABLE_REAL.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) };
+const cfgReal = rateConfigOf(cfgRealRaw);
+// Hợp đồng thật của chủ quỹ: vay 500 triệu 21/06/2022, hạn 21/06/2024, dư nợ 429 triệu, trả lãi đến 08/11/2022, lãi file 13,69% (= 150% × 9,13% mức bảng lúc vay)
+const REAL = { id: 'k500', customerId: 'c1', code: '500/22', balance: 429e6, principal: 500e6, interestRate: 13.69, disbursedDate: '2022-06-21', dueDate: '2024-06-21', interestPaidUntil: '2022-11-08', hasCollateral: false, collateralType: null, rateInitial: null, rateOverrides: [], rateAdjustMonths: null, rateAdjustOff: false, rateFixedMonths: null, installmentSchedule: null };
 const STORED = { rateConfig: cfg, session: { id: 'a_super', role: 'admin', sbToken: 'tok' }, admins: [{ id: 'a_super', role: 'super' }, { id: 'a_staff', role: 'staff' }], customers: [{ id: 'c1', name: 'Lê Văn B' }], contracts: [{ ...BIG, id: 'k1', code: '1/21', noOverdueInterest: false }] };
 globalThis.localStorage = { getItem: () => JSON.stringify(STORED), setItem() {} };
 const S = await import('../js/state.js');
@@ -33,6 +38,9 @@ const DEC9 = new Date(2026, 11, 9);
 const hand = (balance, parts) => Math.round((balance * parts.reduce((sum, [days, rate]) => sum + days * rate, 0)) / 36500 / 1000) * 1000;
 const IN_TERM = hand(429e6, [[225, 8.8], [366, 9.13]]);
 const LATE = hand(429e6, [[901, 13.69]]);
+const FLAT = hand(429e6, [[901, 9.13]]);
+const REAL_IN = hand(429e6, [[591, 9.13]]);
+const REAL_LATE = hand(429e6, [[901, 13.69]]);
 const plainOf = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const txt = (html) => html.replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -101,33 +109,55 @@ test('trả gốc theo kỳ: lãi quá hạn theo lãi file chỉ trên gốc qu
   assert.equal(zaloInterestParts({ balance: 1e6, goc: 1e6, segments: one, overdueDays: 0, lateRate: 13 }).segments.length, 1, 'chưa quá hạn: lateRate không có tác dụng');
 });
 
-// ───────── ô tích "Không tính quá hạn": chỉ ứng dụng, lõi dùng chung giữ nguyên ─────────
-test('interestBreakdown với noOverdue: bỏ lãi quá hạn khỏi tổng, giữ số tiền bị miễn để gạch ngang; không có cờ hoặc chưa quá hạn thì không đổi', () => {
+test('hợp đồng 500 triệu vay 21/06/2022 (lãi file 13,69%): chỉ khớp 150% mức bảng lúc vay → các ngày trong hạn tính 9,13%, 901 ngày quá hạn tính 13,69%', () => {
+  const iso = rateIso(DEC9);
+  assert.equal(rateLateFileRate(REAL, cfgReal, iso), 13.69);
+  assert.equal(rateFollows(REAL, cfgReal, iso), false, 'các mốc sau lúc vay có mức bảng khác (10,34%) nên không theo bảng từng mốc');
+  assert.deepEqual(interestSegments(REAL, cfgReal, DEC9), [{ days: 1492, rate: 9.13 }]);
+  assert.equal(currentRate(REAL, cfgReal, DEC9), 9.13);
+  const args = { balance: REAL.balance, goc: REAL.balance, segments: interestSegments(REAL, cfgReal, DEC9), overdueDays: 901 };
+  const bd = interestBreakdown({ ...args, lateRate: 13.69 });
+  assert.deepEqual([bd.inTermInterest, bd.overdueInterest, bd.interest], [REAL_IN, REAL_LATE, REAL_IN + REAL_LATE]);
+  assert.deepEqual([REAL_IN, REAL_LATE], [63419000, 144975000]);
+  assert.deepEqual([bd.inTerm, bd.lateHigh], [[{ days: 591, rate: 9.13 }], [{ days: 901, rate: 13.69 }]]);
+  const wrong = interestBreakdown({ balance: REAL.balance, goc: REAL.balance, segments: [{ days: 1492, rate: 13.69 }], overdueDays: 901 });
+  assert.deepEqual([wrong.inTermInterest, wrong.overdueInterest, wrong.interest], [95094000, 217462000, 312556000], 'số sai trên màn hình của chủ quỹ trước khi nhận diện');
+  assert.equal(rateLateFileRate({ ...REAL, interestRate: 9.13 }, cfgReal, iso), 0, 'lãi file là lãi trong hạn thường');
+  assert.equal(rateLateFileRate(REAL, rateConfigOf({ ...cfgRealRaw, table: cfgRealRaw.table.slice(1) }), iso), 0, 'bảng chưa có mức lúc vay thì không đoán');
+  assert.equal(rateLateFileRate({ ...REAL, interestRate: 15.51 }, cfgReal, iso), 15.51, '150% × 10,34 ở mốc sau cũng được nhận (theo bảng từng mốc)');
+});
+
+// ───────── ô tích "Không tính quá hạn": mọi ngày tính lãi suất trong hạn, chỉ ứng dụng ─────────
+test('interestBreakdown với noOverdue: mọi ngày tính lãi suất trong hạn (dòng lãi quá hạn vẫn còn, không nhân 150%); không có cờ hoặc chưa quá hạn thì không đổi', () => {
   const segs = S.contractInterestSegments(BIG, DEC9);
   const on = interestBreakdown({ balance: BIG.balance, goc: BIG.balance, segments: segs, overdueDays: 901, lateRate: 13.69, noOverdue: true });
-  assert.deepEqual([on.interest, on.inTermInterest, on.overdueInterest, on.waivedInterest, on.waived], [IN_TERM, IN_TERM, 0, LATE, true]);
-  assert.deepEqual([on.lateHigh, on.waivedHigh], [[], [{ days: 901, rate: 13.69 }]]);
+  assert.deepEqual([on.inTermInterest, on.overdueInterest, on.interest, on.waived], [IN_TERM, FLAT, IN_TERM + FLAT, true]);
+  assert.deepEqual(on.lateHigh, [{ days: 901, rate: 9.13 }]);
   assert.equal(hasWaivedLine(on), true);
-  assert.equal(hasOverdueLine(on), false, 'giấy báo in, cổng khách không in dòng lãi quá hạn khi đã miễn');
-  assert.deepEqual(breakdownLines(on).map((l) => [l.kind, !!l.waived, l.amount]), [['inTerm', false, IN_TERM], ['overdue', true, LATE]]);
+  assert.equal(hasOverdueLine(on), true, 'dòng lãi quá hạn vẫn còn');
+  assert.deepEqual(breakdownLines(on).map((l) => [l.kind, l.amount]), [['inTerm', IN_TERM], ['overdue', FLAT]]);
+  assert.ok(Math.abs(on.interest - rateInterest(429e6, segs)) <= 1000, 'bằng lãi tính một mạch cả kỳ theo mức trong hạn (lệch tối đa 1.000 ₫ do làm tròn từng dòng)');
   const off = interestBreakdown({ balance: BIG.balance, goc: BIG.balance, segments: segs, overdueDays: 901, lateRate: 13.69 });
-  assert.deepEqual([off.interest, off.waived, off.waivedInterest, off.waivedHigh.length], [IN_TERM + LATE, false, 0, 0]);
+  assert.deepEqual([off.interest, off.overdueInterest, off.waived], [IN_TERM + LATE, LATE, false]);
   const notLate = interestBreakdown({ balance: 1e6, goc: 1e6, segments: [{ days: 10, rate: 10 }], overdueDays: 0, noOverdue: true });
   assert.deepEqual([notLate.waived, notLate.interest, hasWaivedLine(notLate)], [false, rateInterest(1e6, [{ days: 10, rate: 10 }]), false]);
   assert.equal(interestBreakdown({ balance: BIG.balance, goc: BIG.balance, segments: segs, overdueDays: 901, noOverdue: 'true' }).waived, false, 'chỉ đúng giá trị true mới tính là đã tích');
+  const inst = interestBreakdown({ balance: 100e6, goc: 40e6, segments: [{ days: 31, rate: 9.13 }, { days: 96, rate: 9.13 }], overdueDays: 96, noOverdue: true });
+  assert.equal(inst.interest, rateInterest(100e6, [{ days: 31, rate: 9.13 }]) + rateInterest(60e6, [{ days: 96, rate: 9.13 }]) + rateInterest(40e6, [{ days: 96, rate: 9.13 }]), 'trả gốc theo kỳ: gốc quá hạn cũng tính lãi trong hạn');
 });
 
-test('S.accruedInterest: hợp đồng đã tích không tính lãi quá hạn (525/25: 1.528.000 thay vì 1.716.000); báo cáo dự thu (overdue: false) giữ nguyên', () => {
+test('S.accruedInterest: hợp đồng đã tích tính mọi ngày theo lãi trong hạn (525/25: 1.653.000 thay vì 1.716.000); báo cáo dự thu (overdue: false) giữ nguyên', () => {
   const ct = { ...BIG, id: 'k', code: '525/25', balance: 22e6, principal: 22e6, interestRate: 10.95, disbursedDate: '2025-11-20', dueDate: '2026-11-20', interestPaidUntil: '2026-04-02' };
   assert.equal(S.accruedInterest(ct, DEC9), 1716000);
-  assert.equal(S.accruedInterest({ ...ct, noOverdueInterest: true }, DEC9), 1528000);
+  assert.equal(S.accruedInterest({ ...ct, noOverdueInterest: true }, DEC9), 1653000);
+  assert.equal(S.accruedInterest({ ...ct, noOverdueInterest: true }, DEC9), S.accruedInterest(ct, DEC9, { overdue: false }), 'bằng cách tính lãi thường');
   assert.equal(S.accruedInterest({ ...ct, noOverdueInterest: false }, DEC9), 1716000);
   assert.equal(S.accruedInterest({ ...ct, noOverdueInterest: true }, DEC9, { overdue: false }), S.accruedInterest(ct, DEC9, { overdue: false }), 'số kế toán không đổi theo ô tích');
   assert.equal(S.accruedInterest({ ...ct, noOverdueInterest: true }, new Date(2026, 9, 1)), S.accruedInterest(ct, new Date(2026, 9, 1)), 'chưa quá hạn: không đổi');
-  assert.equal(S.accruedInterest({ ...BIG, noOverdueInterest: true }, DEC9), IN_TERM, 'kết hợp với nhận diện: chỉ còn lãi trong hạn theo bảng');
+  assert.equal(S.accruedInterest({ ...BIG, noOverdueInterest: true }, DEC9), IN_TERM + FLAT, 'kết hợp với nhận diện: các ngày quá hạn tính mức trong hạn của bảng, không phải lãi file');
 });
 
-test('giấy báo in và cổng khách: lãi quá hạn đã áp ghi "lãi suất quá hạn" thay vì 150%; tích thì giấy báo chỉ còn lãi trong hạn', () => {
+test('giấy báo in và cổng khách: lãi quá hạn đã áp ghi "lãi suất quá hạn" thay vì 150%; tích thì ghi "tính lãi suất trong hạn"', () => {
   const base = { contract: BIG, customer: { name: 'Lê Văn B', address: 'Xóm 1' }, org: { name: 'Quỹ A' }, rate: 9.13, asOf: DEC9, type: 'due' };
   const bd = S.contractInterestBreakdown(BIG, DEC9);
   const shown = txt(buildNoticeHtml({ ...base, interest: bd.interest, breakdown: bd }));
@@ -137,25 +167,25 @@ test('giấy báo in và cổng khách: lãi quá hạn đã áp ghi "lãi suấ
   const ticked = { ...BIG, noOverdueInterest: true };
   const bdOn = S.contractInterestBreakdown(ticked, DEC9);
   const hidden = txt(buildNoticeHtml({ ...base, contract: ticked, interest: bdOn.interest, breakdown: bdOn }));
-  assert.doesNotMatch(hidden, /Lãi quá hạn \(/);
-  assert.match(hidden, /Lãi tạm tính đến ngày 09\/12\/2026 62\.547\.000 ₫/);
+  assert.ok(hidden.includes(`Lãi quá hạn (901 ngày, tính lãi suất trong hạn) ${formatVND(FLAT)}`));
+  assert.ok(hidden.includes(`Lãi tạm tính đến ngày 09/12/2026 ${formatVND(IN_TERM + FLAT)}`));
   const portal = readFileSync(new URL('../js/views/contractDetail.js', import.meta.url), 'utf8');
-  assert.match(portal, /breakdown\.lateApplied \? 'đã áp lãi suất quá hạn' : '150% lãi suất'/);
-  assert.match(portal, /hasOverdueLine\(breakdown\) \|\| hasWaivedLine\(breakdown\)/);
+  assert.match(portal, /hasWaivedLine\(breakdown\) \? 'tính lãi suất trong hạn' : breakdown\.lateApplied \? 'đã áp lãi suất quá hạn' : '150% lãi suất'/);
 });
 
-// ───────── màn hình hợp đồng: khung nhỏ gọn ngay sau số tiền ─────────
+// ───────── màn hình hợp đồng: khung nhỏ gọn ở hàng Tổng lãi ─────────
 const customersSource = readFileSync(new URL('../js/views/admin/customers.js', import.meta.url), 'utf8');
 const block = customersSource.slice(customersSource.indexOf('function contractFormulaMulti'), customersSource.indexOf('export function openContractView'));
 const formulaFns = (canEdit) => new Function('S', 'formatVND', 'formatDate', 'toDateInputValue', 'hasOverdueLine', 'hasWaivedLine', 'isoAddDays', 'breakdownLines', 'breakdownTermText', 'icon', `${block}\nreturn { contractFormulaMulti, contractFormulaHtml, noOverdueHtml };`)(
   { ...S, canEditRates: () => canEdit }, formatVND, formatDate, toDateInputValue, hasOverdueLine, hasWaivedLine, isoAddDays, breakdownLines, breakdownTermText, icon,
 );
 
-test('màn hình hợp đồng: ô tích nằm ngay sau số tiền của dòng Lãi quá hạn; hợp đồng không có lãi quá hạn thì không có ô', () => {
+test('màn hình hợp đồng: ô tích nằm ngay sau số tiền ở hàng Tổng lãi, chỉ khi hợp đồng có lãi quá hạn', () => {
   const fns = formulaFns(true);
   const over = fns.contractFormulaHtml(BIG, DEC9, S.accruedInterest(BIG, DEC9));
-  assert.match(txt(over), /Lãi quá hạn \(901 ngày từ 22\/06\/2024, đã áp lãi suất quá hạn\) 429\.000\.000 ₫ × 901 ngày × 13\.69% ÷ 365 ngày = 144\.975\.000 ₫ Không tính quá hạn Tổng lãi = 207\.522\.000 ₫/);
-  assert.match(over, /<strong>144\.975\.000 ₫<\/strong><label class="cv-nood"/, 'khung nằm liền sau số tiền');
+  assert.equal(txt(over), 'Lãi trong hạn 429.000.000 ₫ × ( 225 ngày × 8.8% + 366 ngày × 9.13% ) ÷ 365 ngày = 62.547.000 ₫ Lãi quá hạn (901 ngày từ 22/06/2024, đã áp lãi suất quá hạn) 429.000.000 ₫ × 901 ngày × 13.69% ÷ 365 ngày = 144.975.000 ₫ Tổng lãi = 207.522.000 ₫ Không tính quá hạn');
+  assert.match(over, /<em>Tổng lãi<\/em> = <strong>207\.522\.000 ₫<\/strong><label class="cv-nood"/, 'khung nằm liền sau số tiền tổng lãi');
+  assert.ok(!/144\.975\.000 ₫<\/strong><label/.test(over), 'không nằm ở dòng lãi quá hạn');
   assert.equal((over.match(/id="ct-nood"/g) || []).length, 1);
   const calm = { ...BIG, dueDate: '2030-01-01', interestRate: 9.13 };
   const flat = { ...calm, interestPaidUntil: '2026-11-20' };
@@ -163,16 +193,14 @@ test('màn hình hợp đồng: ô tích nằm ngay sau số tiền của dòng 
     assert.ok(!fns.contractFormulaHtml(ct, DEC9, S.accruedInterest(ct, DEC9)).includes('cv-nood'), 'chưa quá hạn, đã tất toán: không có ô tích');
   }
   assert.equal(fns.contractFormulaMulti(flat, DEC9), false, 'một dòng, một giai đoạn: vẫn thu nhỏ chữ cho vừa như cũ');
-  assert.equal(plainOf(fns.contractFormulaHtml(flat, DEC9, S.accruedInterest(flat, DEC9))), `429.000.000 ₫ × 19 ngày × 9.13% ÷ 365 ngày = ${formatVND(hand(429e6, [[19, 9.13]]))}`);
 });
 
-test('ô tích đã tích: số tiền lãi quá hạn gạch ngang, tổng lãi chỉ còn lãi trong hạn, khung xanh có dấu tích', () => {
+test('ô tích đã tích: dòng Lãi quá hạn vẫn còn nhưng tính lãi suất trong hạn, tổng lãi cộng cả hai dòng, khung xanh có dấu tích', () => {
   const ticked = { ...BIG, noOverdueInterest: true };
   const html = formulaFns(true).contractFormulaHtml(ticked, DEC9, S.accruedInterest(ticked, DEC9));
-  const off = /<s class="fx-off">([\s\S]*?)<\/s><label class="cv-nood is-on"/.exec(html);
-  assert.ok(off, 'số tiền bị miễn gạch ngang, khung xanh liền sau');
-  assert.equal(txt(off[1]), '429.000.000 ₫ × 901 ngày × 13.69% ÷ 365 ngày = 144.975.000 ₫');
-  assert.match(txt(html), /Tổng lãi = 62\.547\.000 ₫$/);
+  assert.equal(txt(html), `Lãi trong hạn 429.000.000 ₫ × ( 225 ngày × 8.8% + 366 ngày × 9.13% ) ÷ 365 ngày = 62.547.000 ₫ Lãi quá hạn (901 ngày từ 22/06/2024, tính lãi suất trong hạn) 429.000.000 ₫ × 901 ngày × 9.13% ÷ 365 ngày = ${formatVND(FLAT)} Tổng lãi = ${formatVND(IN_TERM + FLAT)} Không tính quá hạn`);
+  assert.ok(!html.includes('fx-off') && !html.includes('<s '), 'không gạch ngang');
+  assert.match(html, /<strong>[\d.]+ ₫<\/strong><label class="cv-nood is-on"/);
   assert.match(html, /<input type="checkbox" id="ct-nood" checked >/);
 });
 
@@ -188,38 +216,54 @@ test('quyền: chỉ quản trị toàn quyền bấm được; nhân viên ch�
   assert.match(edit, /tin Zalo OA vẫn tính như thường/);
 });
 
-test('nối dây ô tích: lưu qua S.saveContractNoOverdue, ủy quyền trên khung Cách tính lãi, tính lại bằng ct:recalc; kiểu nhỏ gọn cách số tiền một khoảng', () => {
-  assert.match(customersSource, /formulaBox\.addEventListener\('change', async \(e\) => \{/);
-  assert.match(customersSource, /await S\.saveContractNoOverdue\(contract\.id, want\);/);
-  assert.match(customersSource, /sheet\.dispatchEvent\(new CustomEvent\('ct:recalc'\)\)/);
-  assert.match(customersSource, /noodEl\.checked = !want;/, 'lỗi thì trả ô về như cũ');
+test('nối dây ô tích: đổi ngay trên màn hình rồi lưu ở nền (ct:recalc ngay sau khi gọi lưu, lỗi thì tính lại và báo); kiểu nhỏ gọn cách số tiền một khoảng', () => {
+  assert.match(customersSource, /const saving = S\.saveContractNoOverdue\(contract\.id, want\);\s*sheet\.dispatchEvent\(new CustomEvent\('ct:recalc'\)\);/);
+  assert.match(customersSource, /\(err\) => \{ sheet\.dispatchEvent\(new CustomEvent\('ct:recalc'\)\); toast\(err\.message/, 'lỗi: tính lại về mức máy chủ rồi báo');
+  assert.ok(!/noodEl\.disabled = true/.test(customersSource), 'không khóa ô trong lúc lưu');
   const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.cv-nood \{[^}]*margin-left: 10px[^}]*min-height: 24px/);
   assert.match(css, /\.cv-nood\.is-on \{[^}]*border-color: #2f7d62/);
-  assert.match(css, /\.cv-fx \.fx-off \{[^}]*text-decoration: line-through/);
+  assert.ok(!css.includes('fx-off'));
   assert.match(readFileSync(new URL('../js/state.js', import.meta.url), 'utf8'), /noOverdueInterest: row\.no_overdue_interest === true/);
 });
 
-test('S.saveContractNoOverdue: gọi hàm máy chủ đúng nội dung và cập nhật hợp đồng; lỗi máy chủ, máy chủ cũ, không thấy hợp đồng thì không đổi gì', async () => {
+test('S.saveContractNoOverdue: hiện ngay rồi mới chờ máy chủ; lỗi thì trả về mức đã lưu; bấm liên tiếp thì gửi theo thứ tự, bỏ lần bị thay thế và lần không đổi', async () => {
   const realFetch = globalThis.fetch;
   const sent = [];
-  let reply = { ok: true, contract: { id: 'k1', noOverdueInterest: true } };
-  globalThis.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return { json: async () => reply }; };
+  const reply = [];
+  globalThis.fetch = (url, init) => new Promise((resolve) => { sent.push(JSON.parse(init.body)); reply.push((r) => resolve({ json: async () => r })); });
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const ok = (v) => ({ ok: true, contract: { id: 'k1', noOverdueInterest: v } });
   try {
     const ct = S.getContract('k1');
     assert.equal(ct.noOverdueInterest, false);
-    await S.saveContractNoOverdue('k1', true);
+    const p1 = S.saveContractNoOverdue('k1', true);
+    assert.equal(ct.noOverdueInterest, true, 'hiện ngay, chưa cần chờ máy chủ');
+    await tick();
     assert.deepEqual(sent[0], { type: 'save-contract-no-overdue', contractId: 'k1', noOverdue: true });
-    assert.equal(ct.noOverdueInterest, true);
-    reply = { ok: true, contract: { id: 'k1', noOverdueInterest: false } };
-    await S.saveContractNoOverdue('k1', false);
-    assert.deepEqual([sent[1].noOverdue, ct.noOverdueInterest], [false, false]);
-    reply = { ok: false, reason: 'Chỉ quản trị viên toàn quyền mới đổi được "Không tính quá hạn".' };
-    await assert.rejects(() => S.saveContractNoOverdue('k1', true), /Chỉ quản trị viên toàn quyền/);
-    assert.equal(ct.noOverdueInterest, false, 'bị từ chối thì giữ nguyên');
-    reply = { ok: true };
-    await assert.rejects(() => S.saveContractNoOverdue('k1', true), /deploy lại Edge Function create-account/);
-    assert.equal(ct.noOverdueInterest, false, 'máy chủ cũ không trả về cờ thì không đổi');
+    reply[0](ok(true));
+    assert.equal(await p1, true);
+    const p2 = S.saveContractNoOverdue('k1', false);
+    assert.equal(ct.noOverdueInterest, false);
+    await tick();
+    reply[1]({ ok: false, reason: 'Chỉ quản trị viên toàn quyền mới đổi được "Không tính quá hạn".' });
+    await assert.rejects(() => p2, /Chỉ quản trị viên toàn quyền/);
+    assert.equal(ct.noOverdueInterest, true, 'bị từ chối: trả về mức máy chủ đã lưu');
+    const p3 = S.saveContractNoOverdue('k1', false);
+    await tick();
+    reply[2]({ ok: true });
+    await assert.rejects(() => p3, /deploy lại Edge Function create-account/);
+    assert.equal(ct.noOverdueInterest, true, 'máy chủ cũ không trả về cờ');
+    const a = S.saveContractNoOverdue('k1', false);
+    await tick();
+    const b = S.saveContractNoOverdue('k1', true);
+    const c = S.saveContractNoOverdue('k1', false);
+    assert.equal(ct.noOverdueInterest, false, 'lần bấm cuối hiện ngay');
+    assert.equal(sent.length, 4, 'chỉ lần đầu đã gửi, các lần sau xếp hàng');
+    reply[3](ok(false));
+    assert.deepEqual([await a, await b, await c], [false, null, false]);
+    assert.equal(sent.length, 4, 'lần giữa bị thay thế, lần cuối không đổi so với đã lưu: không gửi thêm');
+    assert.equal(ct.noOverdueInterest, false);
     const before = sent.length;
     await assert.rejects(() => S.saveContractNoOverdue('khong-co', true), /Không tìm thấy hợp đồng/);
     assert.equal(sent.length, before, 'không gọi máy chủ khi không có hợp đồng');
@@ -231,11 +275,11 @@ const ORG = { zalo_template_interest_id: 'T_LAI', zalo_template_near_due_id: 'T_
 const DB_TABLE = TABLE.map(([from, rate]) => ({ effective_from: from, rate_secured: rate, rate_unsecured: rate }));
 const BIG_ROW = { id: 'k429', code: '429/21', customer_id: 'c1', principal: 429e6, balance: 429e6, interest_rate: 13.69, disbursed_date: '2021-06-21', due_date: '2024-06-21', interest_paid_until: '2022-11-08' };
 
-async function autoRun(t, { contract = {}, org = {} } = {}) {
+async function autoRun(t, { contract = {}, org = {}, table = DB_TABLE } = {}) {
   const sim = await createSim({ now: NOW });
   t.after(() => sim.teardown());
   Object.assign(sim.tables.orgs[0], ORG, org);
-  sim.tables.interest_rate_table = DB_TABLE;
+  sim.tables.interest_rate_table = table;
   sim.addCustomer({ id: 'c1', name: 'Lê Văn B', phone: '0910000001' });
   sim.addContract({ ...BIG_ROW, ...contract });
   sim.addAuto({ contract_id: 'k429', customer_id: 'c1', kind: 'lai_hang_thang_custom_day', interval_months: 1, custom_day: 9 });
@@ -274,7 +318,22 @@ test('gửi tự động: hợp đồng quá hạn thường (lãi file là lãi
   assert.equal(calls[0].data.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 48 ngày × 10.83% + 184 ngày × 10.95% + 19 ngày × 16.425%');
 });
 
-async function manualRun(t, { contract = {} } = {}) {
+const DB_TABLE_REAL = TABLE_REAL.map(([from, rate]) => ({ effective_from: from, rate_secured: rate, rate_unsecured: rate }));
+const REAL_ROW = { code: '500/22', principal: 500e6, balance: 429e6, interest_rate: 13.69, disbursed_date: '2022-06-21', due_date: '2024-06-21', interest_paid_until: '2022-11-08' };
+
+test('gửi tự động: hợp đồng 500 triệu vay 21/06/2022 (chỉ khớp 150% mức bảng lúc vay) → ngày trong hạn 9,13%, ngày quá hạn 13,69%; ô tích không ảnh hưởng', { skip }, async (t) => {
+  const { calls } = await autoRun(t, { contract: REAL_ROW, table: DB_TABLE_REAL });
+  assert.equal(calls[0].templateId, 'T_QUA');
+  assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_PHAI_TRA], [String(REAL_IN), String(REAL_LATE), String(REAL_IN + REAL_LATE)]);
+  assert.equal(calls[0].data.LAI_SUAT, '9.13% → 13.69%/năm');
+  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 591 ngày × 9.13% + 901 ngày × 13.69%');
+  const flagged = await autoRun(t, { contract: { ...REAL_ROW, no_overdue_interest: true }, table: DB_TABLE_REAL });
+  assert.deepEqual(flagged.calls[0].data, calls[0].data);
+  const bd = interestBreakdown({ balance: 429e6, goc: 429e6, segments: interestSegments(REAL, cfgReal, DEC9), overdueDays: 901, lateRate: rateLateFileRate(REAL, cfgReal, rateIso(DEC9)) });
+  assert.equal(bd.interest, REAL_IN + REAL_LATE, 'ứng dụng và tin Zalo cùng số');
+});
+
+async function manualRun(t, { contract = {}, table = DB_TABLE } = {}) {
   mock.timers.reset();
   mock.timers.enable({ apis: ['Date'], now: new Date(NOW) });
   const sim = await createAccountSim({ env: { ZALO_APP_ID: 'app', ZALO_SECRET_KEY: 'sec' } });
@@ -290,7 +349,7 @@ async function manualRun(t, { contract = {} } = {}) {
   };
   t.after(() => { globalThis.fetch = realFetch; sim.teardown(); mock.timers.reset(); });
   Object.assign(sim.tables.orgs[0], ORG);
-  sim.tables.interest_rate_table = DB_TABLE;
+  sim.tables.interest_rate_table = table;
   sim.tables.zalo_oa_tokens = [{ id: 'default', access_token: 'AT', refresh_token: 'RT', updated_at: new Date().toISOString() }];
   sim.addCustomer({ id: 'c1', name: 'Lê Văn B', phone: '0910000001' });
   sim.tables.zalo_customers.push({ customer_id: 'c1' });
@@ -307,6 +366,11 @@ test('gửi tay: cùng số với gửi tự động (nhận diện lãi quá h�
   assert.equal(plainRun.calls[0].data.LAI_SUAT, '8.8% → 9.13% → 13.69%/năm');
   const flagged = await manualRun(t, { contract: { no_overdue_interest: true } });
   assert.deepEqual(flagged.calls[0].data, plainRun.calls[0].data);
+});
+
+test('gửi tay: hợp đồng 500 triệu vay 21/06/2022 ra cùng số với gửi tự động', { skip }, async (t) => {
+  const { calls } = await manualRun(t, { contract: REAL_ROW, table: DB_TABLE_REAL });
+  assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_SUAT], [String(REAL_IN), String(REAL_LATE), '9.13% → 13.69%/năm']);
 });
 
 // ───────── máy chủ lưu ô tích ─────────

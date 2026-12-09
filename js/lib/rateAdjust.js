@@ -112,9 +112,10 @@ function rateChecks(contract, cfg, refIso) {
     if (old.length) dates.push(old[old.length - 1]);
   }
   const due = rateIso(contract.dueDate);
-  const lateDates = due && refIso > due ? [...dates, ...(marks.length ? [] : [rateIso(contract.disbursedDate)]), due] : [];
+  const late = !!due && refIso > due;
   const tableOf = (list) => list.map((d) => rateTableAt(cfg, d, cls)).filter((t) => t != null);
-  return { now, tables: tableOf(dates), lateTables: tableOf(lateDates) };
+  const loan = late ? tableOf([rateIso(contract.disbursedDate)]) : [];
+  return { now, tables: tableOf(dates), lateTables: late ? tableOf([...dates, due]) : [], loanTable: loan.length ? loan[0] : null };
 }
 
 function rateOverdueSame(table, now) {
@@ -126,10 +127,16 @@ function rateFollows(contract, cfg, refIso) {
   return !!c && (c.tables.some((t) => rateSame(t, c.now)) || c.lateTables.some((t) => rateOverdueSame(t, c.now)));
 }
 
+function rateLateBase(contract, cfg, refIso) {
+  const c = rateChecks(contract, cfg, refIso);
+  if (!c || c.loanTable == null || !rateOverdueSame(c.loanTable, c.now)) return 0;
+  return c.tables.some((t) => rateSame(t, c.now)) || c.lateTables.some((t) => rateOverdueSame(t, c.now)) ? 0 : c.loanTable;
+}
+
 function rateLateFileRate(contract, cfg, refIso) {
   const c = rateChecks(contract, cfg, refIso);
   if (!c || c.tables.some((t) => rateSame(t, c.now))) return 0;
-  return c.lateTables.some((t) => rateOverdueSame(t, c.now)) ? c.now : 0;
+  return c.lateTables.some((t) => rateOverdueSame(t, c.now)) || (c.loanTable != null && rateOverdueSame(c.loanTable, c.now)) ? c.now : 0;
 }
 
 function rateEvents(contract, cfg, untilIso, refIso) {
@@ -158,7 +165,8 @@ function rateBase(contract, cfg, refIso) {
     const table = rateTableAt(cfg, rateIso(contract.disbursedDate), rateClassOf(contract));
     if (table) return table;
   }
-  return Number(contract.interestRate);
+  const lateBase = cfg ? rateLateBase(contract, cfg, refIso) : 0;
+  return lateBase > 0 ? lateBase : Number(contract.interestRate);
 }
 
 function rateAfter(contract, cfg, iso, refIso) {

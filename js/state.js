@@ -261,15 +261,44 @@ export async function saveContractRate(contractId, { months, off, fixedMonths, p
   return ct;
 }
 
+const noOverdueQueue = new Map();
+const noOverdueSeq = new Map();
+const noOverdueSaved = new Map();
+const noOverdueBusy = new Map();
+
 export async function saveContractNoOverdue(contractId, noOverdue) {
   const ct = getContract(contractId);
   if (!ct) throw new Error('Không tìm thấy hợp đồng.');
-  const res = await callCreateAccountFunction(getSession()?.sbToken, { type: 'save-contract-no-overdue', contractId, noOverdue: noOverdue === true });
-  if (!res.ok) throw new Error(res.reason || 'Không lưu được, thử lại sau.');
-  if (!res.contract || typeof res.contract.noOverdueInterest !== 'boolean') throw new Error('Máy chủ chưa cập nhật chức năng này — cần deploy lại Edge Function create-account (docs mục 10.161).');
-  ct.noOverdueInterest = res.contract.noOverdueInterest;
-  notify();
-  return ct;
+  const want = noOverdue === true;
+  const busy = noOverdueBusy.get(contractId) || 0;
+  if (!busy) noOverdueSaved.set(contractId, ct.noOverdueInterest === true);
+  noOverdueBusy.set(contractId, busy + 1);
+  const mine = (noOverdueSeq.get(contractId) || 0) + 1;
+  noOverdueSeq.set(contractId, mine);
+  ct.noOverdueInterest = want;
+  const latest = () => noOverdueSeq.get(contractId) === mine;
+  const run = (noOverdueQueue.get(contractId) || Promise.resolve()).then(async () => {
+    if (!latest()) return null;
+    if (want === noOverdueSaved.get(contractId)) return want;
+    const res = await callCreateAccountFunction(getSession()?.sbToken, { type: 'save-contract-no-overdue', contractId, noOverdue: want });
+    if (!res.ok) throw new Error(res.reason || 'Không lưu được, thử lại sau.');
+    if (!res.contract || typeof res.contract.noOverdueInterest !== 'boolean') throw new Error('Máy chủ chưa cập nhật chức năng này — cần deploy lại Edge Function create-account (docs mục 10.161).');
+    noOverdueSaved.set(contractId, res.contract.noOverdueInterest);
+    return res.contract.noOverdueInterest;
+  });
+  noOverdueQueue.set(contractId, run.catch(() => {}));
+  try {
+    const saved = await run;
+    if (saved !== null && latest()) { ct.noOverdueInterest = saved; notify(); }
+    return saved;
+  } catch (err) {
+    if (!latest()) return null;
+    ct.noOverdueInterest = noOverdueSaved.get(contractId);
+    notify();
+    throw err;
+  } finally {
+    noOverdueBusy.set(contractId, (noOverdueBusy.get(contractId) || 1) - 1);
+  }
 }
 
 export function importRateWarnings(details) {

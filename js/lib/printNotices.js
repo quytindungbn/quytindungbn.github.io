@@ -123,7 +123,7 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
     <div><span>Lãi suất</span><strong>${rateText}</strong></div>`;
   const lateLines = hasOverdueLine(breakdown) ? `${breakdown.inTermInterest > 0 ? `
       <div class="line"><span>Lãi trong hạn</span><i></i><strong>${h(formatVND(breakdown.inTermInterest))}</strong></div>` : ''}
-      <div class="line"><span>Lãi quá hạn (${h(breakdown.overdueDays)} ngày, ${breakdown.lateApplied ? 'lãi suất quá hạn' : '150% lãi suất trong hạn'})</span><i></i><strong>${h(formatVND(breakdown.overdueInterest))}</strong></div>` : '';
+      <div class="line"><span>Lãi quá hạn (${h(breakdown.overdueDays)} ngày, ${breakdown.waived ? 'tính lãi suất trong hạn' : breakdown.lateApplied ? 'lãi suất quá hạn' : '150% lãi suất trong hạn'})</span><i></i><strong>${h(formatVND(breakdown.overdueInterest))}</strong></div>` : '';
   const amountRows = type === 'due' ? `
     <section class="statement">
       <div class="line"><span>Nợ gốc còn phải trả</span><i></i><strong>${h(formatVND(loanBalance))}</strong></div>${lateLines}

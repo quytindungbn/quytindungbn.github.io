@@ -1,4 +1,5 @@
 import { zaloInterestParts } from './zaloTemplateData.js';
+import { rateInterest } from './rateAdjust.js';
 
 // Lãi trong hạn + lãi quá hạn của một hợp đồng, dùng chung cho màn hình hợp đồng, cổng khách, giấy báo in và tin nhắn.
 // Số tiền lấy từ cùng hàm với tin Zalo (zaloInterestParts) nên ứng dụng và tin Zalo luôn ra cùng số:
@@ -40,22 +41,20 @@ export function interestBreakdown({ balance, goc, segments, overdueDays, noOverd
   const bal = Math.max(0, Number(balance) || 0);
   const principal = Math.min(Math.max(0, Number(goc) || 0), bal);
   const lateDays = late.reduce((sum, s) => sum + s.days, 0);
-  const high = parts.segments.slice(inTerm.length);
+  const lateAtTerm = waive ? rateInterest(principal, late) : 0;
   return {
     balance: bal,
     goc: principal,
     rest: bal - principal,
     inTerm,
     late,
-    lateHigh: waive ? [] : high,
+    lateHigh: waive ? late : parts.segments.slice(inTerm.length),
     overdueDays: lateDays,
     lateApplied: Number(lateRate) > 0,
     waived: waive && lateDays > 0 && principal > 0,
-    waivedHigh: waive ? high : [],
-    waivedInterest: waive ? parts.overdueInterest : 0,
     inTermInterest: parts.inTermInterest,
-    overdueInterest: waive ? 0 : parts.overdueInterest,
-    interest: waive ? parts.inTermInterest : parts.interest,
+    overdueInterest: waive ? lateAtTerm : parts.overdueInterest,
+    interest: waive ? parts.inTermInterest + lateAtTerm : parts.interest,
   };
 }
 
@@ -81,7 +80,6 @@ export function breakdownLines(bd) {
   if (bd.late.length && bd.rest > 0) terms.push({ base: bd.rest, segs: bd.late });
   if (terms.length) lines.push({ kind: 'inTerm', label: 'Lãi trong hạn', terms, amount: bd.inTermInterest });
   if (bd.lateHigh.length && bd.goc > 0) lines.push({ kind: 'overdue', label: 'Lãi quá hạn', terms: [{ base: bd.goc, segs: bd.lateHigh }], amount: bd.overdueInterest });
-  if (hasWaivedLine(bd)) lines.push({ kind: 'overdue', waived: true, label: 'Lãi quá hạn', terms: [{ base: bd.goc, segs: bd.waivedHigh }], amount: bd.waivedInterest });
   return lines;
 }
 

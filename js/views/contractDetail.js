@@ -33,12 +33,12 @@ export function render(contentEl, filterEl, params) {
     : `${formatVND(contract.balance)} × ${interestDays} ngày × ${rateNow}%/năm ÷ 365`;
   const breakdown = S.contractInterestBreakdown(contract);
   const overdueFrom = isoAddDays(toDateInputValue(new Date()), 1 - breakdown.overdueDays);
+  const overdueNote = hasWaivedLine(breakdown) ? 'tính lãi suất trong hạn' : breakdown.lateApplied ? 'đã áp lãi suất quá hạn' : '150% lãi suất';
   const lineHtml = (line) => {
-    if (line.waived) return `<p><b>Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}):</b> không tính</p>`;
-    const label = line.kind === 'overdue' ? `Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}, ${breakdown.lateApplied ? 'đã áp lãi suất quá hạn' : '150% lãi suất'})` : 'Lãi trong hạn';
+    const label = line.kind === 'overdue' ? `Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}, ${overdueNote})` : 'Lãi trong hạn';
     return `<p><b>${label}:</b> ${line.terms.map((term) => breakdownTermText(term, { money: formatVND })).join(' + ')} = ${formatVND(line.amount)}</p>`;
   };
-  const formulaHtml = hasOverdueLine(breakdown) || hasWaivedLine(breakdown) ? breakdownLines(breakdown).map(lineHtml).join('') : `<p>(${formulaText})</p>`;
+  const formulaHtml = hasOverdueLine(breakdown) ? breakdownLines(breakdown).map(lineHtml).join('') : `<p>(${formulaText})</p>`;
   const canPay = S.effectiveContractStatus(contract) !== 'da_tat_toan';
   const row = (label, value) => `<div class="cw-sl"><span>${label}</span><b>${value}</b></div>`;
   const alertHtml = canPay && info.source !== 'installment'
