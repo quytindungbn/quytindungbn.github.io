@@ -59,31 +59,30 @@ function zaloPickTemplate(daysLeft, org) {
 }
 
 // Ghi chú "Thu gốc hàng tháng" đã tích "Gửi Zalo OA kèm số gốc cần thu" (docs mục 10.158).
-// notes: các dòng customer_notes (status, kind, amount, remind_on, zalo_oa) của đúng hợp đồng; mainDaysLeft: số ngày còn lại đến hạn của hợp đồng (hoặc kỳ trả gốc).
-// Trả về số gốc cần thu (không quá dư nợ gốc còn lại), ngày và số ngày còn lại của ghi chú gần ngày nhất; null nếu không áp dụng:
-// hợp đồng đã quá hạn, ghi chú đã quá ngày mà chưa bấm "Đã thu", hoặc hợp đồng đến hạn sớm hơn hay cùng ngày với ghi chú (khi đó tin gần đến hạn / quá hạn của hợp đồng vẫn như cũ).
-function zaloNotePick(notes, balance, mainDaysLeft, todayIso) {
+// notes: các dòng customer_notes (status, kind, amount, remind_on, zalo_oa) của đúng hợp đồng.
+// Trả về số gốc cần thu (không quá dư nợ gốc còn lại) của ghi chú đang mở, kiểu Hàng tháng, đã tích;
+// nhiều ghi chú thì lấy ghi chú có ngày nhắc sớm nhất (cùng ngày thì số lớn hơn); null nếu không có.
+function zaloNotePick(notes, balance) {
   const bal = Math.max(0, Number(balance) || 0);
-  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
-  if (!(bal > 0) || !(mainDaysLeft >= 0) || !isoRe.test(todayIso)) return null;
-  const today = Date.parse(`${todayIso}T00:00:00Z`);
+  if (!(bal > 0)) return null;
   let best = null;
   for (const n of notes || []) {
     if (!n || n.status !== 'open' || n.kind !== 'monthly' || n.zalo_oa !== true) continue;
     const amount = Number(n.amount);
-    const dueIso = String(n.remind_on || '').slice(0, 10);
-    if (!(amount > 0) || !isoRe.test(dueIso)) continue;
-    const daysLeft = Math.round((Date.parse(`${dueIso}T00:00:00Z`) - today) / 86400000);
-    if (!(daysLeft >= 0) || !(daysLeft < mainDaysLeft)) continue;
-    const pick = { amount: Math.min(amount, bal), dueIso, daysLeft };
-    if (!best || pick.daysLeft < best.daysLeft || (pick.daysLeft === best.daysLeft && pick.amount > best.amount)) best = pick;
+    if (!(amount > 0)) continue;
+    const pick = { amount: Math.min(amount, bal), due: String(n.remind_on || '9999-12-31').slice(0, 10) };
+    if (!best || pick.due < best.due || (pick.due === best.due && pick.amount > best.amount)) best = pick;
   }
-  return best;
+  return best ? { amount: best.amount } : null;
 }
 
-// Chọn mẫu Zalo như zaloPickTemplate; có ghi chú thu gốc thì dùng mẫu Gần đến hạn (chưa có ID mẫu Gần đến hạn thì giữ mẫu thường).
-function zaloPickWithNote(daysLeft, org, note) {
+// Chọn mẫu Zalo như zaloPickTemplate. Hợp đồng còn xa hạn (đang là mẫu Báo lãi) mà có ghi chú thu gốc hàng tháng đã tích thì "báo lãi và gốc hàng tháng":
+// dùng mẫu Gần đến hạn với Gốc phải trả theo ghi chú (chưa có ID mẫu Gần đến hạn thì giữ mẫu Báo lãi).
+// Hợp đồng gần đến hạn / quá hạn: giữ như cũ (mẫu Gần đến hạn / Quá hạn, tính trên toàn bộ dư nợ), ghi chú không còn dùng.
+function zaloPickWithNote(daysLeft, org, notes, balance) {
   const base = zaloPickTemplate(daysLeft, org);
+  if (base.kind !== 'lai_hang_thang') return { ...base, note: null };
+  const note = zaloNotePick(notes, balance);
   if (!note) return { ...base, note: null };
   const specific = zaloText(org?.zalo_template_near_due_id);
   const legacy = zaloText(org?.zalo_template_due_id);
