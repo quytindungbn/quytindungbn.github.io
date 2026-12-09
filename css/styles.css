@@ -3757,6 +3757,29 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rt-bulk-f small { font: 700 11.5px/1.2 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
 .rt-bulk .rp-chips button:disabled, .rt-bulk .rp-ft .btn:disabled { opacity: .5; cursor: not-allowed; }
 .rt-bulk .rp-note b { white-space: nowrap; }
+.rt-bulk .rt-bk-view { margin: 0 0 0 4px; font: 700 12.5px var(--lux-sans); }
+.rt-cf { font: 400 14px/1.5 var(--lux-sans); color: var(--text-muted); }
+.rt-cf p { margin: 0 0 8px; }
+.rt-cf ul { margin: 0 0 8px; padding-left: 20px; list-style: disc; }
+.rt-cf li { display: list-item; }
+.rt-cf-n { padding: 0; border: 0; border-bottom: 1px dashed #0f6f61; background: none; color: #0b5148; font: 700 14px var(--lux-sans); cursor: pointer; }
+.rt-cf-view { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 0; font: 700 13px var(--lux-sans); color: #0b6b5a; }
+.rt-cf-view .chev { display: inline-flex; transition: transform .15s; }
+.rt-cf-view .chev svg { width: 15px; height: 15px; }
+.rt-cf-view.open .chev { transform: rotate(180deg); }
+.rt-cf-list { display: none; margin-top: 8px; }
+.rt-cf-list.open { display: block; }
+.rt-bl { max-height: 260px; overflow: auto; border: 1px solid #e4ece8; border-radius: 10px; }
+.rt-bl .rt-m th { position: sticky; top: 0; background: #f6faf8; }
+.rt-bl .rt-m td, .rt-bl .rt-m th { white-space: nowrap; }
+.rt-bl .rt-m .r { text-align: right; font-variant-numeric: tabular-nums; }
+.rt-bl-sk, .rt-bl-more, .rt-bl-none { margin: 10px 0 6px; font: 500 12.5px/1.4 var(--lux-sans); color: var(--text-muted); }
+.rt-bl-sheet { max-width: 720px; }
+@media (max-width: 640px) {
+  .rt-bl .rt-m th:nth-child(n+5), .rt-bl .rt-m td:nth-child(n+5) { display: none; }
+  .rt-bl .rt-m th, .rt-bl .rt-m td { padding: 6px 6px; font-size: 12px; }
+  .rt-bl .rt-m td:nth-child(2) { white-space: normal; min-width: 70px; }
+}
 
 /* ===== Hợp đồng › dòng Lãi suất bấm mở ô điều chỉnh (docs mục 10.137) ===== */
 .cv-card .oc-line.rr { position: relative; margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-bottom: 0; border-radius: 10px; }

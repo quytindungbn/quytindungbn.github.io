@@ -6,6 +6,7 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createAccountSim, canStrip } from './helpers/accountSim.mjs';
 import { rateConfigOf, rateBulkMatch } from '../js/lib/rateAdjust.js';
+import { rateBulkListHtml } from '../js/lib/rateTable.js';
 
 register('data:text/javascript,' + encodeURIComponent(`
 export async function resolve(specifier, context, next) {
@@ -238,10 +239,47 @@ test('giao diện Bảng lãi suất có mục "Điều chỉnh hàng loạt" v�
   assert.match(rateTableSource, /\['secured', 'Có TSBĐ'\], \['unsecured', 'Không TSBĐ'\]/);
   assert.match(rateTableSource, /Giữ nguyên/, 'mặc định không đổi mục nào');
   assert.match(rateTableSource, /Không cố định/);
-  assert.match(rateTableSource, /confirmDialog\(\{\s*title: 'Điều chỉnh hàng loạt'/, 'hỏi lại trước khi áp');
-  assert.match(rateTableSource, /S\.saveRateBulk\(\{ rate: r\.rate, cls: bulk\.cls, months, fixedMonths \}\)/);
+  assert.match(rateTableSource, /openModal\(\{\s*title: 'Điều chỉnh hàng loạt'/, 'hỏi lại trước khi áp');
+  assert.match(rateTableSource, /data-cf-toggle/, 'trong hộp xác nhận bấm để xem lại danh sách hợp đồng');
+  assert.match(rateTableSource, /Xem danh sách \$\{info\.count\} hợp đồng/);
+  assert.match(rateTableSource, /class="rt-cf-n" data-cf-toggle/, 'bấm vào số hợp đồng cũng mở danh sách');
+  assert.match(rateTableSource, /data-bk-view>Xem danh sách ›/, 'dòng "Sẽ áp cho N hợp đồng" có nút xem danh sách');
+  assert.match(rateTableSource, /S\.rateBulkList\(\{ rate: r\.rate, cls: bulk\.cls \}\)/);
+  assert.match(rateTableSource, /runBulkApply\(r\.rate, months, fixedMonths\)/);
+  assert.match(rateTableSource, /S\.saveRateBulk\(\{ rate, cls: bulk\.cls, months, fixedMonths \}\)/);
   assert.match(rateTableSource, /S\.rateBulkPreview\(\{ rate: r\.rate, cls: bulk\.cls \}\)/, 'xem trước số hợp đồng ngay khi chọn');
   assert.match(rateTableSource, /bỏ qua \$\{skipped\} hợp đồng đã tắt điều chỉnh/);
   assert.match(rateTableSource, /id="rt-bulk"/);
   for (const sel of ['.rt-bulk {', '.rt-bulk-h {', '.rt-bulk-b {', '.rt-bulk-flt {']) assert.ok(css.includes(sel), sel);
+});
+
+test('S.rateBulkList: danh sách hợp đồng khớp bộ lọc (sắp theo số HĐ) kèm tên khách, TSBĐ, kỳ đang dùng; hợp đồng đã tắt điều chỉnh liệt kê riêng', () => {
+  Object.assign(S.getContract('k1'), { rateAdjustMonths: 3, rateFixedMonths: 12 });
+  Object.assign(S.getContract('k2'), { rateAdjustMonths: null, rateFixedMonths: null });
+  const { used, skipped } = S.rateBulkList({ rate: 6.69, cls: 'all' });
+  assert.deepEqual(used.map((x) => x.id), ['k1', 'k2', 'k3']);
+  assert.deepEqual(used.map((x) => x.code), ['k1/26', 'k2/26', 'k3/26']);
+  assert.deepEqual(skipped.map((x) => x.id), ['k5'], 'đã tắt điều chỉnh');
+  const k3 = used.find((x) => x.id === 'k3');
+  assert.deepEqual([k3.customerName, k3.secured, k3.rate, k3.balance], ['Lê Văn B', true, 6.69, 100e6]);
+  const k1 = used.find((x) => x.id === 'k1');
+  assert.deepEqual([k1.months, k1.fixed, k1.secured], [3, 12, false], 'kỳ riêng đã đặt: cố định 12 tháng, sau đó mỗi 3');
+  const k2 = used.find((x) => x.id === 'k2');
+  assert.deepEqual([k2.months, k2.fixed], [6, 0], 'chưa đặt kỳ riêng: dùng mặc định của bảng, không cố định');
+  assert.deepEqual(S.rateBulkList({ rate: 6.69, cls: 'secured' }).used.map((x) => x.id), ['k3']);
+  assert.deepEqual(S.rateBulkList({ rate: 7, cls: 'all' }), { used: [], skipped: [] });
+});
+
+test('rateBulkListHtml: bảng số HĐ / khách / dư nợ / lãi / TSBĐ / kỳ hiện tại; tên khách được thoát ký tự; phần bỏ qua; giới hạn dòng; không khớp thì báo', () => {
+  const it = (over = {}) => ({ code: '74/26', customerName: 'Lê <b>Văn</b> & Co', balance: 100e6, rate: 6.69, secured: false, months: 6, fixed: 0, ...over });
+  const html = rateBulkListHtml({ used: [it(), it({ code: '75/26', secured: true, fixed: 12, months: 3 })], skipped: [it({ code: '9/26' })] });
+  assert.match(html, /<th>Số HĐ<\/th><th>Khách hàng<\/th><th class="r">Dư nợ<\/th><th class="r">Lãi file<\/th><th>TSBĐ<\/th><th>Kỳ hiện tại<\/th>/);
+  assert.match(html, /<td><b>74\/26<\/b><\/td><td>Lê &lt;b&gt;Văn&lt;\/b&gt; &amp; Co<\/td><td class="r">100\.000\.000 ₫<\/td><td class="r">6\.69%<\/td><td>Không<\/td><td>Mỗi 6 tháng<\/td>/);
+  assert.match(html, /<td>Có<\/td><td>Cố định 12 tháng, sau đó mỗi 3<\/td>/);
+  assert.doesNotMatch(html, /<b>Văn<\/b>/, 'không để lọt HTML trong tên khách');
+  assert.match(html, /Bỏ qua 1 hợp đồng đã tắt điều chỉnh:/);
+  assert.match(rateBulkListHtml({ used: [], skipped: [] }), /Chưa có hợp đồng nào khớp bộ lọc này\./);
+  const many = rateBulkListHtml({ used: Array.from({ length: 5 }, (_, i) => it({ code: `${i}/26` })), skipped: [] }, 3);
+  assert.equal((many.match(/<tr><td>/g) || []).length, 3);
+  assert.match(many, /… và 2 hợp đồng khác/);
 });

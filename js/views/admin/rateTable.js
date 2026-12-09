@@ -3,7 +3,7 @@ import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
 import { openModal, confirmDialog } from '../../components/modal.js';
 import { escapeHtml, maskViDate, toDateInputValue } from '../../utils.js';
-import { rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote, parseMonthsText, todayIsoOf, isoToVi, viToIso } from '../../lib/rateTable.js';
+import { rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote, parseMonthsText, todayIsoOf, isoToVi, viToIso, rateBulkListHtml } from '../../lib/rateTable.js';
 
 export function rateTableCardHtml() {
   return '<div class="card card-pad mb-16 rt" id="rt-card"></div>';
@@ -82,7 +82,7 @@ export function mountRateTable(root) {
     const { count, skipped } = S.rateBulkPreview({ rate: r.rate, cls: bulk.cls });
     const skip = skipped ? ` (bỏ qua ${skipped} hợp đồng đã tắt điều chỉnh)` : '';
     const html = count
-      ? `Sẽ áp cho <b>${count} hợp đồng</b>${skip}.${nothing ? ' Chọn ít nhất một mục cần đổi.' : ''}`
+      ? `Sẽ áp cho <b>${count} hợp đồng</b>${skip}.${nothing ? ' Chọn ít nhất một mục cần đổi.' : ''} <button type="button" class="rt-link rt-bk-view" data-bk-view>Xem danh sách ›</button>`
       : `Chưa có hợp đồng nào khớp bộ lọc này${skip}.`;
     return { canApply: count > 0 && !nothing, count, label: count ? `Áp dụng cho ${count} hợp đồng` : 'Áp dụng', html };
   }
@@ -133,6 +133,33 @@ export function mountRateTable(root) {
     return `${rate !== null ? `lãi suất trong file <b>${rate}%</b>` : 'mọi mức lãi suất'}, ${bulk.cls === 'secured' ? 'có tài sản bảo đảm' : bulk.cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}`;
   }
 
+  async function runBulkApply(rate, months, fixedMonths) {
+    busy = true; card.classList.add('is-busy');
+    try {
+      const res = await S.saveRateBulk({ rate, cls: bulk.cls, months, fixedMonths });
+      toast(`Đã điều chỉnh ${res.count} hợp đồng`, 'success');
+      Object.assign(bulk, { fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' });
+    } catch (err) {
+      bulk.error = err.message || 'Không điều chỉnh được, thử lại sau.';
+      toast(bulk.error, 'error');
+    } finally {
+      busy = false;
+      draw();
+    }
+  }
+
+  // Xem lại danh sách hợp đồng sẽ được điều chỉnh (từ dòng "Sẽ áp cho N hợp đồng")
+  function openBulkList() {
+    const r = bulkRate();
+    if (!r.ok) return;
+    const list = S.rateBulkList({ rate: r.rate, cls: bulk.cls });
+    openModal({
+      title: `Hợp đồng sẽ được điều chỉnh (${list.used.length})`,
+      sheetClass: 'rt-bl-sheet',
+      bodyHtml: `<p class="text-sm text-muted mb-8">Bộ lọc: ${bulkFilterText(r.rate)}</p>${rateBulkListHtml(list)}`,
+    });
+  }
+
   function bulkApply() {
     const r = bulkRate();
     const info = bulkInfo();
@@ -142,29 +169,36 @@ export function mountRateTable(root) {
     const lines = [];
     if (fixedMonths !== undefined) lines.push(fixedMonths ? `Cố định lãi suất <b>${fixedMonths} tháng</b> đầu` : 'Bỏ cố định lãi suất (không cố định)');
     if (months !== undefined) lines.push(`Điều chỉnh mỗi <b>${months} tháng</b> kể từ ngày vay`);
-    confirmDialog({
+    const list = S.rateBulkList({ rate: r.rate, cls: bulk.cls });
+    openModal({
       title: 'Điều chỉnh hàng loạt',
-      message: `Áp dụng cho <b>${info.count} hợp đồng</b> (${bulkFilterText(r.rate)}):<br>${lines.map((l) => `• ${l}`).join('<br>')}<br>Cách tính lãi của các hợp đồng này đổi ngay. Hợp đồng đã tắt điều chỉnh, sổ tiết kiệm và hợp đồng đã tất toán không bị đổi.`,
-      confirmLabel: `Áp dụng cho ${info.count} hợp đồng`,
-      async onConfirm() {
-        busy = true; card.classList.add('is-busy');
-        try {
-          const res = await S.saveRateBulk({ rate: r.rate, cls: bulk.cls, months, fixedMonths });
-          toast(`Đã điều chỉnh ${res.count} hợp đồng`, 'success');
-          Object.assign(bulk, { fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' });
-        } catch (err) {
-          bulk.error = err.message || 'Không điều chỉnh được, thử lại sau.';
-          toast(bulk.error, 'error');
-        } finally {
-          busy = false;
-          draw();
-        }
+      sheetClass: 'rt-bl-sheet',
+      bodyHtml: `<div class="rt-cf">
+        <p>Áp dụng cho <button type="button" class="rt-cf-n" data-cf-toggle title="Bấm để xem danh sách">${info.count} hợp đồng</button> (${bulkFilterText(r.rate)}):</p>
+        <ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
+        <p>Cách tính lãi của các hợp đồng này đổi ngay. Hợp đồng đã tắt điều chỉnh, sổ tiết kiệm và hợp đồng đã tất toán không bị đổi.</p>
+        <button type="button" class="rt-link rt-cf-view" data-cf-toggle aria-expanded="false">Xem danh sách ${info.count} hợp đồng<span class="chev">${icon('chevronDown')}</span></button>
+        <div class="rt-cf-list">${rateBulkListHtml(list)}</div>
+      </div>`,
+      footHtml: `<button class="btn btn-outline btn-block" data-cancel>Hủy</button><button class="btn btn-primary btn-block" data-ok>Áp dụng cho ${info.count} hợp đồng</button>`,
+      onMount(root, closeFn) {
+        const view = root.querySelector('.rt-cf-view');
+        const box = root.querySelector('.rt-cf-list');
+        root.querySelectorAll('[data-cf-toggle]').forEach((btn) => btn.addEventListener('click', () => {
+          const open = !box.classList.contains('open');
+          box.classList.toggle('open', open);
+          view.classList.toggle('open', open);
+          view.setAttribute('aria-expanded', String(open));
+        }));
+        root.querySelector('[data-cancel]').addEventListener('click', closeFn);
+        root.querySelector('[data-ok]').addEventListener('click', () => { closeFn(); runBulkApply(r.rate, months, fixedMonths); });
       },
     });
   }
 
   function bulkClick(t) {
     if (t.closest('#rt-bulk-toggle')) { bulk.open = !bulk.open; drawBulk(); return; }
+    if (t.closest('[data-bk-view]')) { openBulkList(); return; }
     const cls = t.closest('[data-bk-cls]');
     if (cls) { bulk.cls = cls.dataset.bkCls; bulk.error = ''; drawBulk(); return; }
     const f = t.closest('[data-bk-f]');

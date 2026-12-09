@@ -4,7 +4,7 @@ import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
 import { overdueInfoOf, interestBreakdown } from './lib/interestBreakdown.js';
-import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, rateLateFileRate, rateBulkMatch, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, rateLateFileRate, rateBulkMatch, rateClassOf, rateMonthsOf, rateFixedOf, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -244,6 +244,21 @@ export function rateBulkPreview(filter) {
   const list = (state && state.contracts) || [];
   const count = list.filter((c) => rateBulkMatch(c, filter)).length;
   return { count, skipped: list.filter((c) => rateBulkMatch(c, filter, true)).length - count };
+}
+
+// Danh sách hợp đồng khớp bộ lọc (và các hợp đồng khớp nhưng đã tắt điều chỉnh) để chủ quỹ xem lại trước khi áp dụng.
+export function rateBulkList(filter) {
+  const cfg = getRateConfig();
+  const list = (state && state.contracts) || [];
+  const item = (c) => ({
+    id: c.id, code: c.code, customerName: (getCustomer(c.customerId) || {}).name || '', balance: c.balance, rate: c.interestRate,
+    secured: rateClassOf(c) === 'secured', months: rateMonthsOf(c, cfg), fixed: rateFixedOf(c),
+  });
+  const byCode = (a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true });
+  return {
+    used: list.filter((c) => rateBulkMatch(c, filter)).map(item).sort(byCode),
+    skipped: list.filter((c) => c.rateAdjustOff && rateBulkMatch(c, filter, true)).map(item).sort(byCode),
+  };
 }
 
 export async function saveRateBulk({ rate, cls, months, fixedMonths }) {
