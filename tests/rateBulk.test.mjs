@@ -94,8 +94,10 @@ test('S.saveRateBulk: gửi bộ lọc + số hợp đồng dự kiến; chỉ g
     await assert.rejects(() => S.saveRateBulk({ cls: 'all', months: 6 }), /Máy chủ thấy 2 hợp đồng khớp/);
     assert.equal(S.getContract('k1').rateAdjustMonths, 3, 'bị từ chối: không đổi gì trên màn hình');
 
+    answer = { ok: false, reason: 'Thiếu hoặc sai "type".' };
+    await assert.rejects(() => S.saveRateBulk({ cls: 'all', months: 6 }), /triển khai lại Edge Function create-account/, 'máy chủ cũ chưa biết hành động này: báo cần deploy, không hiện lỗi khó hiểu');
     answer = { ok: true };
-    await assert.rejects(() => S.saveRateBulk({ cls: 'all', months: 6 }), /deploy lại Edge Function create-account|triển khai lại Edge Function create-account/);
+    await assert.rejects(() => S.saveRateBulk({ cls: 'all', months: 6 }), /triển khai lại Edge Function create-account/);
     assert.equal(S.getContract('k1').rateAdjustMonths, 3, 'máy chủ cũ không trả danh sách: không đổi gì');
   } finally { globalThis.fetch = realFetch; }
 });

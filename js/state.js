@@ -254,7 +254,10 @@ export async function saveRateBulk({ rate, cls, months, fixedMonths }) {
     ...(months !== undefined ? { months: Number(months) } : {}),
     ...(fixedMonths !== undefined ? { fixedMonths: fixedMonths == null ? null : Number(fixedMonths) } : {}),
   });
-  if (!res.ok) throw new Error(res.reason || 'Không điều chỉnh được hàng loạt, thử lại sau.');
+  if (!res.ok) {
+    if (/Thiếu hoặc sai "type"/.test(String(res.reason || ''))) throw new Error('Máy chủ chưa cập nhật chức năng điều chỉnh hàng loạt — cần triển khai lại Edge Function create-account rồi thử lại.');
+    throw new Error(res.reason || 'Không điều chỉnh được hàng loạt, thử lại sau.');
+  }
   if (!Array.isArray(res.ids)) throw new Error('Máy chủ chưa cập nhật chức năng điều chỉnh hàng loạt — cần triển khai lại Edge Function create-account rồi thử lại.');
   const hit = new Set(res.ids.map(String));
   for (const ct of (state && state.contracts) || []) {
