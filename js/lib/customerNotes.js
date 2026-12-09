@@ -1,6 +1,5 @@
 export const NOTE_KINDS = ['none', 'after', 'date', 'monthly'];
 export const NOTE_MAX_LEN = 300;
-export const MONTHLY_MIN_GAP = 10;
 export const MONTHLY_MAX_DAY = 30;
 export const DUE_AHEAD_DAYS = 3;
 const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
@@ -43,9 +42,9 @@ function toInt(v, min, max) {
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 }
 
+// Ngày nhắc đầu tiên của ghi chú hàng tháng: ngày D gần nhất kể từ hôm nay (kể cả hôm nay), không đẩy sang tháng sau (docs mục 10.159).
 export function firstMonthlyOn(day, today) {
-  const near = nextMonthlyOn(day, today, true);
-  return diffDays(today, near) < MONTHLY_MIN_GAP ? nextMonthlyOn(day, near, false) : near;
+  return nextMonthlyOn(day, today, true);
 }
 
 export function firstRemindOn(plan, today) {
@@ -124,8 +123,7 @@ export function summarize(notes, today) {
 export function describeFirst(plan, today) {
   const iso = firstRemindOn(plan, today);
   if (!iso) return null;
-  const pushed = plan.kind === 'monthly' && iso !== nextMonthlyOn(toInt(plan.monthlyDay, 1, MONTHLY_MAX_DAY), today, true);
-  return { iso, text: `${weekdayVi(iso)}, ${formatVnDate(iso)}`, inDays: diffDays(today, iso), pushed };
+  return { iso, text: `${weekdayVi(iso)}, ${formatVnDate(iso)}`, inDays: diffDays(today, iso) };
 }
 
 // Ô "Gửi Zalo OA kèm số gốc cần thu" chỉ có nghĩa với ghi chú Hàng tháng gắn một hợp đồng và có số tiền cần thu (docs mục 10.158).

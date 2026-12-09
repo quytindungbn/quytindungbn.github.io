@@ -42,8 +42,8 @@ test('firstRemindOn: sau N ngày, ngày cụ thể, hàng tháng, không nhắc'
 });
 
 test('describeFirst: ví dụ trả gốc hàng tháng ngày 5 và hẹn 15 ngày', () => {
-  assert.deepEqual(describeFirst({ kind: 'monthly', monthlyDay: 5 }, T), { iso: '2026-11-05', text: 'Thứ Năm, 05/11/2026', inDays: 10, pushed: false });
-  assert.deepEqual(describeFirst({ kind: 'after', afterDays: 15 }, T), { iso: '2026-11-10', text: 'Thứ Ba, 10/11/2026', inDays: 15, pushed: false });
+  assert.deepEqual(describeFirst({ kind: 'monthly', monthlyDay: 5 }, T), { iso: '2026-11-05', text: 'Thứ Năm, 05/11/2026', inDays: 10 });
+  assert.deepEqual(describeFirst({ kind: 'after', afterDays: 15 }, T), { iso: '2026-11-10', text: 'Thứ Ba, 10/11/2026', inDays: 15 });
   assert.equal(describeFirst({ kind: 'none' }, T), null);
 });
 
@@ -137,32 +137,34 @@ test('planChanged: chỉ tính lại ngày nhắc khi đổi kiểu hoặc thôn
   assert.equal(planChanged({ kind: 'monthly', monthlyDay: 5 }, { kind: 'monthly', monthlyDay: 6 }), true);
 });
 
-test('hàng tháng: ngày nhắc đầu tiên còn dưới 10 ngày thì sang tháng sau (hôm nay 26/10)', () => {
-  assert.equal(firstMonthlyOn(26, T), '2026-11-26');
-  assert.equal(firstMonthlyOn(27, T), '2026-11-27');
-  assert.equal(firstMonthlyOn(28, T), '2026-11-28');
-  assert.equal(firstMonthlyOn(30, T), '2026-11-30');
-  assert.equal(firstMonthlyOn(4, T), '2026-12-04');
+test('hàng tháng: ngày nhắc đầu tiên là ngày D gần nhất kể từ hôm nay (kể cả hôm nay), không đẩy sang tháng sau dù chỉ còn vài ngày (docs mục 10.159)', () => {
+  // hôm nay 26/10
+  assert.equal(firstMonthlyOn(26, T), '2026-10-26');
+  assert.equal(firstMonthlyOn(27, T), '2026-10-27');
+  assert.equal(firstMonthlyOn(28, T), '2026-10-28');
+  assert.equal(firstMonthlyOn(30, T), '2026-10-30');
+  assert.equal(firstMonthlyOn(4, T), '2026-11-04');
   assert.equal(firstMonthlyOn(5, T), '2026-11-05');
-  assert.equal(firstMonthlyOn(6, T), '2026-11-06');
-  assert.equal(firstMonthlyOn(1, T), '2026-12-01');
-});
-
-test('hàng tháng: từ 10 ngày trở lên vẫn trong tháng này', () => {
+  assert.equal(firstMonthlyOn(1, T), '2026-11-01');
+  // hôm nay 01/10 và các ngày khác
   assert.equal(firstMonthlyOn(15, '2026-10-01'), '2026-10-15');
   assert.equal(firstMonthlyOn(11, '2026-10-01'), '2026-10-11');
-  assert.equal(firstMonthlyOn(10, '2026-10-01'), '2026-11-10');
-  assert.equal(firstMonthlyOn(9, '2026-10-01'), '2026-11-09');
-  assert.equal(firstMonthlyOn(5, '2026-10-01'), '2026-11-05');
-  assert.equal(firstMonthlyOn(3, '2026-12-28'), '2027-02-03');
+  assert.equal(firstMonthlyOn(10, '2026-10-01'), '2026-10-10');
+  assert.equal(firstMonthlyOn(9, '2026-10-01'), '2026-10-09');
+  assert.equal(firstMonthlyOn(1, '2026-10-01'), '2026-10-01', 'đúng hôm nay');
+  assert.equal(firstMonthlyOn(3, '2026-12-28'), '2027-01-03', 'qua năm');
   assert.equal(firstMonthlyOn(30, '2026-02-01'), '2026-02-28');
+  // ví dụ của chủ quỹ: hôm nay 09/12, chọn ngày 10 thì nhắc 10/12 (không phải 10/01)
+  assert.equal(firstMonthlyOn(10, '2026-12-09'), '2026-12-10');
+  assert.equal(firstMonthlyOn(9, '2026-12-09'), '2026-12-09');
+  assert.equal(firstMonthlyOn(8, '2026-12-09'), '2027-01-08', 'ngày đã qua thì tháng sau');
+  assert.equal(firstRemindOn({ kind: 'monthly', monthlyDay: 10 }, '2026-12-09'), '2026-12-10');
 });
 
-test('describeFirst báo đã đẩy sang tháng sau khi còn dưới 10 ngày', () => {
-  assert.equal(describeFirst({ kind: 'monthly', monthlyDay: 26 }, T).pushed, true);
-  assert.equal(describeFirst({ kind: 'monthly', monthlyDay: 26 }, T).iso, '2026-11-26');
-  assert.equal(describeFirst({ kind: 'monthly', monthlyDay: 5 }, T).pushed, false);
-  assert.equal(describeFirst({ kind: 'monthly', monthlyDay: 15 }, '2026-10-01').pushed, false);
+test('describeFirst: ghi chú hàng tháng báo đúng ngày gần nhất, không còn cờ "đã đẩy sang tháng sau"', () => {
+  assert.deepEqual(describeFirst({ kind: 'monthly', monthlyDay: 10 }, '2026-12-09'), { iso: '2026-12-10', text: 'Thứ Năm, 10/12/2026', inDays: 1 });
+  assert.deepEqual(describeFirst({ kind: 'monthly', monthlyDay: 26 }, T), { iso: '2026-10-26', text: 'Thứ Hai, 26/10/2026', inDays: 0 });
+  assert.ok(!('pushed' in describeFirst({ kind: 'monthly', monthlyDay: 5 }, T)));
 });
 
 test('hàng tháng: tháng không có ngày đó thì nhắc vào cuối tháng, tháng sau trở lại đúng ngày', () => {
@@ -171,7 +173,7 @@ test('hàng tháng: tháng không có ngày đó thì nhắc vào cuối tháng,
   assert.equal(nextMonthlyOn(30, '2028-01-30', false), '2028-02-29');
   assert.equal(nextMonthlyOn(29, '2026-01-29', false), '2026-02-28');
   assert.equal(firstMonthlyOn(30, '2026-02-05'), '2026-02-28');
-  assert.equal(firstMonthlyOn(30, '2026-01-25'), '2026-02-28');
+  assert.equal(firstMonthlyOn(30, '2026-01-25'), '2026-01-30');
   assert.equal(firstMonthlyOn(30, '2026-04-10'), '2026-04-30');
 });
 

@@ -1,6 +1,6 @@
 // Ô tích "Gửi Zalo OA kèm số gốc cần thu" trong ghi chú Thu gốc hàng tháng — phần ứng dụng web (docs mục 10.158):
 // lưu cờ vào cơ sở dữ liệu (chỉ gửi cột mới khi cần để chưa chạy SQL vẫn lưu ghi chú bình thường), ô tích, nhãn trên thẻ ghi chú, kiểu dáng.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -161,4 +161,59 @@ test('nối dây: bấm ô tích đổi trạng thái và vẽ lại, ô cập n
   assert.match(view, /visibility: f\.visibility, oaPrincipal: f\.oa \}/);
   const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
   for (const rule of ['.nt-oa {', '.nt-oa.on {', '.nt-oa .cb {', '.nt-oa.on .cb {', '.nt-chip.oa {']) assert.ok(css.includes(rule), rule);
+});
+
+// ───────── ngày nhắc đầu tiên của ghi chú hàng tháng (docs mục 10.159) ─────────
+const TODAY_1209 = () => mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-09T03:00:00Z') }); // 09/12/2026, 10h sáng giờ Việt Nam
+
+test('ghi chú hàng tháng mới: hôm nay 09/12 chọn ngày 10 thì nhắc 10/12/2026, không tự đẩy sang 10/01/2027', async (t) => {
+  TODAY_1209();
+  t.after(() => mock.timers.reset());
+  reset();
+  const res = await S.saveNote({ ...DRAFT, monthlyDay: 10 });
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.equal(last().payload.remind_on, '2026-12-10');
+  assert.equal(res.note.remindOn, '2026-12-10');
+  const same = await S.saveNote({ ...DRAFT, monthlyDay: 9 });
+  assert.equal(same.note.remindOn, '2026-12-09', 'đúng hôm nay');
+  const past = await S.saveNote({ ...DRAFT, monthlyDay: 8 });
+  assert.equal(past.note.remindOn, '2027-01-08', 'ngày đã qua thì tháng sau');
+});
+
+test('ghi chú hàng tháng đã lưu với ngày bị cách cũ đẩy sang tháng sau (chưa Đã thu / Hoãn): bấm Lưu thì tính lại về ngày gần nhất; đã Đã thu / Hoãn, ghi chú trễ hoặc đúng nhịp thì giữ nguyên', async (t) => {
+  TODAY_1209();
+  t.after(() => mock.timers.reset());
+  const keep = (over) => { reset(); S.getState().customerNotes = [{ ...OLD_NOTE, monthlyDay: 10, remindOn: '2027-01-10', ...over }]; S.getState().customerNoteLog = []; };
+  // bị đẩy sang 10/01/2027 bởi cách tính cũ, chưa thao tác lần nào
+  keep();
+  let res = await S.saveNote({ ...DRAFT, monthlyDay: 10 }, 'n1');
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.equal(last().payload.remind_on, '2026-12-10');
+  assert.equal(res.note.remindOn, '2026-12-10');
+  // đã bấm Đã thu: ngày sang tháng sau là đúng, giữ nguyên
+  keep();
+  S.getState().customerNoteLog = [{ id: 'l1', noteId: 'n1', customerId: 'c1', action: 'done' }];
+  res = await S.saveNote({ ...DRAFT, monthlyDay: 10 }, 'n1');
+  assert.equal(last().payload.remind_on, '2027-01-10', 'Đã thu');
+  // đã Hoãn
+  keep({ remindOn: '2026-12-20' });
+  S.getState().customerNoteLog = [{ id: 'l2', noteId: 'n1', customerId: 'c1', action: 'snooze' }];
+  res = await S.saveNote({ ...DRAFT, monthlyDay: 10 }, 'n1');
+  assert.equal(last().payload.remind_on, '2026-12-20', 'Hoãn');
+  // ghi chú trễ (ngày 8, hôm nay 09/12, chưa bấm Đã thu): vẫn trễ, không bị đưa sang tháng sau hay kéo về
+  keep({ monthlyDay: 8, remindOn: '2026-12-08' });
+  res = await S.saveNote({ ...DRAFT, monthlyDay: 8 }, 'n1');
+  assert.equal(last().payload.remind_on, '2026-12-08', 'trễ');
+  // đúng nhịp (ngày 23, nhắc 23/12)
+  keep({ monthlyDay: 23, remindOn: '2026-12-23' });
+  res = await S.saveNote({ ...DRAFT, monthlyDay: 23 }, 'n1');
+  assert.equal(last().payload.remind_on, '2026-12-23', 'đúng nhịp');
+  // đổi ngày trong tháng thì tính lại như trước
+  keep({ monthlyDay: 10, remindOn: '2026-12-10' });
+  res = await S.saveNote({ ...DRAFT, monthlyDay: 11 }, 'n1');
+  assert.equal(last().payload.remind_on, '2026-12-11', 'đổi ngày');
+  // ghi chú kiểu khác không bị đụng
+  keep({ kind: 'date', monthlyDay: null, remindOn: '2027-01-10' });
+  res = await S.saveNote({ ...DRAFT, kind: 'date', date: '2027-01-10' }, 'n1');
+  assert.equal(last().payload.remind_on, '2027-01-10', 'ngày cụ thể giữ nguyên');
 });

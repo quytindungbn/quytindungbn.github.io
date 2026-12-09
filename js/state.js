@@ -2233,9 +2233,12 @@ export async function saveNote(draft, id = null) {
     }
     const old = (state.customerNotes || []).find((n) => n.id === id);
     if (!old) return { ok: false, reason: 'Không tìm thấy ghi chú.' };
+    // Ghi chú hàng tháng chưa bấm Đã thu / Hoãn lần nào mà ngày nhắc đang xa hơn ngày D gần nhất (cách tính cũ đẩy sang tháng sau): lưu lại thì tính lại theo ngày gần nhất (docs mục 10.159)
+    const first = firstRemindOn(plan, today);
+    const pushedByOldRule = clean.kind === 'monthly' && !!first && !!old.remindOn && old.remindOn > first && !(state.customerNoteLog || []).some((l) => l.noteId === old.id);
     const patch = {
       contract_id: clean.contractId, body: clean.text, kind: clean.kind, after_days: clean.afterDays, monthly_day: clean.monthlyDay,
-      remind_on: planChanged(old, clean) ? firstRemindOn(plan, today) : old.remindOn, amount: clean.amount, visibility: clean.visibility, updated_at: nowIso,
+      remind_on: planChanged(old, clean) || pushedByOldRule ? first : old.remindOn, amount: clean.amount, visibility: clean.visibility, updated_at: nowIso,
       ...(clean.oaPrincipal !== (old.oaPrincipal === true) ? { zalo_oa: clean.oaPrincipal } : {}),
     };
     const { data, error } = await sb.from('customer_notes').update(patch).eq('id', id).select('id');
