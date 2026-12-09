@@ -213,6 +213,12 @@ export function canEditRates() {
   return !!session && session.role === 'admin' && isSuperAdmin(session.id);
 }
 
+// Ô tích "Không tính quá hạn": mọi tài khoản quản trị (toàn quyền và nhân viên) bấm được; khách hàng thì không.
+export function canToggleNoOverdue() {
+  const session = state && state.session;
+  return !!session && session.role === 'admin';
+}
+
 export function listRateRows() { return (getRateConfig()?.table || []).map((r) => ({ ...r })); }
 
 export function getRateApplyFrom() { return (state && state.org && state.org.rateApplyFrom) || ''; }

@@ -1635,7 +1635,7 @@ function contractFormulaHtml(contract, asOf, accrued) {
 
 function noOverdueHtml(contract) {
   const on = contract.noOverdueInterest === true;
-  const canEdit = S.canEditRates();
+  const canEdit = S.canToggleNoOverdue();
   if (!canEdit && !on) return '';
   return `<label class="cv-nood${on ? ' is-on' : ''}${canEdit ? '' : ' is-ro'}" title="Tích để ứng dụng tính toàn bộ ngày theo lãi suất trong hạn, không nhân lãi quá hạn (chỉ đổi cách tính hiển thị; tin Zalo OA vẫn tính như thường)"><input type="checkbox" id="ct-nood" ${on ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><span class="bx">${icon('check')}</span>Không tính quá hạn</label>`;
 }

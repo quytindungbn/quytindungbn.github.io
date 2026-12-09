@@ -194,7 +194,7 @@ test('giấy báo in và cổng khách: lãi quá hạn đã áp ghi "lãi suấ
 const customersSource = readFileSync(new URL('../js/views/admin/customers.js', import.meta.url), 'utf8');
 const block = customersSource.slice(customersSource.indexOf('function contractFormulaMulti'), customersSource.indexOf('export function openContractView'));
 const formulaFns = (canEdit) => new Function('S', 'formatVND', 'formatDate', 'toDateInputValue', 'hasOverdueLine', 'hasWaivedLine', 'isoAddDays', 'breakdownLines', 'breakdownTermText', 'icon', `${block}\nreturn { contractFormulaMulti, contractFormulaHtml, noOverdueHtml };`)(
-  { ...S, canEditRates: () => canEdit }, formatVND, formatDate, toDateInputValue, hasOverdueLine, hasWaivedLine, isoAddDays, breakdownLines, breakdownTermText, icon,
+  { ...S, canEditRates: () => canEdit, canToggleNoOverdue: () => canEdit }, formatVND, formatDate, toDateInputValue, hasOverdueLine, hasWaivedLine, isoAddDays, breakdownLines, breakdownTermText, icon,
 );
 
 test('màn hình hợp đồng: ô tích nằm ngay sau số tiền ở hàng Tổng lãi, chỉ khi hợp đồng có lãi quá hạn', () => {
@@ -398,24 +398,41 @@ const fileRow = (over = {}) => ({
   interestPaidUntil: '2026-10-22', principal: 100e6, balance: 100e6, interestRate: 6.6, ...over,
 });
 
-test('save-contract-no-overdue: chỉ toàn quyền; kiểm tra dữ liệu; chưa chạy SQL thì báo rõ; ghi nhật ký; tích rồi bỏ tích', { skip }, async (t) => {
+test('save-contract-no-overdue: mọi tài khoản quản trị bấm được (nhân viên chỉ với khách thuộc thôn / xóm được cấp quyền); kiểm tra dữ liệu; chưa chạy SQL thì báo rõ; ghi nhật ký; tích rồi bỏ tích', { skip }, async (t) => {
   const sim = await createAccountSim();
   t.after(() => sim.teardown());
   sim.addCustomer({ id: 'c1', cccd: '051174000101', name: 'Lê Văn B' });
+  sim.addCustomer({ id: 'c2', cccd: '051174000102', name: 'Trần Thị C', thon: 'Thôn 9' });
   const ct = sim.addContract({ id: 'k1', customer_id: 'c1', code: '429/21', no_overdue_interest: false });
+  const far = sim.addContract({ id: 'k2', customer_id: 'c2', code: '500/21', no_overdue_interest: false });
   const save = (payload, who) => sim.call({ type: 'save-contract-no-overdue', contractId: 'k1', noOverdue: true, ...payload }, who);
   const lastLog = () => sim.tables.activity_log[sim.tables.activity_log.length - 1].description;
-  assert.equal((await save({}, 'a_staff')).status, 403);
+  const outOfScope = await save({ contractId: 'k2' }, 'a_staff');
+  assert.equal(outOfScope.status, 403, 'nhân viên không có quyền với thôn của khách này');
+  assert.match(outOfScope.body.reason, /không có quyền với hợp đồng này/);
+  assert.equal(far.no_overdue_interest, false);
+  assert.equal((await save({ contractId: 'khong-co' }, 'a_staff')).status, 404);
+  assert.equal((await save({ noOverdue: 'true' }, 'a_staff')).status, 400, 'nhân viên cũng bị kiểm tra dữ liệu như toàn quyền');
   assert.equal((await save({ contractId: '' })).status, 400);
   assert.equal((await save({ noOverdue: 'true' })).status, 400);
   assert.equal((await save({ noOverdue: 1 })).status, 400);
   assert.equal((await save({ noOverdue: undefined })).status, 400);
   assert.equal((await save({ contractId: 'khong-co' })).status, 404);
   assert.equal(ct.no_overdue_interest, false, 'các lần bị từ chối không ghi gì');
+  // nhân viên trong phạm vi thôn được cấp quyền: bấm được, nhật ký ghi đúng người bấm
+  const staffOn = await save({}, 'a_staff');
+  assert.equal(staffOn.status, 200, JSON.stringify(staffOn.body));
+  assert.deepEqual(staffOn.body, { ok: true, contract: { id: 'k1', noOverdueInterest: true } });
+  assert.equal(ct.no_overdue_interest, true);
+  assert.deepEqual([sim.tables.activity_log.at(-1).admin_id, sim.tables.activity_log.at(-1).action], ['a_staff', 'save-contract-no-overdue']);
+  assert.equal((await save({ noOverdue: false }, 'a_staff')).status, 200, 'nhân viên bỏ tích được');
+  assert.equal(ct.no_overdue_interest, false);
   const on = await save({});
   assert.deepEqual(on.body, { ok: true, contract: { id: 'k1', noOverdueInterest: true } });
   assert.equal(ct.no_overdue_interest, true);
   assert.match(lastLog(), /Hợp đồng \*\*429\/21\*\* của khách hàng "\*\*Lê Văn B\*\*": tích \*\*Không tính quá hạn\*\*.*tin Zalo OA vẫn tính như thường/);
+  assert.equal((await save({ contractId: 'k2' })).status, 200, 'toàn quyền: mọi hợp đồng');
+  assert.equal(far.no_overdue_interest, true);
   const off = await save({ noOverdue: false });
   assert.deepEqual(off.body, { ok: true, contract: { id: 'k1', noOverdueInterest: false } });
   assert.equal(ct.no_overdue_interest, false);
@@ -436,4 +453,12 @@ test('nhập file không đụng tới ô tích: hợp đồng đã tích vẫn 
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.deepEqual([ct.interest_paid_until, ct.balance], ['2026-11-28', 90e6], 'nhập file đã cập nhật hợp đồng');
   assert.equal(ct.no_overdue_interest, true, 'cờ vẫn còn');
+});
+
+test('ô tích "Không tính quá hạn" dùng quyền riêng canToggleNoOverdue (mọi tài khoản quản trị, không còn chỉ toàn quyền); khách hàng không có quyền', () => {
+  const stateSrc = readFileSync(new URL('../js/state.js', import.meta.url), 'utf8');
+  assert.match(stateSrc, /export function canToggleNoOverdue\(\) \{\s*const session = state && state\.session;\s*return !!session && session\.role === 'admin';\s*\}/);
+  assert.match(customersSource, /function noOverdueHtml\(contract\) \{\s*const on = contract\.noOverdueInterest === true;\s*const canEdit = S\.canToggleNoOverdue\(\);/);
+  assert.ok(!/noOverdueHtml[\s\S]{0,200}S\.canEditRates/.test(customersSource), 'không còn gắn với quyền sửa Bảng lãi suất');
+  assert.equal(S.canToggleNoOverdue(), true, 'phiên quản trị toàn quyền');
 });

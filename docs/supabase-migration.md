@@ -4206,6 +4206,15 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Kiểm chứng**: `tests/contractRatePanel.test.mjs` (danh sách kỳ lãi: ví dụ vay 02/06/2026 6 và 3 tháng, cố định, dòng sắp áp dụng, tắt điều chỉnh, HĐ 100 triệu lãi file 6,69%; `ratePeriods`; dòng Lãi suất theo file; thanh thời hạn: số nhãn, ngày, "?", gộp nhãn khi dày; mã nguồn giấy báo / bản sao / màn hình khách / CSS chỉ từ 900px). Đã chụp thử trên trình duyệt thật ở độ rộng máy tính (1010px) và điện thoại (390px).
 - **Việc cần làm**: không cần SQL, không cần deploy; tải lại trang web để lấy bản 1.0.78.
 
+### 10.170 Ô tích "Không tính quá hạn": mọi tài khoản quản trị (kể cả nhân viên) dùng được (CẦN deploy lại `create-account` — KHÔNG cần SQL; web 1.0.81)
+
+- **Yêu cầu của chủ quỹ**: tất cả user đều bấm được ô tích "Không tính quá hạn" (trước đây chỉ quản trị viên toàn quyền bấm được, nhân viên chỉ thấy ô khi hợp đồng đã tích).
+- **Ứng dụng**: `S.canToggleNoOverdue()` (js/state.js) = phiên đăng nhập quản trị (toàn quyền hoặc nhân viên); `noOverdueHtml` (js/views/admin/customers.js) dùng quyền này thay `canEditRates()` (quyền sửa Bảng lãi suất vẫn chỉ toàn quyền). Khách hàng không vào màn hình này nên không có ô tích.
+- **Máy chủ** (`create-account`, `save-contract-no-overdue`): hành động được đặt **trước cổng "Quản lý User"** nên nhân viên không cần quyền đó. Toàn quyền: mọi hợp đồng. **Nhân viên: chỉ với khách hàng thuộc thôn / xóm được cấp quyền** (cùng cách kiểm tra phạm vi như gửi Zalo tay); ngoài phạm vi trả 403 "Không tìm thấy hợp đồng hoặc bạn không có quyền với hợp đồng này". Kiểm tra dữ liệu, kiểm tra cột SQL (mục 10.161) giữ nguyên; nhật ký hoạt động ghi đúng tài khoản đã bấm.
+- **Không đổi**: ô vẫn chỉ đổi cách tính hiển thị trên ứng dụng (tin Zalo OA và thông báo đẩy vẫn tính như thường); chỉ hiện ở hợp đồng có lãi quá hạn; không cần SQL.
+- **Kiểm chứng**: `tests/overdueRateApplied.test.mjs` (chạy thật `create-account`: nhân viên trong phạm vi tích và bỏ tích được, nhật ký ghi `a_staff`; nhân viên ngoài phạm vi 403 và không ghi gì; kiểm tra dữ liệu áp cho cả nhân viên; toàn quyền mọi hợp đồng; kiểm tra mã nguồn quyền mới).
+- **Việc cần làm**: deploy lại **`create-account`**; tải lại trang web để lấy bản 1.0.81.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

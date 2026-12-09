@@ -2621,6 +2621,30 @@ Deno.serve(async (req) => {
     return json({ ok: true, generalProvision: generalBase * PROVISION_GENERAL_RATE, specificProvision });
   }
 
+  if (body.type === 'save-contract-no-overdue') {
+    // Mọi tài khoản quản trị (kể cả nhân viên) bấm được ô này; nhân viên chỉ với khách hàng thuộc thôn / xóm được cấp quyền
+    const contractId = String(body.contractId || '').trim();
+    if (!contractId) return json({ ok: false, reason: 'Thiếu mã hợp đồng.' }, 400);
+    if (typeof body.noOverdue !== 'boolean') return json({ ok: false, reason: 'Giá trị không hợp lệ.' }, 400);
+    const { data: ct } = await admin.from('contracts').select('*').eq('id', contractId).maybeSingle();
+    if (!ct) return json({ ok: false, reason: 'Không tìm thấy hợp đồng.' }, 404);
+    if (!isSuper) {
+      const { data: cust } = await admin.from('customers').select('thon, xom').eq('id', ct.customer_id).maybeSingle();
+      const allowedThon: string[] = callerAdmin.allowed_thon || [];
+      const allowedXom: string[] = callerAdmin.allowed_xom || [];
+      if (!cust || !(allowedThon.includes(cust.thon) || allowedXom.includes(`${cust.thon}||${cust.xom}`))) {
+        return json({ ok: false, reason: 'Không tìm thấy hợp đồng hoặc bạn không có quyền với hợp đồng này.' }, 403);
+      }
+    }
+    if (!('no_overdue_interest' in ct)) return json({ ok: false, reason: 'Chưa chạy SQL "Không tính quá hạn" trên Supabase (docs mục 10.161).' }, 500);
+    const { error } = await admin.from('contracts').update({ no_overdue_interest: body.noOverdue }).eq('id', contractId);
+    if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
+    const { data: owner } = await admin.from('customers').select('name').eq('id', ct.customer_id).maybeSingle();
+    await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-contract-no-overdue',
+      `Hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${body.noOverdue ? 'tích **Không tính quá hạn** (ứng dụng không tính lãi quá hạn; tin Zalo OA vẫn tính như thường)' : 'bỏ tích Không tính quá hạn'}`);
+    return json({ ok: true, contract: { id: contractId, noOverdueInterest: body.noOverdue } });
+  }
+
   const SUPER_ONLY_TYPES = [
     'update-customer-profile', 'delete-contract', 'import', 'import-supplement', 'update-staff-role',
     'import-preview', 'import-supplement-preview', 'import-history', 'import-history-detail', 'import-rollback',
@@ -2850,22 +2874,6 @@ Deno.serve(async (req) => {
       ...(monthsIn !== undefined ? { months: monthsIn } : {}),
       ...(fixedIn !== undefined ? { fixedMonths: fixedIn, fixedSaved: fixedReady } : {}),
     });
-  }
-
-  if (body.type === 'save-contract-no-overdue') {
-    if (!isSuper) return json({ ok: false, reason: 'Chỉ quản trị viên toàn quyền mới đổi được "Không tính quá hạn".' }, 403);
-    const contractId = String(body.contractId || '').trim();
-    if (!contractId) return json({ ok: false, reason: 'Thiếu mã hợp đồng.' }, 400);
-    if (typeof body.noOverdue !== 'boolean') return json({ ok: false, reason: 'Giá trị không hợp lệ.' }, 400);
-    const { data: ct } = await admin.from('contracts').select('*').eq('id', contractId).maybeSingle();
-    if (!ct) return json({ ok: false, reason: 'Không tìm thấy hợp đồng.' }, 404);
-    if (!('no_overdue_interest' in ct)) return json({ ok: false, reason: 'Chưa chạy SQL "Không tính quá hạn" trên Supabase (docs mục 10.161).' }, 500);
-    const { error } = await admin.from('contracts').update({ no_overdue_interest: body.noOverdue }).eq('id', contractId);
-    if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
-    const { data: owner } = await admin.from('customers').select('name').eq('id', ct.customer_id).maybeSingle();
-    await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-contract-no-overdue',
-      `Hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${body.noOverdue ? 'tích **Không tính quá hạn** (ứng dụng không tính lãi quá hạn; tin Zalo OA vẫn tính như thường)' : 'bỏ tích Không tính quá hạn'}`);
-    return json({ ok: true, contract: { id: contractId, noOverdueInterest: body.noOverdue } });
   }
 
   if (body.type === 'capture-monthly-snapshot') {
