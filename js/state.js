@@ -2089,7 +2089,7 @@ function mapNoteRow(row) {
     id: row.id, customerId: row.customer_id, contractId: row.contract_id || null, text: row.body || '',
     kind: row.kind || 'none', afterDays: row.after_days ?? null, monthlyDay: row.monthly_day ?? null,
     remindOn: row.remind_on || null, amount: row.amount == null ? null : Number(row.amount),
-    visibility: row.visibility === 'me' ? 'me' : 'all', status: row.status === 'done' ? 'done' : 'open',
+    visibility: row.visibility === 'me' ? 'me' : 'all', status: row.status === 'done' ? 'done' : 'open', oaPrincipal: row.zalo_oa === true,
     createdBy: row.created_by || null, createdByName: row.created_by_name || '', createdAt: row.created_at,
     updatedAt: row.updated_at || row.created_at, doneBy: row.done_by || null, doneByName: row.done_by_name || '', doneAt: row.done_at || null,
   };
@@ -2102,6 +2102,7 @@ function mapNoteLogRow(row) {
 function noteFailure(error) {
   const code = String(error?.code || '');
   const msg = String(error?.message || '');
+  if (code === 'PGRST204' || code === '42703' || /zalo_oa/.test(msg)) return { ok: false, reason: 'Chưa thêm cột "Gửi Zalo OA kèm gốc" trên máy chủ. Cần chạy SQL ghi chú gửi OA (docs mục 10.158).' };
   if (code === '42P01' || code === 'PGRST205' || /customer_notes|customer_note_log/.test(msg)) return { ok: false, reason: 'Chưa tạo bảng ghi chú trên máy chủ. Cần chạy SQL ghi chú (docs mục 10.92).' };
   return { ok: false, reason: 'Không lưu được ghi chú, thử lại.' };
 }
@@ -2219,6 +2220,7 @@ export async function saveNote(draft, id = null) {
         id: genId('nt'), customer_id: customer.id, contract_id: clean.contractId, body: clean.text, kind: clean.kind,
         after_days: clean.afterDays, monthly_day: clean.monthlyDay, remind_on: firstRemindOn(plan, today), amount: clean.amount,
         visibility: clean.visibility, status: 'open', created_by: session.id, created_by_name: (admin && admin.name) || 'Quản trị viên',
+        ...(clean.oaPrincipal ? { zalo_oa: true } : {}),
       };
       const { error } = await sb.from('customer_notes').insert(row);
       if (error) return noteFailure(error);
@@ -2234,6 +2236,7 @@ export async function saveNote(draft, id = null) {
     const patch = {
       contract_id: clean.contractId, body: clean.text, kind: clean.kind, after_days: clean.afterDays, monthly_day: clean.monthlyDay,
       remind_on: planChanged(old, clean) ? firstRemindOn(plan, today) : old.remindOn, amount: clean.amount, visibility: clean.visibility, updated_at: nowIso,
+      ...(clean.oaPrincipal !== (old.oaPrincipal === true) ? { zalo_oa: clean.oaPrincipal } : {}),
     };
     const { data, error } = await sb.from('customer_notes').update(patch).eq('id', id).select('id');
     if (error) return noteFailure(error);
@@ -2249,7 +2252,7 @@ export async function saveNote(draft, id = null) {
 function noteToRowShape(n) {
   return {
     id: n.id, customer_id: n.customerId, contract_id: n.contractId, body: n.text, kind: n.kind, after_days: n.afterDays, monthly_day: n.monthlyDay,
-    remind_on: n.remindOn, amount: n.amount, visibility: n.visibility, status: n.status, created_by: n.createdBy, created_by_name: n.createdByName,
+    remind_on: n.remindOn, amount: n.amount, visibility: n.visibility, status: n.status, zalo_oa: n.oaPrincipal === true, created_by: n.createdBy, created_by_name: n.createdByName,
     created_at: n.createdAt, updated_at: n.updatedAt, done_by: n.doneBy, done_by_name: n.doneByName, done_at: n.doneAt,
   };
 }

@@ -782,10 +782,11 @@ async function removeCustomerFromZaloLists(customerId: string): Promise<void> {
 const noZaloCustomerIds = new Set<string>();
 const zaloShrinkLevels: Record<string, number> = {};
 
-async function readAllRows(table: string, columns: string, orderBy: string[]): Promise<{ rows: any[]; error: string | null }> {
+async function readAllRows(table: string, columns: string, orderBy: string[], filter?: (query: any) => any): Promise<{ rows: any[]; error: string | null }> {
   const rows: any[] = [];
   for (let from = 0; ;) {
     let query: any = admin.from(table).select(columns);
+    if (filter) query = filter(query);
     for (const col of orderBy) query = query.order(col, { ascending: true });
     const { data, error } = await query.range(from, from + READ_PAGE_SIZE - 1);
     if (error) return { rows, error: String(error.message || error) };
@@ -1078,6 +1079,47 @@ function zaloPickTemplate(daysLeft: number, org: any): { kind: string; logKind: 
   return { kind, logKind: !specific && legacy ? 'den_han' : kind, templateId: specific || legacy || null, label: over ? 'Quá hạn' : 'Gần đến hạn', due: true, lateInterest };
 }
 
+type ZaloNote = { amount: number; dueIso: string; daysLeft: number };
+
+// Ghi chú "Thu gốc hàng tháng" đã tích "Gửi Zalo OA kèm số gốc cần thu" (docs mục 10.158).
+// notes: các dòng customer_notes (status, kind, amount, remind_on, zalo_oa) của đúng hợp đồng; mainDaysLeft: số ngày còn lại đến hạn của hợp đồng (hoặc kỳ trả gốc).
+// Trả về số gốc cần thu (không quá dư nợ gốc còn lại), ngày và số ngày còn lại của ghi chú gần ngày nhất; null nếu không áp dụng:
+// hợp đồng đã quá hạn, ghi chú đã quá ngày mà chưa bấm "Đã thu", hoặc hợp đồng đến hạn sớm hơn hay cùng ngày với ghi chú (khi đó tin gần đến hạn / quá hạn của hợp đồng vẫn như cũ).
+function zaloNotePick(notes: any[] | null | undefined, balance: unknown, mainDaysLeft: number, todayIso: string): ZaloNote | null {
+  const bal = Math.max(0, Number(balance) || 0);
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!(bal > 0) || !(mainDaysLeft >= 0) || !isoRe.test(todayIso)) return null;
+  const today = Date.parse(`${todayIso}T00:00:00Z`);
+  let best: ZaloNote | null = null;
+  for (const n of notes || []) {
+    if (!n || n.status !== 'open' || n.kind !== 'monthly' || n.zalo_oa !== true) continue;
+    const amount = Number(n.amount);
+    const dueIso = String(n.remind_on || '').slice(0, 10);
+    if (!(amount > 0) || !isoRe.test(dueIso)) continue;
+    const daysLeft = Math.round((Date.parse(`${dueIso}T00:00:00Z`) - today) / 86400000);
+    if (!(daysLeft >= 0) || !(daysLeft < mainDaysLeft)) continue;
+    const pick = { amount: Math.min(amount, bal), dueIso, daysLeft };
+    if (!best || pick.daysLeft < best.daysLeft || (pick.daysLeft === best.daysLeft && pick.amount > best.amount)) best = pick;
+  }
+  return best;
+}
+
+// Chọn mẫu Zalo như zaloPickTemplate; có ghi chú thu gốc thì dùng mẫu Gần đến hạn (chưa có ID mẫu Gần đến hạn thì giữ mẫu thường).
+function zaloPickWithNote(daysLeft: number, org: any, note: ZaloNote | null): { kind: string; logKind: string; templateId: string | null; label: string; due: boolean; lateInterest: boolean; note: ZaloNote | null } {
+  const base = zaloPickTemplate(daysLeft, org);
+  if (!note) return { ...base, note: null };
+  const specific = zaloText(org?.zalo_template_near_due_id);
+  const legacy = zaloText(org?.zalo_template_due_id);
+  const templateId = specific || legacy;
+  if (!templateId) return { ...base, note: null };
+  return { kind: 'gan_den_han', logKind: !specific && legacy ? 'den_han' : 'gan_den_han', templateId, label: 'Gần đến hạn', due: true, lateInterest: base.lateInterest, note };
+}
+
+// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú không phải tất toán.
+function zaloPayVerb(picked: { due: boolean; note?: unknown }): string {
+  return picked.note ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
+}
+
 function zaloOverdueRate(rate: unknown): number {
   return Number((Number(rate) * ZALO_OVERDUE_FACTOR).toFixed(6));
 }
@@ -1185,20 +1227,22 @@ function accruedInterestDue(contract: any, asOf: Date): number {
   }).interest;
 }
 
-function pickZaloTemplate(ct: any, now: Date, orgRow: any) {
+// notes: ghi chú "Thu gốc hàng tháng" đã tích gửi Zalo OA kèm gốc của hợp đồng (docs mục 10.158); có thì dùng mẫu Gần đến hạn với gốc theo ghi chú.
+function pickZaloTemplate(ct: any, now: Date, orgRow: any, notes?: any[]) {
   const daysLeft = zaloDaysToDue(ct, now);
-  return { ...zaloPickTemplate(daysLeft, orgRow), daysLeft };
+  const picked = zaloPickWithNote(daysLeft, orgRow, zaloNotePick(notes, ct.balance, daysLeft, rateIso(now)));
+  return { ...picked, daysLeft: picked.note ? picked.note.daysLeft : daysLeft };
 }
 
-function buildZaloTemplateData(ct: any, customer: { name: string; phone: string }, now: Date, picked: { due: boolean; daysLeft: number; lateInterest: boolean }, hdtdMax: unknown): Record<string, string> {
-  const inst = picked.due ? nextInstallmentInfo(ct, now) : null;
-  const goc = picked.due ? (inst ? inst.next.dueAmount : Number(ct.balance)) : 0;
+function buildZaloTemplateData(ct: any, customer: { name: string; phone: string }, now: Date, picked: { due: boolean; daysLeft: number; lateInterest: boolean; note?: { amount: number; dueIso: string; daysLeft: number } | null }, hdtdMax: unknown): Record<string, string> {
+  const inst = picked.due && !picked.note ? nextInstallmentInfo(ct, now) : null;
+  const goc = picked.note ? picked.note.amount : picked.due ? (inst ? inst.next.dueAmount : Number(ct.balance)) : 0;
   const view = rateView(ct);
   const asOfIso = rateIso(now);
-  const parts = zaloInterestParts({ balance: ct.balance, goc, segments: rateSegments(view, rateCfg, asOfIso), overdueDays: picked.lateInterest ? -picked.daysLeft : 0 });
+  const parts = zaloInterestParts({ balance: ct.balance, goc, segments: rateSegments(view, rateCfg, asOfIso), overdueDays: picked.lateInterest && !picked.note ? -picked.daysLeft : 0 });
   const interest = parts.interest;
   const total = goc + interest;
-  const dueDate = inst ? inst.next.dueDate : ct.due_date;
+  const dueDate = picked.note ? picked.note.dueIso : inst ? inst.next.dueDate : ct.due_date;
   const nameNoDiacritics = stripDiacriticsUpper(customer.name || '');
   return {
     TEN_KHACH_HANG: customer.name || '',
@@ -1207,7 +1251,7 @@ function buildZaloTemplateData(ct: any, customer: { name: string; phone: string 
     LAI_PHAI_TRA: formatVNDZaloTemplate(interest),
     SO_TIEN_CHUYEN_KHOAN: formatVNDZaloTemplate(total),
     NGAY_KE_HOACH: formatDateVN(now.toISOString()),
-    NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${picked.due ? 'TAT TOAN' : 'TRA LAI'} HDTD ${ct.code} ${nameNoDiacritics}`),
+    NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb(picked)} HDTD ${ct.code} ${nameNoDiacritics}`),
     NGAY_DAO_HAN: formatDateVN(dueDate),
     ...zaloExtraData({
       code: ct.code, agreementCode: ct.agreement_code, paidUntilIso: rateIso(rateBonusDays(view) ? ct.disbursed_date : (ct.interest_paid_until || ct.disbursed_date)), asOfIso,
@@ -1282,6 +1326,18 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     autoRead.rows.map((r: any) => [r.contract_id, { kind: r.kind, customDay: r.custom_day, intervalMonths: r.interval_months || 1 }])
   );
 
+  // Ghi chú "Thu gốc hàng tháng" đã tích gửi Zalo OA kèm gốc (docs mục 10.158). Chưa chạy SQL hoặc lỗi đọc thì bỏ qua, tin vẫn gửi như cũ.
+  const notesByContract = new Map<string, any[]>();
+  if (zaloWanted) {
+    const notesRead = await readAllRows('customer_notes', 'contract_id, kind, amount, remind_on, status, zalo_oa', ['id'], (q) => q.eq('status', 'open').eq('zalo_oa', true));
+    if (notesRead.error) console.error('Không đọc được ghi chú thu gốc gửi Zalo (bỏ qua):', notesRead.error);
+    else for (const n of notesRead.rows) {
+      if (!n.contract_id) continue;
+      const list = notesByContract.get(n.contract_id);
+      if (list) list.push(n); else notesByContract.set(n.contract_id, [n]);
+    }
+  }
+
   async function shouldSend(contractId: string, kind: string): Promise<boolean> {
     const { data, error } = await admin.from('notification_log').select('sent_at')
       .eq('contract_id', contractId).eq('kind', kind)
@@ -1333,7 +1389,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     const customer = customerMap.get(ct.customer_id);
     if (!customer || !contractRecipients(ct, customer).length || noZaloCustomerIds.has(ct.customer_id)) return;
     if (!await shouldSendAutoZalo(ct.id, logKind)) return;
-    const picked = pickZaloTemplate(ct, now, orgRow);
+    const picked = pickZaloTemplate(ct, now, orgRow, notesByContract.get(ct.id));
     const kind = picked.logKind;
     if (!picked.templateId) {
       await logZaloNote(ct, customer, null, kind, `Chưa chọn mẫu tin Zalo "${picked.label}" trong Cài đặt nên chưa gửi được`);

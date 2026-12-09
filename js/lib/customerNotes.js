@@ -128,12 +128,18 @@ export function describeFirst(plan, today) {
   return { iso, text: `${weekdayVi(iso)}, ${formatVnDate(iso)}`, inDays: diffDays(today, iso), pushed };
 }
 
+// Ô "Gửi Zalo OA kèm số gốc cần thu" chỉ có nghĩa với ghi chú Hàng tháng gắn một hợp đồng và có số tiền cần thu (docs mục 10.158).
+export function noteOaEligible(plan) {
+  if (!plan || plan.kind !== 'monthly' || !plan.contractId) return false;
+  return Number(String(plan.amount ?? '').replace(/[^\d]/g, '')) > 0;
+}
+
 export function validateDraft(draft) {
   const text = String(draft.text ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return { ok: false, reason: 'Nhập nội dung ghi chú.' };
   if (text.length > NOTE_MAX_LEN) return { ok: false, reason: `Ghi chú tối đa ${NOTE_MAX_LEN} ký tự.` };
   const kind = NOTE_KINDS.includes(draft.kind) ? draft.kind : 'none';
-  const clean = { text, kind, afterDays: null, monthlyDay: null, date: null, amount: null, contractId: draft.contractId || null, visibility: draft.visibility === 'me' ? 'me' : 'all' };
+  const clean = { text, kind, afterDays: null, monthlyDay: null, date: null, amount: null, contractId: draft.contractId || null, visibility: draft.visibility === 'me' ? 'me' : 'all', oaPrincipal: false };
   if (kind === 'after') {
     clean.afterDays = toInt(draft.afterDays, 1, 365);
     if (clean.afterDays === null) return { ok: false, reason: 'Số ngày hẹn từ 1 đến 365.' };
@@ -152,6 +158,7 @@ export function validateDraft(draft) {
     if (!Number.isSafeInteger(amount) || amount > 1e12) return { ok: false, reason: 'Số tiền quá lớn.' };
     clean.amount = amount;
   }
+  clean.oaPrincipal = draft.oaPrincipal === true && noteOaEligible(clean);
   return { ok: true, clean };
 }
 

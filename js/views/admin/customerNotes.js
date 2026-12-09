@@ -6,7 +6,7 @@ import { icon } from '../../icons.js';
 import { escapeHtml, formatVND, formatNumber, formatCompact, initials, colorFor, maskViDate, parseViDate, toDateInputValue } from '../../utils.js';
 import { caretAfterDigits } from '../../lib/dateInput.js';
 import {
-  todayIso, isoOf, noteState, pillLabel, repeatLabel, sortNotes, summarize, dayMonthTile, formatVnDate, weekdayVi, addDaysIso, describeFirst, NOTE_MAX_LEN, MONTHLY_MAX_DAY,
+  todayIso, isoOf, noteState, pillLabel, repeatLabel, sortNotes, summarize, dayMonthTile, formatVnDate, weekdayVi, addDaysIso, describeFirst, noteOaEligible, NOTE_MAX_LEN, MONTHLY_MAX_DAY,
 } from '../../lib/customerNotes.js';
 
 const ic = (n) => icon(n, 'icon-sm');
@@ -77,7 +77,8 @@ function chipsHtml(note) {
   const rep = repeatLabel(note);
   const repIcon = note.kind === 'monthly' ? 'refresh' : 'calendar';
   const vis = note.visibility === 'me' ? 'Chỉ mình tôi' : (note.remindOn ? 'Nhắc mọi nhân viên' : 'Mọi nhân viên thấy');
-  return `<div class="nt-meta">${code ? `<span class="nt-chip">${ic('landmark')}HĐ ${escapeHtml(code)}</span>` : ''}${rep ? `<span class="nt-chip">${ic(repIcon)}${escapeHtml(rep)}</span>` : ''}<span class="nt-chip">${ic('user')}${vis}</span></div>`;
+  const oa = note.oaPrincipal && note.kind === 'monthly' && note.contractId && note.amount ? `<span class="nt-chip oa" title="Tin Zalo OA tự động và gửi tay của hợp đồng này sẽ ghi gốc phải trả theo ghi chú">${ic('message')}Zalo OA · kèm gốc</span>` : '';
+  return `<div class="nt-meta">${code ? `<span class="nt-chip">${ic('landmark')}HĐ ${escapeHtml(code)}</span>` : ''}${rep ? `<span class="nt-chip">${ic(repIcon)}${escapeHtml(rep)}</span>` : ''}<span class="nt-chip">${ic('user')}${vis}</span>${oa}</div>`;
 }
 
 function amountHtml(note) {
@@ -357,6 +358,12 @@ function planHtml(f) {
   return `<div class="nt-two"><div class="nt-f"><label class="nt-lb" for="nf-mday">Ngày trong tháng</label><div class="nt-box"><input id="nf-mday" type="text" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="VD: 5" value="${f.monthlyDay || ''}"><i>/ tháng</i></div></div>${amountFieldHtml(f)}</div>`;
 }
 
+function oaBlockHtml(f) {
+  if (!noteOaEligible({ kind: f.kind, contractId: f.contractId, amount: f.amount })) return '';
+  const amount = formatVND(Number(String(f.amount).replace(/\D/g, '')));
+  return `<label class="nt-oa${f.oa ? ' on' : ''}" for="nf-oa"><input type="checkbox" id="nf-oa"${f.oa ? ' checked' : ''}><span class="cb">${ic('check')}</span><span class="tx"><b>Gửi Zalo OA kèm số gốc cần thu</b><em>Gốc phải trả: <strong>${amount}</strong> + Số tiền lãi</em></span></label>`;
+}
+
 function whenHtml(f, today) {
   if (f.kind === 'none') return '';
   const plan = { kind: f.kind, afterDays: f.afterDays, monthlyDay: f.monthlyDay, date: f.date };
@@ -379,8 +386,8 @@ export function openNoteForm({ customerId, note = null, onSaved, onDeleted }) {
   const today = todayIso();
   const contracts = S.listContractsByCustomer(customerId).filter((ct) => S.effectiveContractStatus(ct) !== 'da_tat_toan' || (note && note.contractId === ct.id));
   const f = note
-    ? { tpl: note.kind === 'monthly' ? 'monthly' : note.kind === 'after' ? 'after' : 'plain', text: note.text, contractId: note.contractId, kind: note.kind, afterDays: note.afterDays, date: note.kind === 'date' ? note.remindOn : '', monthlyDay: note.monthlyDay, amount: note.amount ? String(note.amount) : '', visibility: note.visibility }
-    : { tpl: 'plain', text: '', contractId: null, kind: 'none', afterDays: null, date: '', monthlyDay: null, amount: '', visibility: 'all' };
+    ? { tpl: note.kind === 'monthly' ? 'monthly' : note.kind === 'after' ? 'after' : 'plain', text: note.text, contractId: note.contractId, kind: note.kind, afterDays: note.afterDays, date: note.kind === 'date' ? note.remindOn : '', monthlyDay: note.monthlyDay, amount: note.amount ? String(note.amount) : '', visibility: note.visibility, oa: note.oaPrincipal === true }
+    : { tpl: 'plain', text: '', contractId: null, kind: 'none', afterDays: null, date: '', monthlyDay: null, amount: '', visibility: 'all', oa: false };
   let autoText = '';
   const tplHtml = () => Object.entries(TEMPLATES).map(([id, t]) => `<button type="button" class="${f.tpl === id ? 'on' : ''}" data-nf-tpl="${id}">${ic(t.icon)}${t.label}</button>`).join('');
   const ctHtml = () => `<button type="button" class="${f.contractId ? '' : 'on'}" data-nf-ct="">Cả khách hàng</button>${contracts.map((ct) => `<button type="button" class="${f.contractId === ct.id ? 'on' : ''}" data-nf-ct="${ct.id}">HĐ ${escapeHtml(ct.code)}</button>`).join('')}`;
@@ -397,6 +404,7 @@ export function openNoteForm({ customerId, note = null, onSaved, onDeleted }) {
       <div class="nt-f"><span class="nt-lb">Kiểu nhắc</span><div class="nt-seg" id="nf-kind">${kindHtml()}</div></div>
       <div id="nf-plan">${planHtml(f)}</div>
       <div id="nf-when">${whenHtml(f, today)}</div>
+      <div id="nf-oa-wrap">${oaBlockHtml(f)}</div>
       <div class="nt-f"><span class="nt-lb">Ai thấy ghi chú</span><div class="nt-who" id="nf-who">${whoHtml()}</div></div>
       <p class="nt-err" id="nf-err" hidden></p>
     </form>`,
@@ -407,7 +415,7 @@ export function openNoteForm({ customerId, note = null, onSaved, onDeleted }) {
       const cnt = q('#nf-cnt');
       const err = q('#nf-err');
       const refreshCnt = () => { cnt.textContent = `${text.value.length} / ${NOTE_MAX_LEN} ký tự`; };
-      const refreshWhen = () => { q('#nf-when').innerHTML = whenHtml(f, today); };
+      const refreshWhen = () => { q('#nf-when').innerHTML = whenHtml(f, today); q('#nf-oa-wrap').innerHTML = oaBlockHtml(f); };
       const refreshPlan = () => { q('#nf-plan').innerHTML = planHtml(f); refreshWhen(); };
       const showErr = (msg) => { err.textContent = msg || ''; err.hidden = !msg; };
       refreshCnt();
@@ -481,6 +489,7 @@ export function openNoteForm({ customerId, note = null, onSaved, onDeleted }) {
         }
       });
       sheet.addEventListener('change', (e) => {
+        if (e.target.id === 'nf-oa') { f.oa = e.target.checked; q('#nf-oa-wrap').innerHTML = oaBlockHtml(f); const box = q('#nf-oa'); if (box) box.focus(); return; }
         if (e.target.id !== 'nf-date-native' || !e.target.value) return;
         f.date = e.target.value;
         q('#nf-date').value = dateText(f.date);
@@ -499,7 +508,7 @@ export function openNoteForm({ customerId, note = null, onSaved, onDeleted }) {
         showErr('');
         save.disabled = true;
         save.textContent = 'Đang lưu…';
-        const res = await S.saveNote({ customerId, contractId: f.contractId, text: f.text, kind: f.kind, afterDays: f.afterDays, monthlyDay: f.monthlyDay, date: f.date, amount: f.amount, visibility: f.visibility }, note ? note.id : null);
+        const res = await S.saveNote({ customerId, contractId: f.contractId, text: f.text, kind: f.kind, afterDays: f.afterDays, monthlyDay: f.monthlyDay, date: f.date, amount: f.amount, visibility: f.visibility, oaPrincipal: f.oa }, note ? note.id : null);
         save.disabled = false;
         save.textContent = 'Lưu ghi chú';
         if (!res.ok) { showErr(res.reason || 'Không lưu được ghi chú.'); return; }

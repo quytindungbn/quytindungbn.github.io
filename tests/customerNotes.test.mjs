@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nextMonthlyOn, firstRemindOn, nextAfterDone, noteState, isDue, pillLabel, repeatLabel,
-  sortNotes, summarize, describeFirst, validateDraft, planChanged, addDaysIso, diffDays, weekdayVi, formatVnDate, isIsoDate, firstMonthlyOn,
+  sortNotes, summarize, describeFirst, validateDraft, noteOaEligible, planChanged, addDaysIso, diffDays, weekdayVi, formatVnDate, isIsoDate, firstMonthlyOn,
 } from '../js/lib/customerNotes.js';
 
 const T = '2026-10-26';
@@ -101,10 +101,31 @@ test('validateDraft: nội dung bắt buộc, kiểu nhắc đủ tham số, s�
   assert.equal(validateDraft({ text: 'a', kind: 'monthly', monthlyDay: 30 }).ok, true);
   const r = validateDraft({ text: '  Khách   trả gốc  ', kind: 'monthly', monthlyDay: '5', amount: '2.000.000', contractId: 'ct1', visibility: 'me' });
   assert.equal(r.ok, true);
-  assert.deepEqual(r.clean, { text: 'Khách trả gốc', kind: 'monthly', afterDays: null, monthlyDay: 5, date: null, amount: 2000000, contractId: 'ct1', visibility: 'me' });
+  assert.deepEqual(r.clean, { text: 'Khách trả gốc', kind: 'monthly', afterDays: null, monthlyDay: 5, date: null, amount: 2000000, contractId: 'ct1', visibility: 'me', oaPrincipal: false });
   const p = validateDraft({ text: 'ghi chú thường', kind: 'bậy' });
   assert.equal(p.clean.kind, 'none');
   assert.equal(p.clean.visibility, 'all');
+});
+
+test('Gửi Zalo OA kèm số gốc cần thu: chỉ hợp lệ với ghi chú Hàng tháng gắn một hợp đồng và có số tiền cần thu (docs mục 10.158)', () => {
+  const ok = { kind: 'monthly', contractId: 'ct1', amount: '2.000.000' };
+  assert.equal(noteOaEligible(ok), true);
+  assert.equal(noteOaEligible({ ...ok, amount: 2000000 }), true);
+  assert.equal(noteOaEligible({ ...ok, kind: 'date' }), false);
+  assert.equal(noteOaEligible({ ...ok, kind: 'after' }), false);
+  assert.equal(noteOaEligible({ ...ok, kind: 'none' }), false);
+  assert.equal(noteOaEligible({ ...ok, contractId: null }), false, 'ghi chú của cả khách hàng thì chưa biết hợp đồng nào');
+  assert.equal(noteOaEligible({ ...ok, amount: '' }), false);
+  assert.equal(noteOaEligible({ ...ok, amount: '0' }), false);
+  assert.equal(noteOaEligible({ ...ok, amount: null }), false);
+  assert.equal(noteOaEligible(null), false);
+  const base = { text: 'Thu gốc hàng tháng 2 triệu.', kind: 'monthly', monthlyDay: 23, amount: '2.000.000', contractId: 'ct1' };
+  assert.equal(validateDraft({ ...base, oaPrincipal: true }).clean.oaPrincipal, true);
+  assert.equal(validateDraft({ ...base }).clean.oaPrincipal, false, 'mặc định không tích');
+  assert.equal(validateDraft({ ...base, oaPrincipal: 'true' }).clean.oaPrincipal, false, 'chỉ nhận đúng true');
+  assert.equal(validateDraft({ ...base, oaPrincipal: true, kind: 'date', date: '2026-12-23' }).clean.oaPrincipal, false, 'đổi sang kiểu khác thì tự bỏ tích');
+  assert.equal(validateDraft({ ...base, oaPrincipal: true, contractId: null }).clean.oaPrincipal, false, 'bỏ gắn hợp đồng thì tự bỏ tích');
+  assert.equal(validateDraft({ ...base, oaPrincipal: true, amount: '' }).clean.oaPrincipal, false, 'xóa số tiền thì tự bỏ tích');
 });
 
 test('planChanged: chỉ tính lại ngày nhắc khi đổi kiểu hoặc thông số nhắc', () => {
