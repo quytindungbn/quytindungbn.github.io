@@ -39,7 +39,7 @@ export async function createAccountSim({ source, env = {} } = {}) {
   };
 
   globalThis.__accountSim = {
-    createClient: () => ({ from: (t) => new Query(sim, t) }),
+    createClient: () => ({ from: (t) => new Query(sim, t), rpc: async (name, args) => (sim.rpc ? sim.rpc(name, args) : { data: null, error: { message: `rpc ${name} chưa giả lập` } }) }),
     webpush: { setVapidDetails() {}, async sendNotification() { return { statusCode: 201 }; } },
   };
   globalThis.Deno = { env: { get: (k) => sim.env[k] }, serve: (fn) => { sim.handler = fn; } };

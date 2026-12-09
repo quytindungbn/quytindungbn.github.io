@@ -1605,7 +1605,7 @@ function openCopyFallback(text) {
 
 function contractFormulaMulti(contract, asOf) {
   const bd = S.contractInterestBreakdown(contract, asOf);
-  return S.contractInterestSegments(contract, asOf).length > 1 || hasOverdueLine(bd) || hasWaivedLine(bd) || noOverdueShown(contract);
+  return S.contractInterestSegments(contract, asOf).length > 1 || hasOverdueLine(bd) || hasWaivedLine(bd);
 }
 
 function contractFormulaHtml(contract, asOf, accrued) {
@@ -1626,21 +1626,17 @@ function contractFormulaHtml(contract, asOf, accrued) {
   const segs = S.contractInterestSegments(contract, asOf);
   if (segs.length > 1) {
     const parts = segs.map((x) => `<span class="seg">${x.days} ngày × ${x.rate}%</span>`).join(' + ');
-    return `${formatVND(contract.balance)} × (${parts}) ÷ <span class="seg">365 ngày</span> = <strong>${formatVND(accrued)}</strong>${chip}`;
+    return `${formatVND(contract.balance)} × (${parts}) ÷ <span class="seg">365 ngày</span> = <strong>${formatVND(accrued)}</strong>`;
   }
   const days = segs.length ? segs[0].days : 0;
   const rate = segs.length ? segs[0].rate : S.contractRate(contract, asOf);
-  return `${formatVND(contract.balance)} × ${days} ngày × ${rate}% ÷ 365 ngày = <strong>${formatVND(accrued)}</strong>${chip}`;
-}
-
-function noOverdueShown(contract) {
-  return (Number(contract.balance) || 0) > 0 && (S.canEditRates() || contract.noOverdueInterest === true);
+  return `${formatVND(contract.balance)} × ${days} ngày × ${rate}% ÷ 365 ngày = <strong>${formatVND(accrued)}</strong>`;
 }
 
 function noOverdueHtml(contract) {
-  if (!noOverdueShown(contract)) return '';
   const on = contract.noOverdueInterest === true;
   const canEdit = S.canEditRates();
+  if (!canEdit && !on) return '';
   return `<label class="cv-nood${on ? ' is-on' : ''}${canEdit ? '' : ' is-ro'}" title="Tích để ứng dụng không tính lãi quá hạn của hợp đồng này (chỉ đổi cách tính hiển thị; tin Zalo OA vẫn tính như thường)"><input type="checkbox" id="ct-nood" ${on ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><span class="bx">${icon('check')}</span>Không tính quá hạn</label>`;
 }
 
@@ -2258,7 +2254,7 @@ function openImportModal() {
       <div class="field mt-16">
         <label for="file-input-2" class="fw-700 text-sm">File số 2 — bổ sung số khế ước và phân kỳ trả nợ</label>
         <input type="file" id="file-input-2" accept=".xls,.xlsx"/>
-        <div class="field-hint">Có thể tải sau file số 1 hoặc ở tháng sau. Chỉ cập nhật hợp đồng khớp Số HĐTD; không xóa hợp đồng và không thay dữ liệu chính.</div>
+        <div class="field-hint">Có thể tải sau file số 1 hoặc ở tháng sau. Chỉ bổ sung vào hợp đồng khớp Số HĐTD: số khế ước khác và phân kỳ cho hợp đồng chưa có phân kỳ. Hợp đồng đã có phân kỳ giữ nguyên, không báo; không xóa hợp đồng và không thay dữ liệu chính.</div>
       </div>
       <button class="btn btn-outline btn-block mt-8" id="btn-upload-file-2" disabled>${icon('upload', 'icon-sm')} Bổ sung file số 2</button>
       <div id="supplement-result"></div>
@@ -2383,7 +2379,6 @@ function openImportModal() {
               supplementResultEl.innerHTML = `<div class="card card-pad mt-16" style="background:var(--surface-alt)">
                 <div class="text-sm">✅ Đã bổ sung ${res.updated} hợp đồng.</div>
                 ${res.unmatched ? `<div class="text-sm mt-8">${res.unmatched} Số HĐ không khớp hoặc đã tất toán nên không cập nhật.</div>` : ''}
-                ${res.emptySchedules ? `<div class="text-sm mt-8" style="color:var(--warning)">${res.emptySchedules} dòng trong file số 2 không có số tiền phân kỳ; lịch cũ của những hợp đồng khớp mã đã được xóa.</div>` : ''}
                 ${res.errors.length ? `<div class="text-sm text-danger mt-8">${res.errors.slice(0, 5).map(escapeHtml).join('<br/>')}</div>` : ''}
               </div>`;
               supplementResultEl.insertAdjacentHTML('beforeend', `<div class="mt-8">${importSummaryHtml(res.summary, 'supplement')}${importDetailsHtml(res.details, 'supplement')}</div>`);

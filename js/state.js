@@ -1439,7 +1439,6 @@ export async function importSupplementRows(rawRows, { fileName = '' } = {}) {
   return {
     updated: res.updated || 0, unmatched: res.unmatched || 0, errors: res.errors || [],
     summary: res.summary || null, details: res.details || null, historyId: res.historyId || null,
-    emptySchedules: rows.filter((row) => !Object.keys(row.installmentSchedule).length).length,
   };
 }
 

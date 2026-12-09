@@ -3143,6 +3143,7 @@ Deno.serve(async (req) => {
     }
     const suppDetails = { matched: [] as any[], unchangedContracts: 0, unmatched: [] as any[] };
     const suppSnapshot: any = { kind: 'supplement', updatedContracts: [] as any[] };
+    const applyRows: { code: string; agreementCode: string | null; installmentSchedule: Record<string, number> | null }[] = [];
     const SUPP_FIELDS = { agreement_code: CONTRACT_FIELD_META.agreement_code, installment_schedule: CONTRACT_FIELD_META.installment_schedule };
     for (const row of rows) {
       const sameCode = contractsByCode.get(row.code) || [];
@@ -3154,18 +3155,16 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      if (Object.keys(row.installmentSchedule).length) row.installmentSchedule = mergeInstallmentSchedule(ct.installment_schedule, row.installmentSchedule) || row.installmentSchedule;
-
-      const after = {
-        ...ct,
-        agreement_code: row.agreementCode || ct.agreement_code || ct.code,
-        installment_schedule: Object.keys(row.installmentSchedule).length ? row.installmentSchedule : null,
-      };
-      const changes = diffFields(SUPP_FIELDS, ct, after);
+      const hasPlan = !!ct.installment_schedule && typeof ct.installment_schedule === 'object' && Object.keys(ct.installment_schedule).length > 0;
+      const addPlan = !hasPlan && Object.keys(row.installmentSchedule).length ? row.installmentSchedule : null;
+      const addAgreement = row.agreementCode && row.agreementCode !== (ct.agreement_code || ct.code) ? row.agreementCode : null;
+      const after = { ...ct, agreement_code: addAgreement || ct.agreement_code, installment_schedule: addPlan || ct.installment_schedule };
+      const changes = addPlan || addAgreement ? diffFields(SUPP_FIELDS, ct, after) : [];
       if (!changes.length) { suppDetails.unchangedContracts++; continue; }
       const owner = ownerById.get(ct.customer_id) || {};
       suppDetails.matched.push({ code: ct.code, name: owner.name || '', cccd: owner.cccd || '', changes });
       suppSnapshot.updatedContracts.push(pickCols(ct, CONTRACT_WRITE_COLS));
+      applyRows.push({ code: ct.code, agreementCode: addAgreement, installmentSchedule: addPlan });
     }
     const suppSummary = {
       fileRows: rows.length, matched: suppDetails.matched.length + suppDetails.unchangedContracts,
@@ -3175,10 +3174,10 @@ Deno.serve(async (req) => {
     const historyNotReady = await importHistoryReady();
     if (historyNotReady) return json({ ok: false, reason: historyNotReady }, 500);
 
-    const { data, error } = await admin.rpc('apply_contract_supplement', { p_rows: rows });
+    const { data, error } = applyRows.length ? await admin.rpc('apply_contract_supplement', { p_rows: applyRows }) : { data: { updated: 0 }, error: null };
     if (error) return json({ ok: false, reason: `Không lưu được file bổ sung: ${error.message}` }, 500);
     const updated = Number(data?.updated) || 0;
-    const unmatched = Number(data?.unmatched) || 0;
+    const unmatched = suppDetails.unmatched.length + Math.max(0, applyRows.length - updated);
     const [, savedSupp] = await Promise.all([
       logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'import-supplement',
         `Bổ sung khế ước và phân kỳ: **${updated} hợp đồng**${unmatched ? `, **${unmatched} dòng** không khớp hoặc đã tất toán` : ''}`),

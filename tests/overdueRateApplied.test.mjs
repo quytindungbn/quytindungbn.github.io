@@ -33,6 +33,7 @@ const DEC9 = new Date(2026, 11, 9);
 const hand = (balance, parts) => Math.round((balance * parts.reduce((sum, [days, rate]) => sum + days * rate, 0)) / 36500 / 1000) * 1000;
 const IN_TERM = hand(429e6, [[225, 8.8], [366, 9.13]]);
 const LATE = hand(429e6, [[901, 13.69]]);
+const plainOf = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const txt = (html) => html.replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('hợp đồng đã áp lãi suất quá hạn: tự nhận diện bằng Bảng lãi suất, các kỳ trong hạn theo bảng, 901 ngày quá hạn theo lãi trong file (không nhân thêm 150%)', () => {
@@ -150,15 +151,19 @@ const formulaFns = (canEdit) => new Function('S', 'formatVND', 'formatDate', 'to
   { ...S, canEditRates: () => canEdit }, formatVND, formatDate, toDateInputValue, hasOverdueLine, hasWaivedLine, isoAddDays, breakdownLines, breakdownTermText, icon,
 );
 
-test('màn hình hợp đồng: ô tích nằm ngay sau số tiền của dòng Lãi quá hạn; chưa quá hạn thì nằm sau số tiền của công thức một dòng', () => {
+test('màn hình hợp đồng: ô tích nằm ngay sau số tiền của dòng Lãi quá hạn; hợp đồng không có lãi quá hạn thì không có ô', () => {
   const fns = formulaFns(true);
   const over = fns.contractFormulaHtml(BIG, DEC9, S.accruedInterest(BIG, DEC9));
   assert.match(txt(over), /Lãi quá hạn \(901 ngày từ 22\/06\/2024, đã áp lãi suất quá hạn\) 429\.000\.000 ₫ × 901 ngày × 13\.69% ÷ 365 ngày = 144\.975\.000 ₫ Không tính quá hạn Tổng lãi = 207\.522\.000 ₫/);
   assert.match(over, /<strong>144\.975\.000 ₫<\/strong><label class="cv-nood"/, 'khung nằm liền sau số tiền');
   assert.equal((over.match(/id="ct-nood"/g) || []).length, 1);
   const calm = { ...BIG, dueDate: '2030-01-01', interestRate: 9.13 };
-  assert.match(fns.contractFormulaHtml(calm, DEC9, S.accruedInterest(calm, DEC9)), /<strong>[\d.]+ ₫<\/strong><label class="cv-nood"/);
-  assert.equal(fns.contractFormulaMulti(calm, DEC9), true, 'có ô tích thì cho xuống dòng, không thu nhỏ chữ');
+  const flat = { ...calm, interestPaidUntil: '2026-11-20' };
+  for (const ct of [calm, flat, { ...BIG, balance: 0 }, { ...BIG, noOverdueInterest: true, dueDate: '2030-01-01', interestRate: 9.13 }]) {
+    assert.ok(!fns.contractFormulaHtml(ct, DEC9, S.accruedInterest(ct, DEC9)).includes('cv-nood'), 'chưa quá hạn, đã tất toán: không có ô tích');
+  }
+  assert.equal(fns.contractFormulaMulti(flat, DEC9), false, 'một dòng, một giai đoạn: vẫn thu nhỏ chữ cho vừa như cũ');
+  assert.equal(plainOf(fns.contractFormulaHtml(flat, DEC9, S.accruedInterest(flat, DEC9))), `429.000.000 ₫ × 19 ngày × 9.13% ÷ 365 ngày = ${formatVND(hand(429e6, [[19, 9.13]]))}`);
 });
 
 test('ô tích đã tích: số tiền lãi quá hạn gạch ngang, tổng lãi chỉ còn lãi trong hạn, khung xanh có dấu tích', () => {
@@ -171,7 +176,7 @@ test('ô tích đã tích: số tiền lãi quá hạn gạch ngang, tổng lãi
   assert.match(html, /<input type="checkbox" id="ct-nood" checked >/);
 });
 
-test('quyền: chỉ quản trị toàn quyền bấm được; nhân viên chỉ xem thấy ô khi đã tích (không bấm được), chưa tích thì không có ô; hợp đồng đã tất toán không có ô', () => {
+test('quyền: chỉ quản trị toàn quyền bấm được; nhân viên chỉ xem thấy ô khi đã tích (không bấm được), chưa tích thì không có ô', () => {
   assert.equal(formulaFns(false).noOverdueHtml(BIG), '');
   const ro = formulaFns(false).noOverdueHtml({ ...BIG, noOverdueInterest: true });
   assert.match(ro, /class="cv-nood is-on is-ro"/);
@@ -179,7 +184,6 @@ test('quyền: chỉ quản trị toàn quyền bấm được; nhân viên ch�
   const edit = formulaFns(true).noOverdueHtml(BIG);
   assert.match(edit, /class="cv-nood"/);
   assert.doesNotMatch(edit, /disabled|checked/);
-  assert.equal(formulaFns(true).noOverdueHtml({ ...BIG, balance: 0 }), '');
   assert.match(edit, /Không tính quá hạn<\/label>$/);
   assert.match(edit, /tin Zalo OA vẫn tính như thường/);
 });
