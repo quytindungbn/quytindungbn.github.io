@@ -30,12 +30,20 @@ const SEG_MIN_LABEL = 7; // % chiều rộng thanh tối thiểu để ghi lãi 
 const SEG_MIN_DATE = 11; // % khoảng cách tối thiểu giữa hai ngày ghi dưới thanh
 
 // Thanh thời hạn trên máy tính (từ 900px): ghi lãi suất trên từng đoạn và ngày ngay điểm đổi lãi. Điện thoại / máy tính bảng giữ nguyên
-// (CSS ẩn các phần này). Trả về '' khi hợp đồng không có mốc điều chỉnh nào.
+// (CSS ẩn các phần này). Hợp đồng chỉ có MỘT mức lãi suất cho cả kỳ hạn (không có mốc điều chỉnh, tắt điều chỉnh, sổ tiết kiệm...)
+// thì ghi mức đó chính giữa phía trên cả thanh; không có kỳ hạn hợp lệ thì trả về ''.
 export function termSegmentsHtml(contract) {
-  const periods = ratePeriods(contract, S.getRateConfig(), rateIso(new Date()));
-  if (periods.length < 2) return '';
+  const today = rateIso(new Date());
+  const periods = ratePeriods(contract, S.getRateConfig(), today);
   const start = rateIso(contract.disbursedDate);
   const end = rateIso(contract.dueDate);
+  if (!start || !end || end <= start) return '';
+  if (periods.length < 2) {
+    const rate = periods.length ? periods[0].rate : Number(contract.interestRate);
+    if (!(rate > 0)) return '';
+    const current = periods.length ? periods[0].current : start <= today && today <= end;
+    return `<span class="sg${current ? ' now' : ''}" style="left:0%;width:100%">${rate}%</span>`;
+  }
   const ms = (iso) => Date.parse(`${iso}T00:00:00Z`);
   const pct = (iso) => Math.max(0, Math.min(100, ((ms(iso) - ms(start)) / (ms(end) - ms(start))) * 100));
   const keyOf = (p) => (p.known ? String(p.rate) : '?');

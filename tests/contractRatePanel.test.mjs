@@ -180,7 +180,7 @@ test('dòng "Lãi suất" luôn hiện lãi như file đã tải lên (6,69%), d
   assert.doesNotMatch(row, /10\.95/);
 });
 
-test('thanh thời hạn máy tính: lãi trên từng đoạn, ngày ngay điểm đổi lãi; chưa biết mức thì ?; đủ chỗ thì mỗi đoạn một nhãn', (t) => {
+test('thanh thời hạn máy tính: lãi trên từng đoạn, ngày ngay điểm đổi lãi; chưa biết mức thì ?; đủ chỗ thì mỗi đoạn một nhãn; chỉ một mức lãi thì ghi trên cả thanh', (t) => {
   mock.timers.enable({ apis: ['Date'], now: day('2026-12-09') });
   t.after(() => mock.timers.reset());
   const rows = [['2024-07-16', 10.83], ['2026-05-01', 10.95]];
@@ -202,9 +202,17 @@ test('thanh thời hạn máy tính: lãi trên từng đoạn, ngày ngay đi�
   const changed = views([['2024-07-16', 10.83], ['2026-02-24', 10.95]]).termSegmentsHtml({ ...c602, interestRate: 10.83, disbursedDate: '2026-02-12', dueDate: '2027-02-12', interestPaidUntil: '2026-02-12' });
   assert.deepEqual(labels(changed).map((l) => l.text), ['10.83%', '10.95%']);
   assert.deepEqual(dates(changed), ['12/08/2026']);
-  // không có mốc nào (hạn ngắn hơn một kỳ) hoặc tắt điều chỉnh: không chia đoạn
-  assert.equal(views(rows).termSegmentsHtml({ ...c602, dueDate: '2026-11-02' }), '');
-  assert.equal(views(rows).termSegmentsHtml({ ...c602, rateAdjustOff: true }), '');
+  // chỉ MỘT mức lãi cho cả kỳ hạn (hạn ngắn hơn một kỳ, tắt điều chỉnh, sổ tiết kiệm): ghi mức đó chính giữa phía trên cả thanh, không dấu mốc / ngày
+  const one = (html) => [...html.matchAll(/<span class="sg([^"]*)" style="left:0%;width:100%">([^<]*)<\/span>/g)].map((m) => [m[2], m[1].trim()]);
+  const short = views(rows).termSegmentsHtml({ ...c602, dueDate: '2026-11-02' });
+  assert.deepEqual(one(short), [['10.95%', '']], 'hạn ngắn hơn một kỳ: một nhãn; đã quá hạn nên không tô trắng');
+  assert.equal(marks(short).length + dates(short).length, 0);
+  const off = views(rows).termSegmentsHtml({ ...c602, rateAdjustOff: true, interestRate: 6.69 });
+  assert.deepEqual(one(off), [['6.69%', 'now']], 'tắt điều chỉnh: lãi trong file, đang trong kỳ hạn nên tô trắng');
+  assert.deepEqual(one(views(rows).termSegmentsHtml({ ...c602, hasCollateral: true, collateralType: '06' })), [['10.95%', 'now']], 'sổ tiết kiệm');
+  // không có kỳ hạn hợp lệ hoặc không có lãi suất: không ghi gì
+  assert.equal(views(rows).termSegmentsHtml({ ...c602, dueDate: '2026-06-02' }), '');
+  assert.equal(views(rows).termSegmentsHtml({ ...c602, interestRate: 0, rateAdjustOff: true }), '');
   // hợp đồng dài, kỳ ngắn: đoạn quá hẹp thì gộp các đoạn liền nhau cùng mức, ngày chỉ ghi khi đủ chỗ
   const dense = views(rows).termSegmentsHtml({ ...c602, dueDate: '2031-06-02', rateAdjustMonths: 3 });
   assert.ok(labels(dense).length < 5, 'gộp nhãn');
