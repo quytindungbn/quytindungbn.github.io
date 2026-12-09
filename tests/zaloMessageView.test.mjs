@@ -92,8 +92,8 @@ test('gửi tự động: tin gửi lỗi vẫn lưu nội dung định gửi; d
   await sim.invoke();
   const failed = sim.tables.zalo_send_log.find((r) => r.contract_id === 'k1');
   assert.equal(failed.status, 'error');
-  assert.deepEqual(sim.zalo.calls.map((c) => c.data.SO_DU), ['50.000.000', '50000000'], 'Zalo từ chối: thử thêm một lần với số dư gốc chữ số thuần');
-  assert.deepEqual(failed.template_data, sim.zalo.calls[sim.zalo.calls.length - 1].data, 'nhật ký lưu nội dung của lần gửi cuối');
+  assert.equal(sim.zalo.calls.length, 1, 'mẫu Quá hạn / Đến hạn giữ chữ số thuần như trước: không thử dấu chấm');
+  assert.deepEqual(failed.template_data, sim.zalo.calls[0].data);
 
   const none = await newSim(t);
   none.tables.orgs[0].zalo_template_due_id = null;

@@ -904,7 +904,7 @@ async function sendZaloTemplate(opts: {
         signal: AbortSignal.timeout(ZALO_FETCH_TIMEOUT_MS),
       });
       return await res.json();
-    }, opts.templateData, zaloLearnedFor(opts.templateId), isZaloNoAccountError);
+    }, opts.templateData, zaloLearnedFor(opts.templateId), isZaloNoAccountError, zaloDottedKeys(opts.kind));
     if (outcome.ok) status = 'success';
     else if (outcome.noAccount) { errorMessage = ZALO_NO_ACCOUNT_MESSAGE; noAccount = true; console.error('SĐT không có Zalo:', outcome.resp); }
     else { errorMessage = outcome.resp?.message || JSON.stringify(outcome.resp); console.error('Lỗi gửi tin Zalo:', outcome.resp); }
@@ -1203,16 +1203,22 @@ function zaloFitValue(name: string, value: unknown, level: number): string {
 // Ô số dư nợ gốc gửi sẵn dạng 3.000.000: ô loại chữ của Zalo hiện đúng như gửi. Ô loại số/tiền của Zalo tự chấm nghìn và chỉ nhận chữ số
 // nên sẽ từ chối: khi đó gửi lại chữ số thuần (bậc 1) và nhớ bậc đó cho mẫu này, nhưng chỉ nhớ khi gửi lại được.
 const ZALO_DOTTED_KEYS = ['SO_DU'];
+// Chỉ mẫu Báo lãi gửi sẵn dạng 3.000.000. Mẫu Gần đến hạn / Quá hạn / Đến hạn (kể cả tin kèm ghi chú thu gốc) đã hiện đúng nên giữ chữ số thuần như trước.
+const ZALO_DOTTED_KINDS = ['lai_hang_thang'];
 const ZALO_NOT_FORMAT = /token|expire|quota|rate.?limit|too\s+many|balance|insufficient|permission|unauthori[sz]ed|forbidden|not\s+approved|blocked|refus|consent|interact|follow/i;
 
 function zaloDotted(value: string): string {
   return /^\d{4,}$/.test(value) ? value.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : value;
 }
 
-function zaloFitData(data: Record<string, string>, levels: Record<string, number>): Record<string, string> {
+function zaloDottedKeys(kind: string): string[] {
+  return ZALO_DOTTED_KINDS.includes(kind) ? ZALO_DOTTED_KEYS : [];
+}
+
+function zaloFitData(data: Record<string, string>, levels: Record<string, number>, dotted: string[] = []): Record<string, string> {
   const out: Record<string, string> = { ...data };
   for (const name of Object.keys(levels)) if (typeof out[name] === 'string') out[name] = zaloFitValue(name, out[name], levels[name]);
-  for (const name of ZALO_DOTTED_KEYS) if (typeof out[name] === 'string' && !levels[name]) out[name] = zaloDotted(out[name]);
+  for (const name of dotted) if (typeof out[name] === 'string' && !levels[name]) out[name] = zaloDotted(out[name]);
   return out;
 }
 
@@ -1231,10 +1237,10 @@ function zaloShrinkNext(data: Record<string, string>, levels: Record<string, num
 }
 
 // Zalo từ chối mà chưa rút gọn được ô nào: thử gửi lại số dư nợ gốc dạng chữ số thuần. Bỏ qua khi Zalo chỉ kêu ô KHÁC quá dài hoặc lỗi rõ ràng không phải do định dạng (token, hạn mức, quyền...).
-function zaloPlainNext(data: Record<string, string>, levels: Record<string, number>, message: unknown): Record<string, number> | null {
+function zaloPlainNext(data: Record<string, string>, levels: Record<string, number>, message: unknown, dotted: string[] = []): Record<string, number> | null {
   const text = String(message ?? '');
   const length = /max(imum)?\s*length|too\s+long/i.test(text);
-  for (const name of ZALO_DOTTED_KEYS) {
+  for (const name of dotted) {
     if (typeof data[name] !== 'string' || levels[name] || zaloDotted(data[name]) === data[name]) continue;
     if (!text.includes(name) && (length || ZALO_NOT_FORMAT.test(text))) continue;
     return { [name]: 1 };
@@ -1249,10 +1255,11 @@ async function zaloSendFitted(
   templateData: Record<string, string>,
   learned: Record<string, number>,
   isNoAccount: (resp: any) => boolean,
+  dotted: string[] = [],
 ): Promise<{ ok: boolean; noAccount: boolean; resp: any }> {
   let tentative: Record<string, number> = {};
   let levels: Record<string, number> = { ...learned };
-  let data = zaloFitData(templateData, levels);
+  let data = zaloFitData(templateData, levels, dotted);
   for (let tries = 0; ; tries++) {
     const resp = await post(data);
     if (resp && resp.error === 0) {
@@ -1266,13 +1273,13 @@ async function zaloSendFitted(
       for (const [name, level] of Object.entries(shrunk)) if (level !== (levels[name] || 0)) learned[name] = Math.max(learned[name] || 0, level);
       console.error('Zalo báo ô vượt độ dài, rút gọn rồi gửi lại:', resp && resp.message);
     } else {
-      const plain = room ? zaloPlainNext(templateData, levels, resp && resp.message) : null;
+      const plain = room ? zaloPlainNext(templateData, levels, resp && resp.message, dotted) : null;
       if (!plain) return { ok: false, noAccount: false, resp };
       tentative = { ...tentative, ...plain };
       console.error('Zalo từ chối, thử gửi lại số dư nợ gốc dạng chữ số thuần:', resp && resp.message);
     }
     levels = { ...learned, ...tentative };
-    data = zaloFitData(templateData, levels);
+    data = zaloFitData(templateData, levels, dotted);
   }
 }
 // </zalo-core>
