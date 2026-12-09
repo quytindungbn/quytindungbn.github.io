@@ -3738,6 +3738,11 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rp.done .rp-ic { background: #d3ebe0; color: #17614f; }
 .rp.done .rp-hd strong { color: #0f4f40; }
 .cv-fx.multi { white-space: normal; }
+.cv-fx .fxl { display: block; }
+.cv-fx .fxl + .fxl { margin-top: 3px; }
+.cv-fx .fxl em { font-style: normal; font-weight: 700; color: var(--cd-gold); margin-right: 4px; }
+.cv-fx .fxl em small { font: 500 11.5px/1 var(--lux-sans); color: var(--text-muted); }
+.cv-fx .fxt { padding-top: 3px; border-top: 1px dashed rgba(138, 106, 34, .35); }
 .cv-fx .seg { white-space: nowrap; }
 @media (max-width: 640px) {
   .rr-chip .lg { display: none; }

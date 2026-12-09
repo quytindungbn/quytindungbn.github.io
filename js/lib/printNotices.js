@@ -1,6 +1,7 @@
 import { formatDate, formatVND, escapeHtml } from '../utils.js';
 import { asciiOnly, buildVietQrPayload, vietQrSvg } from './vietQrLocal.js';
 import { transferContent } from './transferContent.js';
+import { hasOverdueLine } from './interestBreakdown.js';
 
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 const UNITS = ['', 'nghìn', 'triệu', 'tỷ'];
@@ -98,7 +99,7 @@ function paymentCardHtml(pay, org) {
   return `<aside class="pay">${qr}<div class="info"><h3>QUÉT MÃ ĐỂ THANH TOÁN</h3><dl>${rows}</dl></div></aside>`;
 }
 
-export function buildNoticeHtml({ type, contract, customer, org, interest, rate, asOf = new Date(), logoUrl = '' }) {
+export function buildNoticeHtml({ type, contract, customer, org, interest, rate, asOf = new Date(), logoUrl = '', breakdown = null }) {
   if (!['interest', 'due'].includes(type) || !contract || !customer) throw new Error('Thiếu dữ liệu giấy báo');
   const name = h(customer.name || '');
   const address = h(customer.address || [customer.xom, customer.thon, customer.tinh].filter(Boolean).join(', ') || '........................................................');
@@ -120,14 +121,17 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
     <div><span>Dư nợ hiện tại</span><strong>${h(formatVND(loanBalance))}</strong></div>
     <div><span>Ngày đến hạn HĐ</span><strong>${h(formatDate(contract.dueDate))}</strong></div>
     <div><span>Lãi suất</span><strong>${rateText}</strong></div>`;
+  const lateLines = hasOverdueLine(breakdown) ? `${breakdown.inTermInterest > 0 ? `
+      <div class="line"><span>Lãi trong hạn</span><i></i><strong>${h(formatVND(breakdown.inTermInterest))}</strong></div>` : ''}
+      <div class="line"><span>Lãi quá hạn (${h(breakdown.overdueDays)} ngày, 150% lãi suất trong hạn)</span><i></i><strong>${h(formatVND(breakdown.overdueInterest))}</strong></div>` : '';
   const amountRows = type === 'due' ? `
     <section class="statement">
-      <div class="line"><span>Nợ gốc còn phải trả</span><i></i><strong>${h(formatVND(loanBalance))}</strong></div>
+      <div class="line"><span>Nợ gốc còn phải trả</span><i></i><strong>${h(formatVND(loanBalance))}</strong></div>${lateLines}
       <div class="line"><span>Lãi tạm tính đến ngày ${h(date)}</span><i></i><strong>${h(formatVND(accrued))}</strong></div>
       <div class="line total"><span>Tổng gốc và lãi tạm tính</span><i></i><strong>${h(formatVND(amount))}</strong></div>
       <div class="line words"><strong>Bằng chữ: <em>${h(amountInWords(amount))}.</em></strong></div>
     </section>` : `
-    <section class="statement single">
+    <section class="statement single">${lateLines}
       <div class="line total"><span>Lãi tạm tính đến ngày ${h(date)}</span><i></i><strong>${h(formatVND(accrued))}</strong></div>
       <div class="line words"><strong>Bằng chữ: <em>${h(amountInWords(accrued))}.</em></strong></div>
     </section>`;

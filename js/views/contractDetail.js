@@ -4,7 +4,8 @@ import { pageHeader, bindHeaderActions } from '../components/shell.js';
 import { installmentNextBoxHtml, bindInstallmentNextBox } from '../components/ui.js';
 import { cwChip, cwTermPercent } from '../components/customerHero.js';
 import { openModal } from '../components/modal.js';
-import { formatVND, formatDate, formatNumber, stripDiacritics, debounce, escapeHtml } from '../utils.js';
+import { formatVND, formatDate, formatNumber, stripDiacritics, debounce, escapeHtml, toDateInputValue } from '../utils.js';
+import { breakdownLines, breakdownTermText, hasOverdueLine, isoAddDays } from '../lib/interestBreakdown.js';
 import { toast } from '../components/toast.js';
 import { drawVietQrCard, drawVietQrCompact } from '../lib/vietQrLocal.js';
 import { transferContent } from '../lib/transferContent.js';
@@ -30,6 +31,11 @@ export function render(contentEl, filterEl, params) {
   const formulaText = segs.length > 1
     ? `${formatVND(contract.balance)} × (${segs.map((x) => `${x.days} ngày × ${x.rate}%`).join(' + ')}) ÷ 365 ngày`
     : `${formatVND(contract.balance)} × ${interestDays} ngày × ${rateNow}%/năm ÷ 365`;
+  const breakdown = S.contractInterestBreakdown(contract);
+  const overdueFrom = isoAddDays(toDateInputValue(new Date()), 1 - breakdown.overdueDays);
+  const formulaHtml = hasOverdueLine(breakdown)
+    ? breakdownLines(breakdown).map((line) => `<p><b>${line.kind === 'overdue' ? `Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}, 150% lãi suất)` : 'Lãi trong hạn'}:</b> ${line.terms.map((term) => breakdownTermText(term, { money: formatVND })).join(' + ')} = ${formatVND(line.amount)}</p>`).join('')
+    : `<p>(${formulaText})</p>`;
   const canPay = S.effectiveContractStatus(contract) !== 'da_tat_toan';
   const row = (label, value) => `<div class="cw-sl"><span>${label}</span><b>${value}</b></div>`;
   const alertHtml = canPay && info.source !== 'installment'
@@ -67,7 +73,7 @@ export function render(contentEl, filterEl, params) {
         ${canPay ? `
         <section class="cw-intp">
           <div class="row"><span>Lãi đến nay</span><strong>${formatVND(accrued)}</strong></div>
-          <p>(${formulaText})</p>
+          ${formulaHtml}
           ${alertHtml}
         </section>
         <div class="cw-act a1"><button type="button" class="cw-btn pri" id="btn-thanh-toan">${icon('wallet', 'icon-sm')} Thanh toán</button></div>

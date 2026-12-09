@@ -1170,6 +1170,21 @@ function zaloDaysToDue(contract: any, asOf: Date): number {
   return inst ? Math.min(main, inst.next.daysLeft) : main;
 }
 
+// Lãi đến nay gồm cả lãi quá hạn (150% lãi suất từ ngày sau ngày đến hạn, chỉ trên gốc của kỳ quá hạn): cùng cách tính với màn hình ứng dụng và tin Zalo.
+// Chưa quá hạn thì giữ nguyên accruedInterest. Báo cáo dự thu (interestReceivable) vẫn dùng accruedInterest, chỉ tính lãi trong hạn.
+function accruedInterestDue(contract: any, asOf: Date): number {
+  if (effectiveStatus(contract, asOf) === 'da_tat_toan') return 0;
+  const daysLeft = zaloDaysToDue(contract, asOf);
+  if (!(daysLeft < 0)) return accruedInterest(contract, asOf);
+  const inst = nextInstallmentInfo(contract, asOf);
+  return zaloInterestParts({
+    balance: contract.balance,
+    goc: inst ? inst.next.dueAmount : Number(contract.balance),
+    segments: rateSegments(rateView(contract), rateCfg, rateIso(asOf)),
+    overdueDays: -daysLeft,
+  }).interest;
+}
+
 function pickZaloTemplate(ct: any, now: Date, orgRow: any) {
   const daysLeft = zaloDaysToDue(ct, now);
   return { ...zaloPickTemplate(daysLeft, orgRow), daysLeft };
@@ -1350,7 +1365,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
         const tokens = {
           Ten_KH: custName, Ma_HD: ct.code,
           So_tien_goc: formatVNDBold(Number(ct.balance)),
-          So_tien_lai: formatVNDBold(accruedInterest(ct, now)),
+          So_tien_lai: formatVNDBold(accruedInterestDue(ct, now)),
           So_du: formatVNDBold(Number(ct.balance)),
           Ngay_dao_han: formatDateVNBold(ct.due_date),
           Ten_quy: shortName,
@@ -1386,7 +1401,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
         const tokens = {
           Ten_KH: custName, Ma_HD: ct.code,
           So_tien_goc: formatVNDBold(goc),
-          So_tien_lai: formatVNDBold(accruedInterest(ct, now)),
+          So_tien_lai: formatVNDBold(accruedInterestDue(ct, now)),
           So_du: formatVNDBold(Number(ct.balance)),
           Ngay_dao_han: formatDateVNBold(dueDateForMsg),
           Ten_quy: shortName,

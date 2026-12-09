@@ -3,6 +3,7 @@ import { describeOrgPatch, describeSearch, clipLabel } from './lib/activityLabel
 import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
+import { overdueInfoOf, interestBreakdown } from './lib/interestBreakdown.js';
 import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
@@ -338,12 +339,26 @@ export function interestDaysAccrued(contract, asOf = new Date()) {
 
 export function getRateConfig() { return (state && state.rateConfig) || null; }
 
-export function accruedInterest(contract, asOf = new Date()) {
-  if (effectiveContractStatus(contract, asOf) === 'da_tat_toan') return 0;
-  return interestAmount(contract, getRateConfig(), asOf);
+function contractOverdueInfo(contract, asOf) {
+  const inst = nextInstallmentInfo(contract, asOf);
+  return overdueInfoOf({ balance: contract.balance, mainDaysLeft: daysBetween(asOf, new Date(contract.dueDate)), installment: inst ? inst.next : null });
 }
 
 export function contractInterestSegments(contract, asOf = new Date()) { return interestSegments(contract, getRateConfig(), asOf); }
+
+export function contractInterestBreakdown(contract, asOf = new Date()) {
+  const info = contractOverdueInfo(contract, asOf);
+  return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays });
+}
+
+export function accruedInterest(contract, asOf = new Date(), { overdue = true } = {}) {
+  if (effectiveContractStatus(contract, asOf) === 'da_tat_toan') return 0;
+  const plain = interestAmount(contract, getRateConfig(), asOf);
+  if (!overdue) return plain;
+  const info = contractOverdueInfo(contract, asOf);
+  if (!(info.overdueDays > 0)) return plain;
+  return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays }).interest;
+}
 export function contractRate(contract, asOf = new Date()) { return currentRate(contract, getRateConfig(), asOf); }
 export function contractRateChip(contract, asOf = new Date()) { return rateChip(contract, getRateConfig(), asOf); }
 
@@ -460,7 +475,7 @@ export function debtGroupSummary(contracts, asOf = new Date()) {
     const balance = Number(ct.balance) || 0;
     groupBalances[g] += balance;
     totalBalance += balance;
-    if (g === 1) interestReceivable += accruedInterest(ct, asOf);
+    if (g === 1) interestReceivable += accruedInterest(ct, asOf, { overdue: false });
   }
   const badDebtBalance = groupBalances[3] + groupBalances[4] + groupBalances[5];
   const badDebtRatio = totalBalance > 0 ? (badDebtBalance / totalBalance) * 100 : 0;

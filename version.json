@@ -1,6 +1,6 @@
 {
- "v": "1.0.62",
- "h": "11fa22ab460b",
+ "v": "1.0.63",
+ "h": "e63510b2ac46",
  "files": [
   "css/styles.css",
   "index.html",
@@ -32,6 +32,7 @@
   "js/lib/installEnv.js",
   "js/lib/installPwa.js",
   "js/lib/installmentPlan.js",
+  "js/lib/interestBreakdown.js",
   "js/lib/interestDays.js",
   "js/lib/kvCache.js",
   "js/lib/loanCalc.js",

@@ -18,6 +18,7 @@ import { parseCoPhoneRows, CO_PHONE_STATUS } from '../../lib/coPhoneFile.js';
 import { compareContractsNewestFirst } from '../../lib/contractOrder.js';
 import { buildLoanSummaryText } from '../../lib/loanSummary.js';
 import { printNotice } from '../../lib/printNotices.js';
+import { breakdownLines, breakdownTermText, hasOverdueLine, isoAddDays } from '../../lib/interestBreakdown.js';
 import { openImportPreview, openImportHistory, importSummaryHtml, importDetailsHtml, bindImportDetails } from './importReview.js';
 
 export function renderHeader(headerEl) {
@@ -578,7 +579,7 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
     button.addEventListener('click', () => {
       const type = button.dataset.notice;
       close();
-      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: S.contractRate(contract) });
+      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: S.contractRate(contract), breakdown: S.contractInterestBreakdown(contract) });
       if (!opened) toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.', 'error');
       else S.logUiAction('print-notice', `In ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
     });
@@ -1602,7 +1603,22 @@ function openCopyFallback(text) {
   });
 }
 
+function contractFormulaMulti(contract, asOf) {
+  return S.contractInterestSegments(contract, asOf).length > 1 || hasOverdueLine(S.contractInterestBreakdown(contract, asOf));
+}
+
 function contractFormulaHtml(contract, asOf, accrued) {
+  const bd = S.contractInterestBreakdown(contract, asOf);
+  if (hasOverdueLine(bd)) {
+    const opts = { money: formatVND, seg: (text) => `<span class="seg">${text}</span>` };
+    const from = isoAddDays(toDateInputValue(asOf), 1 - bd.overdueDays);
+    const rows = breakdownLines(bd).map((line) => {
+      const label = line.kind === 'overdue' ? `Lãi quá hạn <small>(${bd.overdueDays} ngày từ ${formatDate(from)}, 150% lãi suất)</small>` : 'Lãi trong hạn';
+      return `<span class="fxl"><em>${label}</em> ${line.terms.map((term) => breakdownTermText(term, opts)).join(' + ')} = <strong>${formatVND(line.amount)}</strong></span>`;
+    });
+    rows.push(`<span class="fxl fxt"><em>Tổng lãi</em> = <strong>${formatVND(accrued)}</strong></span>`);
+    return rows.join('');
+  }
   const segs = S.contractInterestSegments(contract, asOf);
   if (segs.length > 1) {
     const parts = segs.map((x) => `<span class="seg">${x.days} ngày × ${x.rate}%</span>`).join(' + ');
@@ -1759,7 +1775,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
             </div>
           </div>
           <div class="cv-reset" id="ct-resetrow" hidden>Đang tính lãi đến <b id="ct-resetdate"></b> · <button type="button" class="cv-reset-btn" id="ct-reset2">${icon('undo')} Về hôm nay</button></div>
-          <div class="cv-formula"><span class="lbl">Cách tính lãi</span><span class="cv-fx${S.contractInterestSegments(contract).length > 1 ? ' multi' : ''}">${contractFormulaHtml(contract, new Date(), accrued)}</span>${alertHtml}</div>
+          <div class="cv-formula"><span class="lbl">Cách tính lãi</span><span class="cv-fx${contractFormulaMulti(contract, new Date()) ? ' multi' : ''}">${contractFormulaHtml(contract, new Date(), accrued)}</span>${alertHtml}</div>
         </section>
         <div class="cv-body">
           ${installmentNextBoxHtml(contract, 'installment-next-box-ct')}
@@ -1972,7 +1988,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
           fitMoneyRow(sheet.querySelectorAll('.cv-cells .cv-val'));
           if (formulaEl) {
             formulaEl.innerHTML = contractFormulaHtml(contract, asOf, accrued);
-            const multi = S.contractInterestSegments(contract, asOf).length > 1;
+            const multi = contractFormulaMulti(contract, asOf);
             formulaEl.classList.toggle('multi', multi);
             if (multi) formulaEl.style.fontSize = ''; else fitOneLine(formulaEl);
           }
