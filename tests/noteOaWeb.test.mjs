@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { escapeHtml, formatVND } from '../js/utils.js';
-import { repeatLabel, noteOaEligible } from '../js/lib/customerNotes.js';
+import { repeatLabel, noteOaEligible, noteState, pillLabel, formatVnDate, dayMonthTile } from '../js/lib/customerNotes.js';
+import { colorFor, initials } from '../js/utils.js';
 
 // state.js nạp thư viện Supabase từ trình duyệt: giả lập, ghi lại mọi lệnh ghi vào bảng customer_notes
 globalThis.__noteCalls = [];
@@ -124,7 +125,11 @@ const view = readFileSync(new URL('../js/views/admin/customerNotes.js', import.m
 const slice = (from, to) => view.slice(view.indexOf(from), view.indexOf(to));
 const ic = (name) => `<svg data-i="${name}"></svg>`;
 const { oaBlockHtml } = new Function('ic', 'noteOaEligible', 'formatVND', `${slice('function oaBlockHtml', 'function whenHtml')}\nreturn { oaBlockHtml };`)(ic, noteOaEligible, formatVND);
-const { chipsHtml } = new Function('ic', 'repeatLabel', 'escapeHtml', 'contractCodeOf', `${slice('function chipsHtml', 'function amountHtml')}\nreturn { chipsHtml };`)(ic, repeatLabel, escapeHtml, () => '465/26');
+const { chipsHtml } = new Function('ic', 'repeatLabel', 'escapeHtml', 'contractCodeOf', 'noteOaEligible', `${slice('function oaChipHtml', 'function amountHtml')}\nreturn { chipsHtml };`)(ic, repeatLabel, escapeHtml, () => '465/26', noteOaEligible);
+// danh sách "Nhắc việc đến hạn" (ngoài trang chủ): chạy mã thật của dueRowHtml với hàm thật của thư viện
+const tileHtml = (note) => { const t = note.remindOn ? dayMonthTile(note.remindOn) : null; return t ? `<div class="nt-date"><span>${t.month}</span><b>${t.day}</b></div>` : ''; };
+const { dueRowHtml } = new Function('ic', 'repeatLabel', 'escapeHtml', 'contractCodeOf', 'noteOaEligible', 'noteState', 'tileHtml', 'pillLabel', 'formatVND', 'colorFor', 'initials', 'formatVnDate', 'actionsHtml',
+  `${slice('function oaChipHtml', 'function amountHtml')}\n${slice('function dueRowHtml', 'function dueBodyHtml')}\nreturn { dueRowHtml };`)(ic, repeatLabel, escapeHtml, () => '466/26', noteOaEligible, noteState, tileHtml, pillLabel, formatVND, colorFor, initials, formatVnDate, () => '');
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('ô tích: tiêu đề "Gửi Zalo OA kèm số gốc cần thu" và trong ô chỉ ghi "Gốc phải trả: <số tiền> + Số tiền lãi" (đã bỏ câu "Khi hệ thống tự gửi…")', () => {
@@ -152,6 +157,21 @@ test('thẻ ghi chú: nhãn "Zalo OA · kèm gốc" chỉ hiện khi đã tích 
   assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, kind: 'none' })), 'hợp đồng đã tất toán thì ghi chú thành thường, bỏ nhãn');
   assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, amount: null })));
   assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, contractId: null })));
+});
+
+test('Nhắc việc đến hạn (ngoài trang chủ): ghi chú đã tích Zalo OA kèm gốc cũng hiện nhãn "Zalo OA · kèm gốc"; chưa tích hoặc không còn hợp lệ thì không hiện', () => {
+  const note = { id: 'n1', kind: 'monthly', monthlyDay: 10, contractId: 'k466', amount: 2000000, oaPrincipal: true, text: 'Thu gốc hàng tháng 2tr', remindOn: '2026-12-10', createdByName: 'Quản trị viên', createdAt: '2026-10-26T01:00:00Z' };
+  const row = dueRowHtml(note, '2026-12-10');
+  assert.match(text(row), /Thu gốc hàng tháng 2tr .*HĐ 466\/26 Hàng tháng · ngày 10 Zalo OA · kèm gốc/);
+  assert.match(row, /<span class="nt-chip oa"[^>]*>.*Zalo OA · kèm gốc<\/span><\/div>/, 'nhãn nằm trong cùng hàng nhãn với HĐ và kiểu lặp, dùng đúng kiểu .nt-chip.oa');
+  assert.ok(row.includes('2.000.000 ₫'), 'số tiền cần thu vẫn ở bên phải');
+  assert.ok(!/Zalo OA/.test(dueRowHtml({ ...note, oaPrincipal: false }, '2026-12-10')), 'chưa tích');
+  for (const bad of [{ kind: 'none' }, { kind: 'date' }, { contractId: null }, { amount: null }, { amount: 0 }]) {
+    assert.ok(!/Zalo OA/.test(dueRowHtml({ ...note, ...bad }, '2026-12-10')), JSON.stringify(bad));
+  }
+  // cùng một hàm cho cả hai nơi: thẻ ghi chú và danh sách Nhắc việc ra cùng một nhãn
+  const label = (html) => (html.match(/<span class="nt-chip oa"[\s\S]*?<\/span>/) || [''])[0];
+  assert.equal(label(dueRowHtml(note, '2026-12-10')), label(chipsHtml(note)));
 });
 
 test('nối dây: bấm ô tích đổi trạng thái và vẽ lại, ô cập nhật theo số tiền / hợp đồng / kiểu nhắc, bản nháp gửi kèm oaPrincipal; có kiểu dáng', () => {

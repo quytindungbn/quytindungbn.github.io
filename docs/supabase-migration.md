@@ -4236,6 +4236,14 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Kiểm chứng**: `tests/installmentOa.test.mjs` (mới, chạy thật `send-due-reminders` và `create-account` bằng mô phỏng): đến kỳ hôm nay → gửi mẫu Gần đến hạn với Gốc 40.000.000, 0 ngày, `TRA GOC VA LAI`, nhật ký `zalo_ky_tra_no`, chạy lại không gửi lặp; lệch ±1 ngày hoặc hợp đồng không trong danh sách tự động → không gửi; trùng ngày Báo lãi hàng tháng → chỉ một tin; kỳ đã trả đủ không gửi, kỳ trả thiếu gửi phần còn lại 25.000.000; kỳ cuối bằng dư nợ ghi `TAT TOAN`; hợp đồng thường không đổi; gửi tay ra đúng nội dung chuyển khoản. Kiểm tra đảo: gỡ phần kích hoạt hoặc tham số `partial` thì 5 trong 7 bài báo lỗi.
 - **Việc cần làm**: deploy lại **cả hai** `create-account` và `send-due-reminders` (không cần SQL); tải lại trang để lấy bản 1.0.83. Muốn đổi cách hiểu (báo trước vài ngày, gửi cả hợp đồng chưa trong danh sách tự động, hợp đồng thường đến hạn một lần) thì báo em.
 
+
+### 10.173 Danh sách "Nhắc việc đến hạn" (ngoài trang chủ) cũng hiện nhãn "Zalo OA · kèm gốc" (chỉ web, bản 1.0.84 — KHÔNG cần SQL, KHÔNG cần deploy Edge Function)
+
+- **Yêu cầu của chủ quỹ**: ghi chú Thu gốc hàng tháng đã chọn "Gửi Zalo OA kèm số gốc cần thu" thì **ngoài** danh sách Nhắc việc đến hạn (bấm số đỏ ở Tổng quan) cũng phải thể hiện, không chỉ trong thẻ ghi chú của từng khách.
+- **Cách làm** (`js/views/admin/customerNotes.js`): hàm dùng chung `oaChipHtml(note)` trả nhãn `.nt-chip.oa` "Zalo OA · kèm gốc" khi `note.oaPrincipal` và `noteOaEligible(note)` (Hàng tháng + gắn một hợp đồng + có số tiền cần thu, mục 10.158). Thẻ ghi chú (`chipsHtml`) và dòng trong danh sách Nhắc việc đến hạn (`dueRowHtml`) cùng gọi hàm này nên cùng một nhãn, cùng điều kiện (trước đây thẻ ghi chú tự kiểm tra tại chỗ). Trong danh sách, nhãn nằm sau nhãn "HĐ …" và "Hàng tháng · ngày N" (điện thoại xếp dọc như các nhãn khác); số "Cần thu" bên phải không đổi. Ghi chú chưa tích, hoặc không còn hợp lệ (đã đổi kiểu, bỏ hợp đồng, bỏ số tiền) thì không có nhãn.
+- **Kiểm chứng**: `tests/noteOaWeb.test.mjs` (chạy mã thật `dueRowHtml`: đã tích → có nhãn nằm trong hàng nhãn cùng HĐ và kiểu lặp, số tiền vẫn ở bên phải; chưa tích, kiểu khác, không hợp đồng, không số tiền → không có; thẻ ghi chú và danh sách ra cùng một nhãn; kiểm tra đảo: gỡ nhãn khỏi dòng danh sách thì bài báo lỗi). Chạy thử trên trình duyệt thật (điện thoại 450 px, máy tính 1.100 px): ghi chú 466/26 đã tích hiện nhãn, ghi chú 470/26 chưa tích không có, không tràn ngang, không lỗi.
+- **Việc cần làm**: chỉ cần tải lại trang web để lấy bản 1.0.84 (không SQL, không deploy).
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

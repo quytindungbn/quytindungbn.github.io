@@ -72,12 +72,17 @@ function byHtml(name, text) {
   return `<div class="nt-by"><i style="background:${colorFor(name || '?')}">${escapeHtml(initials(name))}</i>${escapeHtml(text)}</div>`;
 }
 
+// Nhãn "Zalo OA · kèm gốc": ghi chú Hàng tháng đã tích gửi Zalo OA kèm gốc (docs mục 10.158 / 10.173). Dùng chung cho thẻ ghi chú và danh sách Nhắc việc đến hạn.
+function oaChipHtml(note) {
+  return note.oaPrincipal && noteOaEligible(note) ? `<span class="nt-chip oa" title="Tin Zalo OA tự động và gửi tay của hợp đồng này sẽ ghi gốc phải trả theo ghi chú">${ic('message')}Zalo OA · kèm gốc</span>` : '';
+}
+
 function chipsHtml(note) {
   const code = contractCodeOf(note);
   const rep = repeatLabel(note);
   const repIcon = note.kind === 'monthly' ? 'refresh' : 'calendar';
   const vis = note.visibility === 'me' ? 'Chỉ mình tôi' : (note.remindOn ? 'Nhắc mọi nhân viên' : 'Mọi nhân viên thấy');
-  const oa = note.oaPrincipal && note.kind === 'monthly' && note.contractId && note.amount ? `<span class="nt-chip oa" title="Tin Zalo OA tự động và gửi tay của hợp đồng này sẽ ghi gốc phải trả theo ghi chú">${ic('message')}Zalo OA · kèm gốc</span>` : '';
+  const oa = oaChipHtml(note);
   return `<div class="nt-meta">${code ? `<span class="nt-chip">${ic('landmark')}HĐ ${escapeHtml(code)}</span>` : ''}${rep ? `<span class="nt-chip">${ic(repIcon)}${escapeHtml(rep)}</span>` : ''}<span class="nt-chip">${ic('user')}${vis}</span>${oa}</div>`;
 }
 
@@ -249,7 +254,7 @@ export function dueNotesSummary() {
 function dueRowHtml(note, today, ui) {
   const code = contractCodeOf(note);
   const rep = repeatLabel(note);
-  const chips = `<div class="nt-meta">${code ? `<span class="nt-chip">${ic('landmark')}HĐ ${escapeHtml(code)}</span>` : ''}${rep ? `<span class="nt-chip">${ic(note.kind === 'monthly' ? 'refresh' : 'calendar')}${escapeHtml(rep)}</span>` : ''}</div>`;
+  const chips = `<div class="nt-meta">${code ? `<span class="nt-chip">${ic('landmark')}HĐ ${escapeHtml(code)}</span>` : ''}${rep ? `<span class="nt-chip">${ic(note.kind === 'monthly' ? 'refresh' : 'calendar')}${escapeHtml(rep)}</span>` : ''}${oaChipHtml(note)}</div>`;
   return `<div class="nv-r nz is-${noteState(note, today)}">
     ${tileHtml(note)}
     <div class="nv-m"><div class="nv-n">${escapeHtml(note.text)}<span class="nt-pill">${pillLabel(note, today)}</span></div>${chips}</div>
