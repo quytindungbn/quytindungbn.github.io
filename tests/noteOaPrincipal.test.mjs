@@ -4,6 +4,7 @@
 // Hợp đồng gần đến hạn / quá hạn thì giữ mẫu Gần đến hạn / Quá hạn như cũ với toàn bộ dư nợ (docs mục 10.158). Chạy THẬT hai Edge Function.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createSim, canStrip } from './helpers/reminderSim.mjs';
 import { createAccountSim } from './helpers/accountSim.mjs';
 import { zaloNotePick, zaloPickWithNote, zaloPayVerb } from '../js/lib/zaloTemplateData.js';
@@ -183,9 +184,9 @@ test('gửi tự động: ô Kỳ tính lãi quá ngắn vẫn tự rút gọn n
 });
 
 // ───────── gửi tay (create-account) giống gửi tự động ─────────
-async function manualRun(t, { notes = [NOTE], contract = {}, org = {}, fail = null, asOf = null } = {}) {
+async function manualRun(t, { notes = [NOTE], contract = {}, org = {}, fail = null, asOf = null, now = NOW, prior = null } = {}) {
   mock.timers.reset();
-  mock.timers.enable({ apis: ['Date'], now: new Date(NOW) });
+  mock.timers.enable({ apis: ['Date'], now: new Date(now) });
   const sim = await createAccountSim({ env: { ZALO_APP_ID: 'app', ZALO_SECRET_KEY: 'sec' } });
   const realFetch = globalThis.fetch;
   const calls = [];
@@ -204,6 +205,7 @@ async function manualRun(t, { notes = [NOTE], contract = {}, org = {}, fail = nu
   sim.tables.zalo_customers.push({ customer_id: 'c1' });
   sim.addContract({ ...CONTRACT, ...contract });
   for (const n of notes) sim.tables.customer_notes.push({ ...n });
+  if (prior) sim.tables.zalo_send_log.push({ ...prior });
   if (fail) sim.failure = fail;
   const res = await sim.call(asOf ? { type: 'send-zalo-manual-asof', contractId: CONTRACT.id, asOf } : { type: 'send-zalo-manual', contractId: CONTRACT.id });
   return { sim, res, calls, log: sim.tables.zalo_send_log, activity: sim.tables.activity_log };
@@ -255,6 +257,63 @@ test('gửi tay chỉnh ngày tính lãi sang 12/12 khi hôm nay 09/12: ngày đ
   assert.equal(manual.calls[0].data.KY_TINH_LAI, '09/11/2026 – 12/12/2026 (33 ngày)');
   const month = await manualRun(t, { asOf: '2027-01-09' }); // chỉnh sang một tháng sau: còn 31 ngày
   assert.deepEqual([month.calls[0].data.NGAY_DAO_HAN, month.calls[0].data.SO_NGAY, month.calls[0].data.GOC_PHAI_TRA], ['09/01/2027', '31 ngày', '2000000']);
+});
+
+// ───────── ngày Việt Nam (docs mục 10.174): máy chủ chạy giờ UTC, từ 0h đến 7h sáng giờ Việt Nam ngày của máy chủ vẫn là hôm qua ─────────
+const DATA_KEYS = (d) => [d.GOC_PHAI_TRA, d.LAI_PHAI_TRA, d.SO_TIEN_CHUYEN_KHOAN, d.NGAY_DAO_HAN, d.NGAY_KE_HOACH, d.SO_NGAY, d.KY_TINH_LAI];
+
+test('gửi tay lúc 6h43 sáng giờ Việt Nam ngày 10/12 (máy chủ UTC còn là 09/12): ngày đến hạn 10/12, còn 0 ngày, lãi đến 10/12; giống hệt gửi lúc 8h sáng cùng ngày', { skip }, async (t) => {
+  const early = await manualRun(t, { now: '2026-12-09T23:43:00Z' });
+  assert.equal(early.res.body.ok, true, JSON.stringify(early.res.body));
+  const interest = hand(36e6, 31, 10.95); // 09/11 → 10/12 = 31 ngày (trước khi sửa tính đến 09/12 = 30 ngày)
+  assert.equal(early.calls[0].templateId, 'T_GAN');
+  assert.deepEqual(DATA_KEYS(early.calls[0].data), ['2000000', String(interest), String(2e6 + interest), '10/12/2026', '10/12/2026', '0 ngày', '09/11/2026 – 10/12/2026 (31 ngày)']);
+  const morning = await manualRun(t, { now: '2026-12-10T01:00:00Z' }); // 8h sáng giờ Việt Nam cùng ngày 10/12
+  assert.deepEqual(early.calls[0].data, morning.calls[0].data);
+  // ranh giới: 6h59 sáng (23:59 UTC) vẫn là ngày 10/12; 0h00 giờ Việt Nam (17:00 UTC hôm trước) là ngày mới
+  const edge = await manualRun(t, { now: '2026-12-09T23:59:59Z' });
+  assert.equal(edge.calls[0].data.NGAY_DAO_HAN, '10/12/2026');
+  const midnight = await manualRun(t, { now: '2026-12-09T17:00:00Z' });
+  assert.equal(midnight.calls[0].data.NGAY_DAO_HAN, '10/12/2026');
+  const before = await manualRun(t, { now: '2026-12-09T16:59:59Z' }); // 23h59 ngày 09/12 giờ Việt Nam
+  assert.equal(before.calls[0].data.NGAY_DAO_HAN, '09/12/2026');
+});
+
+test('gửi tay lúc 6h43 sáng giờ Việt Nam chỉnh ngày tính lãi sang 12/12: còn 2 ngày (không phải 3), ngày đến hạn 12/12', { skip }, async (t) => {
+  const manual = await manualRun(t, { now: '2026-12-09T23:43:00Z', asOf: '2026-12-12' });
+  assert.equal(manual.res.body.ok, true, JSON.stringify(manual.res.body));
+  assert.deepEqual([manual.calls[0].data.NGAY_DAO_HAN, manual.calls[0].data.NGAY_KE_HOACH, manual.calls[0].data.SO_NGAY], ['12/12/2026', '12/12/2026', '2 ngày']);
+});
+
+test('gửi tay: hợp đồng thường (không ghi chú) lúc 6h43 sáng giờ Việt Nam cũng đếm ngày đến hạn theo ngày Việt Nam', { skip }, async (t) => {
+  // đến hạn 25/12/2026: 10/12 (giờ Việt Nam) còn 15 ngày = đúng ngưỡng Gần đến hạn; tính theo ngày UTC (09/12) sẽ ra 16 ngày và nhầm sang mẫu Báo lãi
+  const manual = await manualRun(t, { now: '2026-12-09T23:43:00Z', notes: [], contract: { due_date: '2026-12-25' } });
+  assert.equal(manual.res.body.ok, true, JSON.stringify(manual.res.body));
+  assert.equal(manual.calls[0].templateId, 'T_GAN');
+  assert.equal(manual.calls[0].data.SO_NGAY, '15 ngày');
+  assert.equal(manual.calls[0].data.NGAY_DAO_HAN, '25/12/2026');
+});
+
+test('gửi tay: giới hạn 5 ngày giữa hai lần gửi và ngày ghi trong thông báo tính theo ngày Việt Nam (gửi 6h43 ngày 10/12 giờ Việt Nam, lưu 23:43 UTC ngày 09/12)', { skip }, async (t) => {
+  const prior = { contract_id: 'k465', status: 'success', sent_at: '2026-12-09T23:43:00Z', triggered_by: 'manual', kind: 'gan_den_han' };
+  const tooSoon = await manualRun(t, { now: '2026-12-14T01:00:00Z', prior }); // 8h sáng 14/12: mới 4 ngày kể từ 10/12
+  assert.equal(tooSoon.res.body.ok, false);
+  assert.match(tooSoon.res.body.reason, /vào ngày 10\/12\/2026/);
+  assert.match(tooSoon.res.body.reason, /còn 1 ngày nữa/);
+  assert.equal(tooSoon.calls.length, 0);
+  const enough = await manualRun(t, { now: '2026-12-15T01:00:00Z', prior }); // 8h sáng 15/12: đủ 5 ngày
+  assert.equal(enough.res.body.ok, true, JSON.stringify(enough.res.body));
+});
+
+test('mã nguồn: toàn bộ khối gửi tay lấy "hôm nay" từ vnToday(now); không còn tính ngày từ đồng hồ máy chủ; định dạng ngày đổi thời điểm sang ngày Việt Nam', () => {
+  const src = readFileSync(new URL('../supabase/functions/create-account/index.ts', import.meta.url), 'utf8');
+  const start = src.indexOf("if (body.type === 'send-zalo-manual' ||");
+  const block = src.slice(start, src.indexOf('\n    }\n', start)); // hết khối `if` của hành động (dấu } thụt 4 ô; các khối con thụt sâu hơn)
+  assert.ok(block.length > 3000 && block.includes('json({ ok: true, sent:'), 'cắt đúng cả khối gửi tay, từ đầu đến câu trả lời cuối');
+  assert.ok(block.includes('const today = vnToday(now);'));
+  for (const bad of ['rateIso(now)', 'now.toISOString()', ', now)', '|| now)']) assert.ok(!block.includes(bad), bad);
+  assert.match(src, /function formatDateVNZalo\(iso: string\): string \{\s*const m = \/\^\(\\d\{4\}\)-\(\\d\{2\}\)-\(\\d\{2\}\)\$\/\.exec\(String\(iso\)\);\s*if \(m\) return `\$\{m\[3\]\}\/\$\{m\[2\]\}\/\$\{m\[1\]\}`;\s*const d = new Date\(new Date\(iso\)\.getTime\(\) \+ VN_OFFSET_MS\);/);
+  assert.match(src, /function vnToday\(at: Date\): Date \{\s*const v = new Date\(at\.getTime\(\) \+ VN_OFFSET_MS\);\s*return new Date\(v\.getUTCFullYear\(\), v\.getUTCMonth\(\), v\.getUTCDate\(\)\);\s*\}/);
 });
 
 test('gửi tay chọn ngày tính lãi đã qua (05/12 khi hôm nay 09/12): ngày đến hạn là ngày đó, thời gian còn lại 0 ngày (không ghi số ngày âm)', { skip }, async (t) => {

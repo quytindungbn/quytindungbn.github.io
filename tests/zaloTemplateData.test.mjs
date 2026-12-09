@@ -1,5 +1,5 @@
 // Mẫu Zalo OA: chọn mẫu Báo lãi / Gần đến hạn / Quá hạn, số hợp đồng kèm khế ước, Lãi suất, Kỳ tính lãi (docs mục 10.149).
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
@@ -369,7 +369,9 @@ test('hai Edge Function dựng dữ liệu mẫu bằng cùng hàm zaloExtraData
   }
 });
 
-const TODAY = new Date();
+// "Hôm nay" theo NGÀY VIỆT NAM (UTC+7), đúng như hàm gửi tay (docs mục 10.174): từ 0h đến 7h sáng giờ Việt Nam ngày UTC vẫn là hôm trước, nên không lấy ngày của đồng hồ máy chạy kiểm thử
+const VN_NOW = new Date(Date.now() + 7 * 60 * 60 * 1000);
+const TODAY = new Date(VN_NOW.getUTCFullYear(), VN_NOW.getUTCMonth(), VN_NOW.getUTCDate());
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n) => { const d = new Date(TODAY); d.setDate(d.getDate() + n); return iso(d); };
 
@@ -647,6 +649,10 @@ test('gửi tay: Zalo báo Kỳ tính lãi quá dài → rút gọn và gửi l�
 
 // ───────── Lãi các kỳ trước mốc tự lấy từ Bảng lãi suất (docs mục 10.156): HĐTD 525/25 của chủ quỹ ─────────
 test('gửi tay mẫu Quá hạn HĐTD 525/25 (đổi lãi 10,83% → 10,95% ở mốc 20/05/2026, khách mới trả lãi đến 02/04/2026): tự tách từng kỳ lãi theo Bảng lãi suất, khớp phần mềm quỹ 1.716.000, không cần nhập tay', { skip }, async (t) => {
+  // ngày tính lãi cố định 09/12/2026 và số ngày quá hạn (SO_NGAY) đếm từ hôm nay: đóng băng đồng hồ ở 8h sáng giờ Việt Nam ngày 09/12/2026 để bài không phụ thuộc ngày chạy
+  mock.timers.reset();
+  mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-09T01:00:00Z') });
+  t.after(() => mock.timers.reset());
   const run = async (rows) => {
     const { sim, calls, add } = await manualSim(t, { zalo_template_overdue_id: 'T_QUA' });
     sim.tables.interest_rate_table = rows.map(([effective_from, rate]) => ({ effective_from, rate_secured: rate, rate_unsecured: rate }));

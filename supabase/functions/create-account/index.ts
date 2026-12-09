@@ -141,6 +141,13 @@ function daysBetweenZalo(a: Date, b: Date): number {
   const sb = new Date(b); sb.setHours(0, 0, 0, 0);
   return Math.round((sb.getTime() - sa.getTime()) / 86400000);
 }
+// Giờ Việt Nam là UTC+7 (không đổi giờ mùa hè). Máy chủ chạy theo giờ UTC nên từ 0h đến 7h sáng giờ Việt Nam, ngày của máy chủ vẫn là ngày hôm trước:
+// tin Zalo gửi tay phải lấy "hôm nay" theo NGÀY VIỆT NAM (docs mục 10.174). Trả về 0h của ngày Việt Nam đó, dạng Date theo giờ máy chủ để dùng chung với các hàm tính ngày.
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+function vnToday(at: Date): Date {
+  const v = new Date(at.getTime() + VN_OFFSET_MS);
+  return new Date(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate());
+}
 function effectiveStatusZalo(contract: any, asOf: Date): 'da_tat_toan' | 'qua_han' | 'dang_vay' {
   if ((contract.balance || 0) <= 0) return 'da_tat_toan';
   if (daysBetweenZalo(new Date(contract.due_date), asOf) > 0) return 'qua_han';
@@ -989,9 +996,12 @@ async function syncHistoricalCollateral(admin: any): Promise<{ updated: number; 
     return { updated: 0, error: String((error as Error)?.message || error) };
   }
 }
+// Chuỗi chỉ có ngày (YYYY-MM-DD): định dạng thẳng, không qua múi giờ. Chuỗi có giờ (một thời điểm, vd. lúc gửi): đổi sang NGÀY VIỆT NAM.
 function formatDateVNZalo(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(new Date(iso).getTime() + VN_OFFSET_MS);
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 }
 
 function formatVNDZaloTemplate(n: number): string {
@@ -2440,6 +2450,7 @@ Deno.serve(async (req) => {
       const contractId = String(body.contractId || '').trim();
       if (!contractId) return json({ ok: false, reason: 'Thiếu thông tin.' }, 400);
       const now = new Date();
+      const today = vnToday(now); // hôm nay theo NGÀY VIỆT NAM (gửi lúc 6h sáng giờ Việt Nam thì ngày máy chủ vẫn là hôm qua)
       const wantsAsOf = body.type === 'send-zalo-manual-asof';
       const asOfText = wantsAsOf ? String(body.asOf || '') : '';
       const asOfDate = asOfText ? new Date(asOfText) : null;
@@ -2484,17 +2495,17 @@ Deno.serve(async (req) => {
 
       const lastLog = lastLogRes.data;
       if (lastLog?.sent_at) {
-        const daysSinceLast = daysBetweenZalo(new Date(lastLog.sent_at), now);
+        const daysSinceLast = daysBetweenZalo(vnToday(new Date(lastLog.sent_at)), today);
         if (daysSinceLast < 5) {
           return json({ ok: false, reason: `Hợp đồng này đã gửi Zalo gần nhất vào ngày ${formatDateVNZalo(lastLog.sent_at)} — phải đợi đủ 5 ngày mới gửi lại được (còn ${5 - daysSinceLast} ngày nữa).` });
         }
       }
 
       const orgRow = orgRowRes.data;
-      const mainDaysLeft = zaloDaysToDue(contract, now);
+      const mainDaysLeft = zaloDaysToDue(contract, today);
       const picked = zaloPickWithNote(mainDaysLeft, orgRow, noteRes.error ? [] : (noteRes.data || []), contract.balance);
       // Tin theo ghi chú thu gốc: ngày đến hạn là ngày báo lãi (ngày tính lãi đã chọn, mặc định hôm nay), thời gian còn lại là số ngày từ hôm nay đến ngày đó (hôm nay: 0; ngày đã qua: 0)
-      const daysLeft = picked.note ? Math.max(0, Math.round((Date.parse(`${rateIso(asOfDate || now)}T00:00:00Z`) - Date.parse(`${rateIso(now)}T00:00:00Z`)) / 86400000)) : mainDaysLeft;
+      const daysLeft = picked.note ? Math.max(0, Math.round((Date.parse(`${rateIso(asOfDate || today)}T00:00:00Z`) - Date.parse(`${rateIso(today)}T00:00:00Z`)) / 86400000)) : mainDaysLeft;
       const usesDueTemplate = picked.due;
       const templateId = picked.templateId;
       const kind = picked.logKind;
@@ -2507,15 +2518,15 @@ Deno.serve(async (req) => {
         if (asOfDays < 0 || asOfDays > 3650) return json({ ok: false, reason: 'Ngày tính lãi nằm ngoài khoảng cho phép của hợp đồng này.' }, 400);
       }
       const rateConfig = await loadRateConfig();
-      const instForGoc = usesDueTemplate && !picked.note ? nextInstallmentInfoZalo(contract, now) : null;
+      const instForGoc = usesDueTemplate && !picked.note ? nextInstallmentInfoZalo(contract, today) : null;
       const goc = picked.note ? picked.note.amount : usesDueTemplate ? (instForGoc ? instForGoc.next.dueAmount : Number(contract.balance)) : 0;
       const view = rateView(contract);
-      const asOfIso = rateIso(asOfDate || now);
+      const asOfIso = rateIso(asOfDate || today);
       const lateRate = rateLateFileRate(view, rateConfig, asOfIso);
-      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: (picked.lateInterest || lateRate > 0) && !picked.note ? -zaloDaysToDue(contract, asOfDate || now) : 0, lateRate });
+      const parts = zaloInterestParts({ balance: contract.balance, goc, segments: rateSegments(view, rateConfig, asOfIso), overdueDays: (picked.lateInterest || lateRate > 0) && !picked.note ? -zaloDaysToDue(contract, asOfDate || today) : 0, lateRate });
       const interest = parts.interest;
       const total = goc + interest;
-      const dueDateForZalo = picked.note ? (asOfText || now.toISOString()) : instForGoc ? instForGoc.next.dueDate : contract.due_date;
+      const dueDateForZalo = picked.note ? (asOfText || toLocalISODateZalo(today)) : instForGoc ? instForGoc.next.dueDate : contract.due_date;
       const nameNoDiacritics = stripDiacriticsUpper(customer.name || '');
       const templateData = {
         TEN_KHACH_HANG: customer.name || '',
@@ -2526,7 +2537,7 @@ Deno.serve(async (req) => {
         NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb({ ...picked, partial: !!instForGoc && goc < Number(contract.balance) })} HDTD ${contract.code} ${nameNoDiacritics}`),
         NGAY_DAO_HAN: formatDateVNZalo(dueDateForZalo),
 
-        NGAY_KE_HOACH: formatDateVNZalo(asOfText || now.toISOString()),
+        NGAY_KE_HOACH: formatDateVNZalo(asOfText || toLocalISODateZalo(today)),
         ...zaloExtraData({
           code: contract.code, agreementCode: contract.agreement_code, paidUntilIso: rateIso(rateBonusDays(view) ? contract.disbursed_date : (contract.interest_paid_until || contract.disbursed_date)), asOfIso,
           parts, rateNow: rateAfter(view, rateConfig, asOfIso), due: picked.due, daysLeft, hdtdMax: orgRow?.zalo_hdtd_max_len,
