@@ -3,7 +3,7 @@ import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
 import { escapeHtml } from '../../utils.js';
 import { rateIso, rateNext, rateLast, rateAfter, rateSame, rateActive, rateFrameStart, rateTableAt, rateClassOf, rateUnpaidBefore } from '../../lib/rateAdjust.js';
-import { isoToVi, nextDayIso, parseMonthsText } from '../../lib/rateTable.js';
+import { isoToVi, nextDayIso, parseMonthsText, ratePeriods } from '../../lib/rateTable.js';
 
 const PRESETS = [3, 6, 12, 24];
 const FIXED_PRESETS = [6, 12, 24];
@@ -23,7 +23,47 @@ export function rateRowHtml(contract) {
   const chip = chipOf(contract);
   const clickable = chip.open && S.canEditRates();
   const attrs = clickable ? ' role="button" tabindex="0" aria-expanded="false" aria-controls="rr-slot" title="Bấm để xem hoặc đổi kỳ điều chỉnh lãi suất"' : '';
-  return `<div class="oc-line rr k-${chip.kind}${clickable ? ' is-btn' : ''}" id="rr-row"${attrs}><span>Lãi suất${chip.html}</span><b${S.contractLateRate(contract) ? ' title="Lãi suất quá hạn đã áp trong file (150% mức trong hạn), chỉ dùng cho các ngày quá hạn"' : ''}>${S.contractRate(contract)}%/năm</b></div><div id="rr-slot"></div>`;
+  return `<div class="oc-line rr k-${chip.kind}${clickable ? ' is-btn' : ''}" id="rr-row"${attrs}><span>Lãi suất${chip.html}</span><b${S.contractLateRate(contract) ? ' title="Lãi suất quá hạn đã áp trong file (150% mức trong hạn), chỉ dùng cho các ngày quá hạn"' : ''}>${contract.interestRate}%/năm</b></div><div id="rr-slot"></div>`;
+}
+
+const SEG_MIN_LABEL = 7; // % chiều rộng thanh tối thiểu để ghi lãi trên một đoạn
+const SEG_MIN_DATE = 11; // % khoảng cách tối thiểu giữa hai ngày ghi dưới thanh
+
+// Thanh thời hạn trên máy tính (từ 900px): ghi lãi suất trên từng đoạn và ngày ngay điểm đổi lãi. Điện thoại / máy tính bảng giữ nguyên
+// (CSS ẩn các phần này). Trả về '' khi hợp đồng không có mốc điều chỉnh nào.
+export function termSegmentsHtml(contract) {
+  const periods = ratePeriods(contract, S.getRateConfig(), rateIso(new Date()));
+  if (periods.length < 2) return '';
+  const start = rateIso(contract.disbursedDate);
+  const end = rateIso(contract.dueDate);
+  const ms = (iso) => Date.parse(`${iso}T00:00:00Z`);
+  const pct = (iso) => Math.max(0, Math.min(100, ((ms(iso) - ms(start)) / (ms(end) - ms(start))) * 100));
+  const keyOf = (p) => (p.known ? String(p.rate) : '?');
+  // Mỗi đoạn một nhãn lãi suất. Chỉ khi có đoạn quá hẹp (hợp đồng dài, kỳ ngắn) mới gộp các đoạn liền nhau cùng mức thành một nhãn.
+  const roomy = periods.every((p) => pct(p.to) - pct(p.from) >= SEG_MIN_LABEL);
+  const runs = [];
+  for (const p of periods) {
+    const last = runs[runs.length - 1];
+    if (!roomy && last && last.key === keyOf(p)) { last.to = p.to; last.current = last.current || p.current; }
+    else runs.push({ key: keyOf(p), known: p.known, rate: p.rate, from: p.from, to: p.to, current: p.current });
+  }
+  let html = '';
+  for (const r of runs) {
+    const left = pct(r.from);
+    const width = pct(r.to) - left;
+    if (width < SEG_MIN_LABEL) continue;
+    html += `<span class="sg${r.known ? '' : ' q'}${r.current ? ' now' : ''}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%">${r.known ? `${r.rate}%` : '?'}</span>`;
+  }
+  const marks = periods.slice(1).map((p, i) => ({ date: p.mark, at: pct(p.mark), change: keyOf(p) !== keyOf(periods[i]) }));
+  const shown = [];
+  for (const i of [...marks.keys()].sort((a, b) => (marks[b].change - marks[a].change) || (a - b))) {
+    if (shown.every((j) => Math.abs(marks[j].at - marks[i].at) >= SEG_MIN_DATE)) shown.push(i);
+  }
+  marks.forEach((m, i) => {
+    html += `<s class="mk" style="left:${m.at.toFixed(2)}%" title="Điều chỉnh lãi suất: ${isoToVi(m.date)}"></s>`;
+    if (shown.includes(i)) html += `<span class="dt" style="left:${m.at.toFixed(2)}%">${isoToVi(m.date)}</span>`;
+  });
+  return html;
 }
 
 export function termMarkerHtml(contract) {
@@ -73,8 +113,6 @@ function panelHtml(contract, draft) {
       passedNote = `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua nhưng khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: đang tính theo lãi trong file <b>${probeRate}%</b> (Bảng lãi suất tại mốc là <b>${table}%</b>).`;
     } else if (older == null) {
       if (!fixed) passedNote = `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua, khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: Bảng lãi suất chưa có mức từ <b>${isoToVi(since)}</b> trở về trước nên đang tính cả kỳ chưa trả theo lãi trong file <b>${probeRate}%</b>. Thêm mức đó vào Bảng lãi suất thì hệ thống tự tính.`;
-    } else {
-      passedNote = `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua nhưng Bảng lãi suất không đổi lãi (lúc vay và lúc này đều là <b>${probeRate}%</b>) nên lãi hợp đồng giữ nguyên <b>${probeRate}%</b>; các ngày trước mốc hệ thống tự lấy theo Bảng lãi suất.`;
     }
   }
   const stat = (cls, label, big, sub) => `<div class="rp-st${cls}"><small>${label}</small><b>${big}</b><i>${sub}</i></div>`;
@@ -84,14 +122,9 @@ function panelHtml(contract, draft) {
     if (done) {
       stats = stat('', 'Lần vừa rồi', isoToVi(last.date), `${last.oldRate}% → ${last.newRate}%/năm`)
         + stat(' hl', 'Lần tới', next ? isoToVi(next.date) : '—', next ? (next.fixed ? `hết kỳ cố định ${next.months} tháng` : `mỗi ${next.months} tháng`) : 'không còn trong hạn hợp đồng');
-      note = `Lãi đến hết <b>${isoToVi(last.date)}</b> tính <b>${last.oldRate}%</b>; từ <b>${isoToVi(nextDayIso(last.date))}</b> tính <b>${last.newRate}%</b>.`;
     } else if (next) {
-      const rate = probeRate;
       stats = stat('', 'Lần tới', isoToVi(next.date), next.fixed ? `hết kỳ cố định ${next.months} tháng · còn ${next.daysLeft} ngày` : `còn ${next.daysLeft} ngày`)
         + stat(' hl', `Mức mới · ${typeName}`, next.newRate ? `${next.newRate}<em>%/năm</em>` : '—', next.newRate ? 'theo Bảng lãi suất' : 'chưa có mức trong Bảng lãi suất');
-      note = next.newRate ? `Lãi đến hết <b>${isoToVi(next.date)}</b> tính <b>${rate}%</b>; từ <b>${isoToVi(nextDayIso(next.date))}</b> tính mức mới.` : '';
-    } else {
-      note = 'Hợp đồng không còn mốc điều chỉnh nào trước ngày đến hạn.';
     }
   } else {
     note = 'Đang tắt: hợp đồng này giữ lãi suất trong file, không tự điều chỉnh.';
@@ -106,6 +139,9 @@ function panelHtml(contract, draft) {
     + `<button type="button" class="${fixedCustom ? 'on' : ''}" data-rp-f-other>Khác</button>`
     + (fixedCustom ? `<span class="rp-oth"><input data-rp-fixed-custom inputmode="numeric" maxlength="3" value="${fixed}" aria-label="Số tháng cố định lãi suất"/><em>tháng</em></span>` : '');
   const fixedRow = `<div><div class="rp-lb"><span>Cố định lãi suất trong bao nhiêu tháng đầu</span><em>chỉ khi cần</em></div><div class="rp-chips">${fixedChips}</div></div>`;
+  const periods = draft.off ? [] : ratePeriods(probe, cfg, today);
+  const periodsHtml = periods.length
+    ? `<div><div class="rp-lb"><span>Các kỳ lãi suất</span><em>${fixed ? `cố định ${fixed} tháng, sau đó mỗi ${draft.months} tháng` : `mỗi ${draft.months} tháng`}</em></div><ul class="rp-pl">${periods.map((p) => `<li${p.current ? ' class="cur"' : ''}><span>${isoToVi(p.from)} – ${isoToVi(p.to)}:</span> <b${p.known ? '' : ' class="q"'}>${p.known ? `${p.rate}%` : '?'}</b></li>`).join('')}</ul></div>` : '';
   return `<div class="rp ${done ? 'done' : ''}">
     <div class="rp-hd"><span class="rp-ic">${icon(done ? 'checkCircle' : 'percent')}</span><strong>${done ? 'Đã điều chỉnh lãi suất' : 'Điều chỉnh lãi suất tự động'}</strong>
       <label class="rt-sw"><input type="checkbox" data-rp-on ${draft.off ? '' : 'checked'} aria-label="Bật điều chỉnh lãi suất cho hợp đồng này"/><i></i></label></div>
@@ -113,6 +149,7 @@ function panelHtml(contract, draft) {
       ${stats ? `<div class="rp-sts">${stats}</div>` : ''}
       ${draft.off ? '' : fixedRow}
       ${draft.off ? '' : `<div><div class="rp-lb"><span>${fixed ? 'Sau đó, mỗi bao nhiêu tháng' : 'Mỗi bao nhiêu tháng kể từ ngày vay'}</span><em>mặc định ${cfg ? cfg.defaultMonths : 6}</em></div><div class="rp-chips">${chips}</div></div>`}
+      ${periodsHtml}
       ${passedNote ? `<p class="rp-note">${icon('info')}<span>${passedNote}</span></p>` : ''}
       ${note ? `<p class="rp-note">${icon('info')}<span>${note}</span></p>` : ''}
       ${willChange ? `<p class="rp-warn">${icon('clock')}<span>Bấm <b>Lưu</b> sẽ đổi ngay lãi suất hợp đồng này từ <b>${nowRate}%</b> sang <b>${probeRate}%</b>${!draft.off && last ? ` (kỳ <b>${isoToVi(last.date)}</b> đã qua)` : ''}; tiền lãi chưa thanh toán tính lại theo đó.</span></p>` : ''}

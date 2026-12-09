@@ -4,7 +4,7 @@ import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
 import { interestDaysBetween } from './lib/interestDays.js';
 import { overdueInfoOf, interestBreakdown } from './lib/interestBreakdown.js';
-import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, rateLateFileRate, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
+import { rateConfigOf, interestAmount, interestSegments, currentRate, rateChip, rateIso, rateChangeAhead, rateLateFileRate, rateBulkMatch, RATE_APPLY_FROM_FALLBACK } from './lib/rateAdjust.js';
 import { validateDraft, planChanged, firstRemindOn, nextAfterDone, addDaysIso, todayIso, isDue } from './lib/customerNotes.js';
 import { restoreLeadingInstallment } from './lib/installmentPlan.js';
 import { parseAddress, isXomName, shortAddress } from './lib/addressText.js';
@@ -237,6 +237,33 @@ export async function saveRateTable({ enabled, defaultMonths, rows, applyFrom })
     throw new Error('Đã lưu mặc định mới nhưng máy chủ chưa phải bản mới nên hợp đồng đã có có thể cũng đổi theo. Hãy deploy lại Edge Function create-account (docs mục 10.141) rồi kiểm tra.');
   }
   return state.rateConfig;
+}
+
+// Điều chỉnh hàng loạt (Bảng lãi suất): đếm hợp đồng khớp bộ lọc để xem trước; máy chủ đếm lại và chỉ lưu khi hai bên cùng số.
+export function rateBulkPreview(filter) {
+  const list = (state && state.contracts) || [];
+  const count = list.filter((c) => rateBulkMatch(c, filter)).length;
+  return { count, skipped: list.filter((c) => rateBulkMatch(c, filter, true)).length - count };
+}
+
+export async function saveRateBulk({ rate, cls, months, fixedMonths }) {
+  const filter = { rate: rate == null || rate === '' ? null : Number(rate), cls: cls === 'secured' || cls === 'unsecured' ? cls : 'all' };
+  const session = getSession();
+  const res = await callCreateAccountFunction(session?.sbToken, {
+    type: 'save-rate-bulk', filter, expectedCount: rateBulkPreview(filter).count,
+    ...(months !== undefined ? { months: Number(months) } : {}),
+    ...(fixedMonths !== undefined ? { fixedMonths: fixedMonths == null ? null : Number(fixedMonths) } : {}),
+  });
+  if (!res.ok) throw new Error(res.reason || 'Không điều chỉnh được hàng loạt, thử lại sau.');
+  if (!Array.isArray(res.ids)) throw new Error('Máy chủ chưa cập nhật chức năng điều chỉnh hàng loạt — cần triển khai lại Edge Function create-account rồi thử lại.');
+  const hit = new Set(res.ids.map(String));
+  for (const ct of (state && state.contracts) || []) {
+    if (!hit.has(String(ct.id))) continue;
+    if (months !== undefined) ct.rateAdjustMonths = Number(months);
+    if (fixedMonths !== undefined && res.fixedSaved !== false) ct.rateFixedMonths = fixedMonths ? Number(fixedMonths) : null;
+  }
+  notify();
+  return { count: res.ids.length };
 }
 
 export async function saveContractRate(contractId, { months, off, fixedMonths, prevRate }) {

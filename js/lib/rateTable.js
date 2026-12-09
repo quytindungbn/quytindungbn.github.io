@@ -1,4 +1,4 @@
-import { rateIso, rateDayNo } from './rateAdjust.js';
+import { rateIso, rateDayNo, rateActive, rateScheduleDates, rateAfter } from './rateAdjust.js';
 
 export function parseRateText(text) {
   const t = String(text == null ? '' : text).trim().replace(',', '.');
@@ -73,4 +73,25 @@ export function nextDayIso(iso) {
   const [y, m, d] = iso.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + 1));
   return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+// Các kỳ lãi suất của hợp đồng để hiển thị (danh sách trong ô Điều chỉnh, thanh thời hạn trên máy tính): mỗi mốc điều chỉnh chia một kỳ.
+// Kỳ đầu từ ngày vay đến hết mốc đầu; các kỳ sau từ ngày sau mốc trước đến hết mốc kế (kỳ cuối đến ngày đến hạn).
+// rate = mức hệ thống đang dùng cho kỳ đó (cùng cách tính với "Cách tính lãi"). known = false khi kỳ chưa bắt đầu và Bảng lãi suất
+// chưa có dòng nào áp dụng trước mốc đó (mốc ở tương lai, chưa biết mức) — khi đó rate = null và giao diện ghi "?".
+export function ratePeriods(contract, cfg, todayIso) {
+  const start = rateIso(contract && contract.disbursedDate);
+  const due = rateIso(contract && contract.dueDate);
+  if (!start || !due || due <= start || !cfg || !rateActive(contract, cfg)) return [];
+  const marks = rateScheduleDates(contract, cfg, due);
+  const periods = [];
+  for (let i = 0; i <= marks.length; i++) {
+    const from = i === 0 ? start : nextDayIso(marks[i - 1]);
+    const to = i < marks.length ? marks[i] : due;
+    const begun = from <= todayIso;
+    // mức của kỳ đã biết khi mốc đã tới (Bảng lãi suất đã có dòng áp dụng đến mốc) hoặc khi bảng đã có sẵn dòng sắp áp dụng trước mốc
+    const known = i === 0 || marks[i - 1] <= todayIso || cfg.table.some((r) => r.from > todayIso && r.from <= marks[i - 1]);
+    periods.push({ from, to, rate: known ? rateAfter(contract, cfg, from, todayIso) : null, known, current: begun && todayIso <= to, mark: i > 0 ? marks[i - 1] : '' });
+  }
+  return periods;
 }

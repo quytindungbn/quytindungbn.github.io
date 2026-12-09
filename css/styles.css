@@ -3712,8 +3712,51 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
   .rt-r .lb { display: block; margin-bottom: 4px; font: 600 11px/1.2 var(--lux-sans); color: var(--text-muted); }
   .rt-row.is-edit { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "d d" "r r" "s a"; }
   .rt-bar { flex-direction: column; align-items: stretch; gap: 6px; }
-  .rt-link .lg { display: none; }
+  .rt-link .lg, .rt-bulk-t .lg { display: none; }
 }
+
+/* ===== Hợp đồng › danh sách kỳ lãi suất + thanh thời hạn máy tính có lãi từng đoạn (docs mục 10.169) ===== */
+.rp-pl { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; max-height: 232px; overflow-y: auto; font: 500 13px/1.35 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
+.rp-pl li { position: relative; padding-left: 14px; font-variant-numeric: tabular-nums; }
+.rp-pl li::before { content: '–'; position: absolute; left: 0; color: #b08d3c; font-weight: 700; }
+.rp-pl b { font-weight: 500; color: inherit; }
+.rp-pl b.q { color: #b08d3c; font-weight: 700; }
+.rp-pl li.cur { font-weight: 800; color: var(--cd-ink, #14352d); }
+.rp-pl li.cur b { font-weight: 800; }
+.cv-prog .sg, .cv-prog .mk, .cv-prog .dt { display: none; }
+@media (min-width: 900px) {
+  .cv-term.has-seg { margin-top: 6px; padding: 20px 0 22px; }
+  .cv-term.has-seg .cv-prog .rcm { display: none; }
+  .cv-prog .sg { position: absolute; bottom: 12px; display: flex; align-items: flex-end; justify-content: center; font: 700 11.5px/1 var(--lux-sans); color: #f0d58a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cv-prog .sg.q { color: rgba(255, 255, 255, .6); font-weight: 600; }
+  .cv-prog .sg.now { color: #fff; }
+  .cv-prog .mk { position: absolute; top: 50%; display: block; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid #f0d58a; border-radius: 3px; background: #0e3b33; transform: rotate(45deg); z-index: 1; }
+  .cv-prog .dt { position: absolute; top: 14px; display: block; transform: translateX(-50%); font: 600 10.5px/1 var(--lux-sans); color: #dccb99; white-space: nowrap; font-variant-numeric: tabular-nums; }
+}
+
+/* ===== Bảng lãi suất › Điều chỉnh hàng loạt (docs mục 10.168) ===== */
+.rt-bulk { margin: 14px 0 0; border: 1px solid #e4ece8; border-radius: 12px; background: #fff; }
+.rt-bulk.open { border-color: #cfe6da; box-shadow: 0 14px 28px -24px rgba(11, 81, 72, .6); }
+.rt-bulk-h { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rt-bulk-h:hover { background: #fafcfb; }
+.rt-bulk-h:focus-visible { outline: 2px solid #0f6f61; outline-offset: -2px; }
+.rt-bulk-ic { flex: none; width: 28px; height: 28px; border-radius: 50%; background: #e1f1ec; color: #0b5148; display: inline-flex; align-items: center; justify-content: center; }
+.rt-bulk-ic svg { width: 15px; height: 15px; }
+.rt-bulk-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rt-bulk-t b { font: 700 14px/1.25 var(--lux-sans); color: var(--cd-ink, #14352d); }
+.rt-bulk-t small { font: 500 12px/1.35 var(--lux-sans); color: var(--text-muted); }
+.rt-bulk-chev { flex: none; display: inline-flex; width: 18px; height: 18px; color: #7b8a84; transition: transform .15s; }
+.rt-bulk-chev svg { width: 18px; height: 18px; }
+.rt-bulk.open .rt-bulk-chev { transform: rotate(180deg); }
+.rt-bulk-b { display: flex; flex-direction: column; gap: 14px; padding: 12px; border-top: 1px solid #eef3f0; }
+.rt-bulk-sec { display: flex; flex-direction: column; gap: 12px; }
+.rt-bulk-sec + .rt-bulk-sec { padding-top: 14px; border-top: 1px dashed #e4ece8; }
+.rt-bulk-hd { font: 700 10.5px/1.2 var(--lux-sans); letter-spacing: .1em; text-transform: uppercase; color: #8a6a22; }
+.rt-bulk-flt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; }
+.rt-bulk-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rt-bulk-f small { font: 700 11.5px/1.2 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
+.rt-bulk .rp-chips button:disabled, .rt-bulk .rp-ft .btn:disabled { opacity: .5; cursor: not-allowed; }
+.rt-bulk .rp-note b { white-space: nowrap; }
 
 /* ===== Hợp đồng › dòng Lãi suất bấm mở ô điều chỉnh (docs mục 10.137) ===== */
 .cv-card .oc-line.rr { position: relative; margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-bottom: 0; border-radius: 10px; }

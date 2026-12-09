@@ -5,7 +5,7 @@ import { emptyState, statusBadge, openPicker, pillSelectHtml, openResetPasswordM
 import { openModal, confirmDialog } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { formatVND, formatDate, formatNumber, daysUntil, daysBetween, startOfDay, parseViDate, maskViDate, toDateInputValue, copyText, colorFor, initials, debounce, stripDiacritics, stripDiacriticsKeepCase, escapeHtml, boldDigits } from '../../utils.js';
-import { rateRowHtml, mountContractRate, termMarkerHtml } from './contractRate.js';
+import { rateRowHtml, mountContractRate, termMarkerHtml, termSegmentsHtml } from './contractRate.js';
 import { readExcelFirstSheet, rowsToTsv, remapReportTemplateRows } from '../../lib/excelLite.js';
 import { isSupplementReportRows, parseSupplementReportRows } from '../../lib/xlsxLite.js';
 import { buildVietQrUrl, qrImageSrc, downloadQrImage, shareQrImage, bindMoneyInput } from '../contractDetail.js';
@@ -579,7 +579,7 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
     button.addEventListener('click', () => {
       const type = button.dataset.notice;
       close();
-      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: S.contractRate(contract), breakdown: S.contractInterestBreakdown(contract) });
+      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: contract.interestRate, breakdown: S.contractInterestBreakdown(contract) });
       if (!opened) toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.', 'error');
       else S.logUiAction('print-notice', `In ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
     });
@@ -1687,6 +1687,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
   const chipHtml = showAlert ? `<span class="cv-state ${overdue ? 'is-over' : 'is-soon'}"><i></i><span class="d">${overdue ? `Quá hạn ${info.days} ngày` : `Gần đến hạn · còn ${info.days} ngày`}</span><span class="p">${overdue ? `Quá hạn ${info.days} ngày` : `Còn ${info.days} ngày`}</span></span>` : '';
   const alertHtml = showAlert ? `<span class="cv-alert ${overdue ? 'is-over' : ''}">${icon('alert', 'icon-sm')}${overdue ? `Đã quá hạn ${info.days} ngày` : `Còn ${info.days} ngày đến hạn thanh toán`}</span>` : '';
   const termTotal = daysBetween(new Date(contract.disbursedDate), new Date(contract.dueDate));
+  const termSeg = termSegmentsHtml(contract);
   const termPct = !canPay || termTotal <= 0 ? 100 : Math.max(0, Math.min(100, Math.round((daysBetween(new Date(contract.disbursedDate), new Date()) / termTotal) * 100)));
 
   const zaloShown = !!(customer && customer.phone && canPay && canManageZalo && contract.oaEnabled !== false);
@@ -1751,9 +1752,9 @@ export function openContractView(customerId, contract, { readOnly = false, reope
               <button type="button" class="cv-tbtn cv-close" aria-label="Đóng">${icon('x')}</button>
             </div>
           </div>
-          <div class="cv-term">
+          <div class="cv-term${termSeg ? ' has-seg' : ''}">
             <div class="t"><span class="e">Ngày vay</span><span class="d">${formatDate(contract.disbursedDate)}</span></div>
-            <div class="cv-prog" style="--p:${termPct}%"><b></b><i></i>${termMarkerHtml(contract)}</div>
+            <div class="cv-prog" style="--p:${termPct}%"><b></b><i></i>${termMarkerHtml(contract)}${termSeg}</div>
             <div class="t"><span class="e">Đến hạn</span><span class="d">${formatDate(contract.dueDate)}</span></div>
           </div>
         </header>
@@ -2060,7 +2061,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
           const inst = S.nextInstallmentInfo(contract, asOf);
           const text = buildLoanSummaryText({
             orgName: org.name || 'Quỹ Tín Dụng Nhân Dân Bình Nguyên', hotline: org.hotline,
-            customerName: customer ? customer.name : '', contract, rate: S.contractRate(contract, asOf),
+            customerName: customer ? customer.name : '', contract, rate: contract.interestRate,
             info: S.contractStatusInfo(contract, asOf), asOf, days: S.interestDaysAccrued(contract, asOf), accrued: S.accruedInterest(contract, asOf),
             nextInstallment: inst && inst.next ? { date: inst.next.dueDate, amount: inst.next.dueAmount } : null,
           });
@@ -2077,7 +2078,12 @@ export function openContractView(customerId, contract, { readOnly = false, reope
       mountContractRate(sheet, contract, {
         onChange: () => {
           const prog = sheet.querySelector('.cv-prog');
-          if (prog) { prog.querySelector('.rcm')?.remove(); prog.insertAdjacentHTML('beforeend', termMarkerHtml(contract)); }
+          if (prog) {
+            prog.querySelectorAll('.rcm, .sg, .mk, .dt').forEach((node) => node.remove());
+            const seg = termSegmentsHtml(contract);
+            prog.insertAdjacentHTML('beforeend', termMarkerHtml(contract) + seg);
+            sheet.querySelector('.cv-term')?.classList.toggle('has-seg', !!seg);
+          }
           sheet.dispatchEvent(new CustomEvent('ct:recalc'));
         },
       });

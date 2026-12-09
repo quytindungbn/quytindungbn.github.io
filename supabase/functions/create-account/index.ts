@@ -815,6 +815,19 @@ function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, 
   const others = rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
   return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-24) };
 }
+// Chọn hợp đồng để điều chỉnh kỳ lãi suất hàng loạt (Bảng lãi suất › Điều chỉnh hàng loạt): còn dư nợ, không phải sổ tiết kiệm
+// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001) và loại tài sản bảo đảm.
+function rateBulkMatch(contract: any, filter: any, includeOff?: boolean): boolean {
+  if (!contract || !(Number(contract.balance) > 0)) return false;
+  if (contract.rateAdjustOff && !includeOff) return false;
+  const cls = rateClassOf(contract);
+  if (cls === 'fixed') return false;
+  const f = filter || {};
+  if ((f.cls === 'secured' || f.cls === 'unsecured') && cls !== f.cls) return false;
+  const want = f.rate == null || f.rate === '' ? null : Number(f.rate);
+  if (want !== null && !(Math.abs(Number(contract.interestRate) - want) < 0.0001)) return false;
+  return true;
+}
 // </rate-core>
 
 function rateView(row: any): any {
@@ -2781,6 +2794,61 @@ Deno.serve(async (req) => {
         id: contractId, rateAdjustMonths: months, rateAdjustOff: off, rateFixedMonths: fixedNow,
         rateInitial: 'rate_initial' in patch ? patch.rate_initial : (ct.rate_initial ?? null), rateOverrides: 'rate_overrides' in patch ? patch.rate_overrides : (ct.rate_overrides || []),
       },
+    });
+  }
+
+  if (body.type === 'save-rate-bulk') {
+    if (!isSuper) return json({ ok: false, reason: 'Chỉ quản trị viên toàn quyền mới điều chỉnh lãi suất hàng loạt được.' }, 403);
+    const fin = body.filter && typeof body.filter === 'object' ? body.filter : {};
+    const rateIn = fin.rate === undefined || fin.rate === null || fin.rate === '' ? null : Math.round(Number(fin.rate) * 10000) / 10000;
+    if (rateIn !== null && !(rateIn > 0 && rateIn < 100)) return json({ ok: false, reason: 'Lãi suất cần lọc phải lớn hơn 0 và nhỏ hơn 100.' }, 400);
+    const cls = fin.cls === 'secured' || fin.cls === 'unsecured' ? fin.cls : 'all';
+    const monthsIn = body.months === undefined || body.months === null || body.months === '' ? undefined : Number(body.months);
+    if (monthsIn !== undefined && (!Number.isInteger(monthsIn) || monthsIn < 1 || monthsIn > 120)) return json({ ok: false, reason: 'Số tháng điều chỉnh phải từ 1 đến 120.' }, 400);
+    let fixedIn: number | null | undefined = undefined;
+    if (body.fixedMonths !== undefined) {
+      fixedIn = body.fixedMonths === null || body.fixedMonths === '' ? null : Number(body.fixedMonths);
+      if (fixedIn !== null && (!Number.isInteger(fixedIn) || fixedIn < 1 || fixedIn > 120)) return json({ ok: false, reason: 'Số tháng cố định lãi suất phải từ 1 đến 120.' }, 400);
+    }
+    if (monthsIn === undefined && fixedIn === undefined) return json({ ok: false, reason: 'Chưa chọn mục nào cần đổi.' }, 400);
+    const expected = Number(body.expectedCount);
+    if (!Number.isInteger(expected) || expected < 0) return json({ ok: false, reason: 'Thiếu số hợp đồng dự kiến.' }, 400);
+    const [rateProbe, fixedProbe] = await Promise.all([
+      admin.from('contracts').select('id, rate_adjust_months, rate_adjust_off').limit(1),
+      admin.from('contracts').select('rate_fixed_months').limit(1),
+    ]);
+    if (rateProbe.error) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
+    const fixedReady = !fixedProbe.error;
+    if (fixedIn != null && !fixedReady) return json({ ok: false, reason: 'Chưa chạy SQL kỳ cố định lãi suất trên Supabase (docs mục 10.141).' }, 500);
+    const cols = 'id, balance, interest_rate, has_collateral, collateral_type, rate_adjust_months, rate_adjust_off' + (fixedReady ? ', rate_fixed_months' : '');
+    const ids: string[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from('contracts').select(cols).order('id').range(from, from + 999);
+      if (error) return json({ ok: false, reason: 'Không đọc đủ hợp đồng, thử lại sau.' }, 500);
+      const part = data || [];
+      for (const ct of part) if (rateBulkMatch(rateView(ct), { rate: rateIn, cls })) ids.push(String(ct.id));
+      if (part.length < 1000) break;
+    }
+    if (ids.length !== expected) {
+      return json({ ok: false, count: ids.length, reason: `Máy chủ thấy ${ids.length} hợp đồng khớp (trên màn hình là ${expected}) — dữ liệu vừa thay đổi. Tải lại trang rồi làm lại.` }, 409);
+    }
+    const patch: Record<string, unknown> = {};
+    if (monthsIn !== undefined) patch.rate_adjust_months = monthsIn;
+    if (fixedIn !== undefined && fixedReady) patch.rate_fixed_months = fixedIn;
+    for (let i = 0; i < ids.length && Object.keys(patch).length; i += 200) {
+      const { error } = await admin.from('contracts').update(patch).in('id', ids.slice(i, i + 200));
+      if (error) return json({ ok: false, reason: `Lỗi hệ thống khi lưu, mới đổi ${i} / ${ids.length} hợp đồng. Bấm làm lại đúng lựa chọn này để đổi nốt (làm lại không gây lệch).` }, 500);
+    }
+    const parts: string[] = [];
+    if (fixedIn !== undefined) parts.push(fixedIn ? `cố định lãi suất **${fixedIn} tháng** đầu` : 'bỏ cố định lãi suất');
+    if (monthsIn !== undefined) parts.push(`điều chỉnh mỗi **${monthsIn} tháng**`);
+    const who = `${rateIn !== null ? `lãi suất trong file **${rateIn}%**` : 'mọi mức lãi suất'}, ${cls === 'secured' ? 'có tài sản bảo đảm' : cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}`;
+    await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-rate-bulk',
+      `Điều chỉnh lãi suất hàng loạt cho **${ids.length} hợp đồng** (${who}): ${parts.join('; ')}`);
+    return json({
+      ok: true, count: ids.length, ids,
+      ...(monthsIn !== undefined ? { months: monthsIn } : {}),
+      ...(fixedIn !== undefined ? { fixedMonths: fixedIn, fixedSaved: fixedReady } : {}),
     });
   }
 

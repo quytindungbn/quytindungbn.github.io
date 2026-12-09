@@ -53,12 +53,128 @@ function upcomingModal() {
   });
 }
 
+const BULK_FIXED = [6, 12, 24];
+const BULK_MONTHS = [3, 6, 12, 24];
+const bulkChip = (on, attrs, label) => `<button type="button" class="${on ? 'on' : ''}" ${attrs}>${label}</button>`;
+
 export function mountRateTable(root) {
   const card = root.querySelector('#rt-card');
   if (!card) return;
   let editFrom = null;
   let draft = null;
   let busy = false;
+  // Điều chỉnh hàng loạt: fixed = 'keep' | 'none' | số tháng; months = 'keep' | số tháng
+  const bulk = { open: false, rate: '', cls: 'all', fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' };
+
+  function bulkRate() {
+    const t = String(bulk.rate || '').trim().replace(',', '.');
+    if (t === '') return { ok: true, rate: null };
+    const n = Number(t);
+    return n > 0 && n < 100 ? { ok: true, rate: Math.round(n * 10000) / 10000 } : { ok: false, rate: null };
+  }
+  const bulkFixedMonths = () => (bulk.fixed === 'keep' ? undefined : bulk.fixed === 'none' ? null : bulk.fixed);
+  const bulkMonths = () => (bulk.months === 'keep' ? undefined : bulk.months);
+
+  function bulkInfo() {
+    const r = bulkRate();
+    const nothing = bulk.fixed === 'keep' && bulk.months === 'keep';
+    if (!r.ok) return { canApply: false, label: 'Áp dụng', html: 'Lãi suất cần lọc phải lớn hơn 0 và nhỏ hơn 100.' };
+    const { count, skipped } = S.rateBulkPreview({ rate: r.rate, cls: bulk.cls });
+    const skip = skipped ? ` (bỏ qua ${skipped} hợp đồng đã tắt điều chỉnh)` : '';
+    const html = count
+      ? `Sẽ áp cho <b>${count} hợp đồng</b>${skip}.${nothing ? ' Chọn ít nhất một mục cần đổi.' : ''}`
+      : `Chưa có hợp đồng nào khớp bộ lọc này${skip}.`;
+    return { canApply: count > 0 && !nothing, count, label: count ? `Áp dụng cho ${count} hợp đồng` : 'Áp dụng', html };
+  }
+
+  function bulkHtml() {
+    const head = `<button type="button" class="rt-bulk-h" id="rt-bulk-toggle" aria-expanded="${bulk.open}" aria-controls="rt-bulk-b"><span class="rt-bulk-ic">${icon('users')}</span><span class="rt-bulk-t"><b>Điều chỉnh hàng loạt</b><small>Đổi kỳ cố định và kỳ điều chỉnh cho nhiều hợp đồng cùng lúc<span class="lg">, theo lãi suất hoặc tài sản bảo đảm</span></small></span><span class="rt-bulk-chev">${icon('chevronDown')}</span></button>`;
+    if (!bulk.open) return head;
+    const info = bulkInfo();
+    const fixedOn = (v) => !bulk.fixedOther && bulk.fixed === v;
+    const fixedChips = bulkChip(fixedOn('keep'), 'data-bk-f="keep"', 'Giữ nguyên') + bulkChip(fixedOn('none'), 'data-bk-f="none"', 'Không cố định')
+      + BULK_FIXED.map((n) => bulkChip(fixedOn(n), `data-bk-f="${n}"`, n)).join('') + bulkChip(bulk.fixedOther, 'data-bk-f-other', 'Khác')
+      + (bulk.fixedOther ? `<span class="rp-oth"><input data-bk-f-custom inputmode="numeric" maxlength="3" value="${bulk.fixed}" aria-label="Số tháng cố định lãi suất"/><em>tháng</em></span>` : '');
+    const monthsOn = (v) => !bulk.monthsOther && bulk.months === v;
+    const monthChips = bulkChip(monthsOn('keep'), 'data-bk-m="keep"', 'Giữ nguyên')
+      + BULK_MONTHS.map((n) => bulkChip(monthsOn(n), `data-bk-m="${n}"`, n)).join('') + bulkChip(bulk.monthsOther, 'data-bk-m-other', 'Khác')
+      + (bulk.monthsOther ? `<span class="rp-oth"><input data-bk-m-custom inputmode="numeric" maxlength="3" value="${bulk.months}" aria-label="Số tháng điều chỉnh"/><em>tháng</em></span>` : '');
+    const clsChips = [['all', 'Tất cả'], ['secured', 'Có TSBĐ'], ['unsecured', 'Không TSBĐ']].map(([v, l]) => bulkChip(bulk.cls === v, `data-bk-cls="${v}"`, l)).join('');
+    return `${head}<div class="rt-bulk-b" id="rt-bulk-b">
+      <div class="rt-bulk-sec"><div class="rt-bulk-hd">Áp cho hợp đồng có</div>
+        <div class="rt-bulk-flt">
+          <label class="rt-bulk-f"><small>Lãi suất trong file</small><span class="rt-in sm"><input data-bk-rate value="${escapeHtml(bulk.rate)}" inputmode="decimal" autocomplete="off" placeholder="mọi mức" aria-label="Lãi suất trong file cần lọc, để trống là mọi mức"/><em>%</em></span></label>
+          <div class="rt-bulk-f"><small>Tài sản bảo đảm</small><div class="rp-chips">${clsChips}</div></div>
+        </div></div>
+      <div class="rt-bulk-sec"><div class="rt-bulk-hd">Đổi thành</div>
+        <div><div class="rp-lb"><span>Cố định lãi suất trong bao nhiêu tháng đầu</span></div><div class="rp-chips">${fixedChips}</div></div>
+        <div><div class="rp-lb"><span>Mỗi bao nhiêu tháng kể từ ngày vay</span></div><div class="rp-chips">${monthChips}</div></div>
+      </div>
+      <p class="rp-note" id="rt-bulk-note">${icon('info')}<span>${info.html}</span></p>
+      <p class="rp-err" id="rt-bulk-err" role="alert"${bulk.error ? '' : ' hidden'}>${escapeHtml(bulk.error)}</p>
+      <div class="rp-ft"><button type="button" class="btn btn-primary btn-sm" data-bk-apply${info.canApply ? '' : ' disabled'}>${info.label}</button></div>
+    </div>`;
+  }
+
+  function drawBulk() {
+    const box = card.querySelector('#rt-bulk');
+    if (!box) return;
+    box.classList.toggle('open', bulk.open);
+    box.innerHTML = bulkHtml();
+  }
+
+  function refreshBulkPreview() {
+    const info = bulkInfo();
+    const note = card.querySelector('#rt-bulk-note span'); if (note) note.innerHTML = info.html;
+    const btn = card.querySelector('[data-bk-apply]'); if (btn) { btn.disabled = !info.canApply; btn.textContent = info.label; }
+  }
+
+  function bulkFilterText(rate) {
+    return `${rate !== null ? `lãi suất trong file <b>${rate}%</b>` : 'mọi mức lãi suất'}, ${bulk.cls === 'secured' ? 'có tài sản bảo đảm' : bulk.cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}`;
+  }
+
+  function bulkApply() {
+    const r = bulkRate();
+    const info = bulkInfo();
+    if (!r.ok || !info.canApply || busy) return;
+    const fixedMonths = bulkFixedMonths();
+    const months = bulkMonths();
+    const lines = [];
+    if (fixedMonths !== undefined) lines.push(fixedMonths ? `Cố định lãi suất <b>${fixedMonths} tháng</b> đầu` : 'Bỏ cố định lãi suất (không cố định)');
+    if (months !== undefined) lines.push(`Điều chỉnh mỗi <b>${months} tháng</b> kể từ ngày vay`);
+    confirmDialog({
+      title: 'Điều chỉnh hàng loạt',
+      message: `Áp dụng cho <b>${info.count} hợp đồng</b> (${bulkFilterText(r.rate)}):<br>${lines.map((l) => `• ${l}`).join('<br>')}<br>Cách tính lãi của các hợp đồng này đổi ngay. Hợp đồng đã tắt điều chỉnh, sổ tiết kiệm và hợp đồng đã tất toán không bị đổi.`,
+      confirmLabel: `Áp dụng cho ${info.count} hợp đồng`,
+      async onConfirm() {
+        busy = true; card.classList.add('is-busy');
+        try {
+          const res = await S.saveRateBulk({ rate: r.rate, cls: bulk.cls, months, fixedMonths });
+          toast(`Đã điều chỉnh ${res.count} hợp đồng`, 'success');
+          Object.assign(bulk, { fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' });
+        } catch (err) {
+          bulk.error = err.message || 'Không điều chỉnh được, thử lại sau.';
+          toast(bulk.error, 'error');
+        } finally {
+          busy = false;
+          draw();
+        }
+      },
+    });
+  }
+
+  function bulkClick(t) {
+    if (t.closest('#rt-bulk-toggle')) { bulk.open = !bulk.open; drawBulk(); return; }
+    const cls = t.closest('[data-bk-cls]');
+    if (cls) { bulk.cls = cls.dataset.bkCls; bulk.error = ''; drawBulk(); return; }
+    const f = t.closest('[data-bk-f]');
+    if (f) { const v = f.dataset.bkF; bulk.fixed = v === 'keep' || v === 'none' ? v : Number(v); bulk.fixedOther = false; bulk.error = ''; drawBulk(); return; }
+    if (t.closest('[data-bk-f-other]')) { bulk.fixedOther = true; if (typeof bulk.fixed !== 'number') bulk.fixed = 12; bulk.error = ''; drawBulk(); card.querySelector('[data-bk-f-custom]')?.focus(); return; }
+    const m = t.closest('[data-bk-m]');
+    if (m) { const v = m.dataset.bkM; bulk.months = v === 'keep' ? v : Number(v); bulk.monthsOther = false; bulk.error = ''; drawBulk(); return; }
+    if (t.closest('[data-bk-m-other]')) { bulk.monthsOther = true; if (typeof bulk.months !== 'number') bulk.months = 12; bulk.error = ''; drawBulk(); card.querySelector('[data-bk-m-custom]')?.focus(); return; }
+    if (t.closest('[data-bk-apply]')) bulkApply();
+  }
 
   const settings = () => {
     const cfg = S.getRateConfig();
@@ -91,6 +207,7 @@ export function mountRateTable(root) {
         <div class="rt-def"><span>Mặc định điều chỉnh mỗi</span><span class="rt-in sm"><input id="rt-months" value="${defaultMonths}" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Số tháng điều chỉnh mặc định"/><em>tháng</em></span></div>
       </div>
       <p class="rt-defnote">Mặc định chỉ áp dụng cho hợp đồng nhập mới sau này. Hợp đồng đã có trong hệ thống giữ nguyên kỳ đang dùng, đổi số này không làm đổi chúng.</p>
+      <div class="rt-bulk${bulk.open ? ' open' : ''}" id="rt-bulk">${bulkHtml()}</div>
       ${soonHtml}`;
     card.classList.toggle('is-busy', busy);
   }
@@ -133,6 +250,7 @@ export function mountRateTable(root) {
 
   card.addEventListener('click', (e) => {
     const t = e.target;
+    if (t.closest('#rt-bulk')) { bulkClick(t); return; }
     const edit = t.closest('[data-rt-edit]');
     if (edit) { startEdit(edit.dataset.rtEdit); return; }
     if (t.closest('#rt-add')) { if (editFrom !== '') startEdit(''); return; }
@@ -163,6 +281,7 @@ export function mountRateTable(root) {
   });
 
   card.addEventListener('input', (e) => {
+    if (e.target.matches('[data-bk-rate]')) { bulk.rate = e.target.value; bulk.error = ''; refreshBulkPreview(); return; }
     const f = e.target.closest('[data-rt-f]');
     if (!f || !draft) return;
     if (f.dataset.rtF === 'from') { const masked = maskViDate(f.value); if (masked !== f.value) f.value = masked; }
@@ -171,6 +290,14 @@ export function mountRateTable(root) {
   });
 
   card.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-bk-f-custom], [data-bk-m-custom]')) {
+      const isFixed = e.target.matches('[data-bk-f-custom]');
+      const m = parseMonthsText(e.target.value);
+      if (m == null) { bulk.error = 'Số tháng phải từ 1 đến 120.'; drawBulk(); return; }
+      if (isFixed) bulk.fixed = m; else bulk.months = m;
+      bulk.error = ''; drawBulk();
+      return;
+    }
     const native = e.target.closest('[data-rt-native]');
     if (native && draft) {
       const [y, m, d] = native.value.split('-');
@@ -196,6 +323,7 @@ export function mountRateTable(root) {
   });
 
   card.addEventListener('keydown', (e) => {
+    if (e.target.matches('[data-bk-rate], [data-bk-f-custom], [data-bk-m-custom]')) { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } return; }
     if (e.target.closest('[data-rt-f]')) {
       if (e.key === 'Enter') { e.preventDefault(); saveRow(); }
       else if (e.key === 'Escape') { editFrom = null; draft = null; draw(); }

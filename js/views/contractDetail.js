@@ -64,7 +64,7 @@ export function render(contentEl, filterEl, params) {
       <div class="cw-c1">
         <section class="cw-statement">
           ${row('Số tiền vay ban đầu', formatVND(contract.principal))}
-          ${row('Lãi suất', `${rateNow}%/năm`)}
+          ${row('Lãi suất', `${contract.interestRate}%/năm`)}
           ${row('Ngày giải ngân', formatDate(contract.disbursedDate))}
           ${row('Ngày đến hạn', formatDate(contract.dueDate))}
           ${row('Đã trả lãi đến ngày', formatDate(interestPaidUntil))}
