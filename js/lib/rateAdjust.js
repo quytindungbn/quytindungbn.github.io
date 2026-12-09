@@ -324,7 +324,7 @@ function ratePlanPrev(contract, cfg, todayIso, prevRate, fileRate) {
   return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-24) };
 }
 // Chọn hợp đồng để điều chỉnh kỳ lãi suất hàng loạt (Bảng lãi suất › Điều chỉnh hàng loạt): còn dư nợ, không phải sổ tiết kiệm
-// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001) và loại tài sản bảo đảm.
+// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001), loại tài sản bảo đảm và khoảng ngày vay (từ ngày – đến ngày, gồm cả hai đầu).
 function rateBulkMatch(contract, filter, includeOff) {
   if (!contract || !(Number(contract.balance) > 0)) return false;
   if (contract.rateAdjustOff && !includeOff) return false;
@@ -334,6 +334,12 @@ function rateBulkMatch(contract, filter, includeOff) {
   if ((f.cls === 'secured' || f.cls === 'unsecured') && cls !== f.cls) return false;
   const want = f.rate == null || f.rate === '' ? null : Number(f.rate);
   if (want !== null && !(Math.abs(Number(contract.interestRate) - want) < 0.0001)) return false;
+  const from = rateIso(f.from);
+  const to = rateIso(f.to);
+  if (from || to) {
+    const day = rateIso(contract.disbursedDate);
+    if (!day || (from && day < from) || (to && day > to)) return false;
+  }
   return true;
 }
 // </rate-core>

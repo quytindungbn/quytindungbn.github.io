@@ -91,9 +91,9 @@ function zaloPickWithNote(daysLeft, org, notes, balance) {
   return { kind: 'gan_den_han', logKind: !specific && legacy ? 'den_han' : 'gan_den_han', templateId, label: 'Gần đến hạn', due: true, lateInterest: base.lateInterest, note };
 }
 
-// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú không phải tất toán.
+// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú hoặc trả một kỳ gốc của hợp đồng phân kỳ (partial: số gốc nhỏ hơn dư nợ) không phải tất toán.
 function zaloPayVerb(picked) {
-  return picked.note ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
+  return picked.note || picked.partial ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
 }
 
 function zaloOverdueRate(rate) {

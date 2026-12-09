@@ -3755,6 +3755,9 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rt-bulk-flt { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; }
 .rt-bulk-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rt-bulk-f small { font: 700 11.5px/1.2 var(--lux-sans); color: var(--cd-mut, #6c7a74); }
+.rt-bulk-range { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.rt-bulk-range em { font: 500 13px var(--lux-sans); font-style: normal; color: var(--text-muted); }
+.rt-bulk .rt-in.date { position: relative; width: 152px; }
 .rt-bulk .rp-chips button:disabled, .rt-bulk .rp-ft .btn:disabled { opacity: .5; cursor: not-allowed; }
 .rt-bulk .rp-note b { white-space: nowrap; }
 .rt-bulk .rt-bk-view { margin: 0 0 0 4px; font: 700 12.5px var(--lux-sans); }

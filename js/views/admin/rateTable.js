@@ -64,7 +64,7 @@ export function mountRateTable(root) {
   let draft = null;
   let busy = false;
   // Điều chỉnh hàng loạt: fixed = 'keep' | 'none' | số tháng; months = 'keep' | số tháng
-  const bulk = { open: false, rate: '', cls: 'all', fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' };
+  const bulk = { open: false, rate: '', cls: 'all', from: '', to: '', fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' };
 
   function bulkRate() {
     const t = String(bulk.rate || '').trim().replace(',', '.');
@@ -72,14 +72,31 @@ export function mountRateTable(root) {
     const n = Number(t);
     return n > 0 && n < 100 ? { ok: true, rate: Math.round(n * 10000) / 10000 } : { ok: false, rate: null };
   }
+  // Khoảng ngày vay (ô nhập dạng ngày/tháng/năm; để trống = không giới hạn)
+  function bulkDates() {
+    const parse = (text) => { const t = String(text || '').trim(); if (!t) return { iso: '' }; const iso = viToIso(t); return iso ? { iso } : { bad: true }; };
+    const a = parse(bulk.from);
+    const b = parse(bulk.to);
+    if (a.bad) return { ok: false, message: 'Ngày vay "từ ngày" chưa đúng (dạng ngày/tháng/năm).' };
+    if (b.bad) return { ok: false, message: 'Ngày vay "đến ngày" chưa đúng (dạng ngày/tháng/năm).' };
+    if (a.iso && b.iso && a.iso > b.iso) return { ok: false, message: 'Ngày vay "từ ngày" phải trước hoặc bằng "đến ngày".' };
+    return { ok: true, from: a.iso, to: b.iso };
+  }
+  function bulkFilter() {
+    const r = bulkRate();
+    if (!r.ok) return { ok: false, message: 'Lãi suất cần lọc phải lớn hơn 0 và nhỏ hơn 100.' };
+    const d = bulkDates();
+    if (!d.ok) return { ok: false, message: d.message };
+    return { ok: true, rate: r.rate, from: d.from, to: d.to, filter: { rate: r.rate, cls: bulk.cls, from: d.from, to: d.to } };
+  }
   const bulkFixedMonths = () => (bulk.fixed === 'keep' ? undefined : bulk.fixed === 'none' ? null : bulk.fixed);
   const bulkMonths = () => (bulk.months === 'keep' ? undefined : bulk.months);
 
   function bulkInfo() {
-    const r = bulkRate();
+    const f = bulkFilter();
     const nothing = bulk.fixed === 'keep' && bulk.months === 'keep';
-    if (!r.ok) return { canApply: false, label: 'Áp dụng', html: 'Lãi suất cần lọc phải lớn hơn 0 và nhỏ hơn 100.' };
-    const { count, skipped } = S.rateBulkPreview({ rate: r.rate, cls: bulk.cls });
+    if (!f.ok) return { canApply: false, label: 'Áp dụng', html: f.message };
+    const { count, skipped } = S.rateBulkPreview(f.filter);
     const skip = skipped ? ` (bỏ qua ${skipped} hợp đồng đã tắt điều chỉnh)` : '';
     const html = count
       ? `Sẽ áp cho <b>${count} hợp đồng</b>${skip}.${nothing ? ' Chọn ít nhất một mục cần đổi.' : ''} <button type="button" class="rt-link rt-bk-view" data-bk-view>Xem danh sách ›</button>`
@@ -99,12 +116,14 @@ export function mountRateTable(root) {
     const monthChips = bulkChip(monthsOn('keep'), 'data-bk-m="keep"', 'Giữ nguyên')
       + BULK_MONTHS.map((n) => bulkChip(monthsOn(n), `data-bk-m="${n}"`, n)).join('') + bulkChip(bulk.monthsOther, 'data-bk-m-other', 'Khác')
       + (bulk.monthsOther ? `<span class="rp-oth"><input data-bk-m-custom inputmode="numeric" maxlength="3" value="${bulk.months}" aria-label="Số tháng điều chỉnh"/><em>tháng</em></span>` : '');
+    const dateInput = (which, ph) => `<span class="rt-in date"><input data-bk-d="${which}" value="${escapeHtml(bulk[which])}" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="${ph}" aria-label="Ngày vay ${ph}"/><button type="button" class="rt-cal" data-bk-cal="${which}" aria-label="Chọn ngày trên lịch">${icon('calendar')}</button><input type="date" class="rt-native" data-bk-native="${which}" tabindex="-1" aria-hidden="true"/></span>`;
     const clsChips = [['all', 'Tất cả'], ['secured', 'Có TSBĐ'], ['unsecured', 'Không TSBĐ']].map(([v, l]) => bulkChip(bulk.cls === v, `data-bk-cls="${v}"`, l)).join('');
     return `${head}<div class="rt-bulk-b" id="rt-bulk-b">
       <div class="rt-bulk-sec"><div class="rt-bulk-hd">Áp cho hợp đồng có</div>
         <div class="rt-bulk-flt">
           <label class="rt-bulk-f"><small>Lãi suất trong file</small><span class="rt-in sm"><input data-bk-rate value="${escapeHtml(bulk.rate)}" inputmode="decimal" autocomplete="off" placeholder="mọi mức" aria-label="Lãi suất trong file cần lọc, để trống là mọi mức"/><em>%</em></span></label>
           <div class="rt-bulk-f"><small>Tài sản bảo đảm</small><div class="rp-chips">${clsChips}</div></div>
+          <div class="rt-bulk-f"><small>Ngày vay</small><div class="rt-bulk-range">${dateInput('from', 'từ ngày')}<em>đến</em>${dateInput('to', 'đến ngày')}</div></div>
         </div></div>
       <div class="rt-bulk-sec"><div class="rt-bulk-hd">Đổi thành</div>
         <div><div class="rp-lb"><span>Cố định lãi suất trong bao nhiêu tháng đầu</span></div><div class="rp-chips">${fixedChips}</div></div>
@@ -129,14 +148,15 @@ export function mountRateTable(root) {
     const btn = card.querySelector('[data-bk-apply]'); if (btn) { btn.disabled = !info.canApply; btn.textContent = info.label; }
   }
 
-  function bulkFilterText(rate) {
-    return `${rate !== null ? `lãi suất trong file <b>${rate}%</b>` : 'mọi mức lãi suất'}, ${bulk.cls === 'secured' ? 'có tài sản bảo đảm' : bulk.cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}`;
+  function bulkFilterText(f) {
+    const range = f.from || f.to ? `, ngày vay ${f.from ? `từ <b>${isoToVi(f.from)}</b>` : ''}${f.from && f.to ? ' ' : ''}${f.to ? `đến <b>${isoToVi(f.to)}</b>` : ''}` : '';
+    return `${f.rate !== null ? `lãi suất trong file <b>${f.rate}%</b>` : 'mọi mức lãi suất'}, ${bulk.cls === 'secured' ? 'có tài sản bảo đảm' : bulk.cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}${range}`;
   }
 
-  async function runBulkApply(rate, months, fixedMonths) {
+  async function runBulkApply(f, months, fixedMonths) {
     busy = true; card.classList.add('is-busy');
     try {
-      const res = await S.saveRateBulk({ rate, cls: bulk.cls, months, fixedMonths });
+      const res = await S.saveRateBulk({ rate: f.rate, cls: bulk.cls, from: f.from, to: f.to, months, fixedMonths });
       toast(`Đã điều chỉnh ${res.count} hợp đồng`, 'success');
       Object.assign(bulk, { fixed: 'keep', fixedOther: false, months: 'keep', monthsOther: false, error: '' });
     } catch (err) {
@@ -150,31 +170,31 @@ export function mountRateTable(root) {
 
   // Xem lại danh sách hợp đồng sẽ được điều chỉnh (từ dòng "Sẽ áp cho N hợp đồng")
   function openBulkList() {
-    const r = bulkRate();
-    if (!r.ok) return;
-    const list = S.rateBulkList({ rate: r.rate, cls: bulk.cls });
+    const f = bulkFilter();
+    if (!f.ok) return;
+    const list = S.rateBulkList(f.filter);
     openModal({
       title: `Hợp đồng sẽ được điều chỉnh (${list.used.length})`,
       sheetClass: 'rt-bl-sheet',
-      bodyHtml: `<p class="text-sm text-muted mb-8">Bộ lọc: ${bulkFilterText(r.rate)}</p>${rateBulkListHtml(list)}`,
+      bodyHtml: `<p class="text-sm text-muted mb-8">Bộ lọc: ${bulkFilterText(f)}</p>${rateBulkListHtml(list)}`,
     });
   }
 
   function bulkApply() {
-    const r = bulkRate();
+    const f = bulkFilter();
     const info = bulkInfo();
-    if (!r.ok || !info.canApply || busy) return;
+    if (!f.ok || !info.canApply || busy) return;
     const fixedMonths = bulkFixedMonths();
     const months = bulkMonths();
     const lines = [];
     if (fixedMonths !== undefined) lines.push(fixedMonths ? `Cố định lãi suất <b>${fixedMonths} tháng</b> đầu` : 'Bỏ cố định lãi suất (không cố định)');
     if (months !== undefined) lines.push(`Điều chỉnh mỗi <b>${months} tháng</b> kể từ ngày vay`);
-    const list = S.rateBulkList({ rate: r.rate, cls: bulk.cls });
+    const list = S.rateBulkList(f.filter);
     openModal({
       title: 'Điều chỉnh hàng loạt',
       sheetClass: 'rt-bl-sheet',
       bodyHtml: `<div class="rt-cf">
-        <p>Áp dụng cho <button type="button" class="rt-cf-n" data-cf-toggle title="Bấm để xem danh sách">${info.count} hợp đồng</button> (${bulkFilterText(r.rate)}):</p>
+        <p>Áp dụng cho <button type="button" class="rt-cf-n" data-cf-toggle title="Bấm để xem danh sách">${info.count} hợp đồng</button> (${bulkFilterText(f)}):</p>
         <ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
         <p>Cách tính lãi của các hợp đồng này đổi ngay. Hợp đồng đã tắt điều chỉnh, sổ tiết kiệm và hợp đồng đã tất toán không bị đổi.</p>
         <button type="button" class="rt-link rt-cf-view" data-cf-toggle aria-expanded="false">Xem danh sách ${info.count} hợp đồng<span class="chev">${icon('chevronDown')}</span></button>
@@ -191,7 +211,7 @@ export function mountRateTable(root) {
           view.setAttribute('aria-expanded', String(open));
         }));
         root.querySelector('[data-cancel]').addEventListener('click', closeFn);
-        root.querySelector('[data-ok]').addEventListener('click', () => { closeFn(); runBulkApply(r.rate, months, fixedMonths); });
+        root.querySelector('[data-ok]').addEventListener('click', () => { closeFn(); runBulkApply(f, months, fixedMonths); });
       },
     });
   }
@@ -199,6 +219,14 @@ export function mountRateTable(root) {
   function bulkClick(t) {
     if (t.closest('#rt-bulk-toggle')) { bulk.open = !bulk.open; drawBulk(); return; }
     if (t.closest('[data-bk-view]')) { openBulkList(); return; }
+    const cal = t.closest('[data-bk-cal]');
+    if (cal) {
+      const native = card.querySelector(`[data-bk-native="${cal.dataset.bkCal}"]`);
+      if (!native) return;
+      native.value = viToIso(bulk[cal.dataset.bkCal]) || toDateInputValue(new Date());
+      try { if (native.showPicker) native.showPicker(); else { native.focus(); native.click(); } } catch { native.focus(); }
+      return;
+    }
     const cls = t.closest('[data-bk-cls]');
     if (cls) { bulk.cls = cls.dataset.bkCls; bulk.error = ''; drawBulk(); return; }
     const f = t.closest('[data-bk-f]');
@@ -316,6 +344,12 @@ export function mountRateTable(root) {
 
   card.addEventListener('input', (e) => {
     if (e.target.matches('[data-bk-rate]')) { bulk.rate = e.target.value; bulk.error = ''; refreshBulkPreview(); return; }
+    if (e.target.matches('[data-bk-d]')) {
+      const masked = maskViDate(e.target.value);
+      if (masked !== e.target.value) e.target.value = masked;
+      bulk[e.target.dataset.bkD] = masked; bulk.error = ''; refreshBulkPreview();
+      return;
+    }
     const f = e.target.closest('[data-rt-f]');
     if (!f || !draft) return;
     if (f.dataset.rtF === 'from') { const masked = maskViDate(f.value); if (masked !== f.value) f.value = masked; }
@@ -324,6 +358,18 @@ export function mountRateTable(root) {
   });
 
   card.addEventListener('change', async (e) => {
+    const bkNative = e.target.closest('[data-bk-native]');
+    if (bkNative) {
+      const [y, m, d] = bkNative.value.split('-');
+      if (y) {
+        const which = bkNative.dataset.bkNative;
+        bulk[which] = `${d}/${m}/${y}`;
+        const input = card.querySelector(`[data-bk-d="${which}"]`);
+        if (input) input.value = bulk[which];
+        bulk.error = ''; refreshBulkPreview();
+      }
+      return;
+    }
     if (e.target.matches('[data-bk-f-custom], [data-bk-m-custom]')) {
       const isFixed = e.target.matches('[data-bk-f-custom]');
       const m = parseMonthsText(e.target.value);
@@ -357,7 +403,7 @@ export function mountRateTable(root) {
   });
 
   card.addEventListener('keydown', (e) => {
-    if (e.target.matches('[data-bk-rate], [data-bk-f-custom], [data-bk-m-custom]')) { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } return; }
+    if (e.target.matches('[data-bk-rate], [data-bk-d], [data-bk-f-custom], [data-bk-m-custom]')) { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } return; }
     if (e.target.closest('[data-rt-f]')) {
       if (e.key === 'Enter') { e.preventDefault(); saveRow(); }
       else if (e.key === 'Escape') { editFrom = null; draft = null; draw(); }

@@ -257,7 +257,7 @@ export function rateBulkList(filter) {
   const cfg = getRateConfig();
   const list = (state && state.contracts) || [];
   const item = (c) => ({
-    id: c.id, code: c.code, customerName: (getCustomer(c.customerId) || {}).name || '', balance: c.balance, rate: c.interestRate,
+    id: c.id, code: c.code, customerName: (getCustomer(c.customerId) || {}).name || '', balance: c.balance, rate: c.interestRate, disbursedDate: String(c.disbursedDate || '').slice(0, 10),
     secured: rateClassOf(c) === 'secured', months: rateMonthsOf(c, cfg), fixed: rateFixedOf(c),
   });
   const byCode = (a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true });
@@ -267,8 +267,8 @@ export function rateBulkList(filter) {
   };
 }
 
-export async function saveRateBulk({ rate, cls, months, fixedMonths }) {
-  const filter = { rate: rate == null || rate === '' ? null : Number(rate), cls: cls === 'secured' || cls === 'unsecured' ? cls : 'all' };
+export async function saveRateBulk({ rate, cls, from, to, months, fixedMonths }) {
+  const filter = { rate: rate == null || rate === '' ? null : Number(rate), cls: cls === 'secured' || cls === 'unsecured' ? cls : 'all', ...(from ? { from } : {}), ...(to ? { to } : {}) };
   const session = getSession();
   const res = await callCreateAccountFunction(session?.sbToken, {
     type: 'save-rate-bulk', filter, expectedCount: rateBulkPreview(filter).count,
@@ -312,44 +312,16 @@ export async function saveContractRate(contractId, { months, off, fixedMonths, p
   return ct;
 }
 
-const noOverdueQueue = new Map();
-const noOverdueSeq = new Map();
-const noOverdueSaved = new Map();
-const noOverdueBusy = new Map();
-
-export async function saveContractNoOverdue(contractId, noOverdue) {
+// Ô tích "Không tính quá hạn" CHỈ có tác dụng tạm trong lúc đang xem hợp đồng: không lưu lên máy chủ, đóng màn hình hợp đồng là tự bỏ tích
+// (docs mục 10.171). Giá trị cũ đã lưu trong cột contracts.no_overdue_interest được bỏ qua khi nạp dữ liệu.
+export function setContractNoOverdue(contractId, on) {
   const ct = getContract(contractId);
-  if (!ct) throw new Error('Không tìm thấy hợp đồng.');
-  const want = noOverdue === true;
-  const busy = noOverdueBusy.get(contractId) || 0;
-  if (!busy) noOverdueSaved.set(contractId, ct.noOverdueInterest === true);
-  noOverdueBusy.set(contractId, busy + 1);
-  const mine = (noOverdueSeq.get(contractId) || 0) + 1;
-  noOverdueSeq.set(contractId, mine);
+  if (!ct) return false;
+  const want = on === true;
+  if ((ct.noOverdueInterest === true) === want) return want;
   ct.noOverdueInterest = want;
-  const latest = () => noOverdueSeq.get(contractId) === mine;
-  const run = (noOverdueQueue.get(contractId) || Promise.resolve()).then(async () => {
-    if (!latest()) return null;
-    if (want === noOverdueSaved.get(contractId)) return want;
-    const res = await callCreateAccountFunction(getSession()?.sbToken, { type: 'save-contract-no-overdue', contractId, noOverdue: want });
-    if (!res.ok) throw new Error(res.reason || 'Không lưu được, thử lại sau.');
-    if (!res.contract || typeof res.contract.noOverdueInterest !== 'boolean') throw new Error('Máy chủ chưa cập nhật chức năng này — cần deploy lại Edge Function create-account (docs mục 10.161).');
-    noOverdueSaved.set(contractId, res.contract.noOverdueInterest);
-    return res.contract.noOverdueInterest;
-  });
-  noOverdueQueue.set(contractId, run.catch(() => {}));
-  try {
-    const saved = await run;
-    if (saved !== null && latest()) { ct.noOverdueInterest = saved; notify(); }
-    return saved;
-  } catch (err) {
-    if (!latest()) return null;
-    ct.noOverdueInterest = noOverdueSaved.get(contractId);
-    notify();
-    throw err;
-  } finally {
-    noOverdueBusy.set(contractId, (noOverdueBusy.get(contractId) || 1) - 1);
-  }
+  notify();
+  return want;
 }
 
 export function importRateWarnings(details) {
@@ -734,7 +706,7 @@ function mapContractRow(row) {
     rateAdjustMonths: Number.isInteger(Number(row.rate_adjust_months)) && Number(row.rate_adjust_months) > 0 ? Number(row.rate_adjust_months) : null,
     rateAdjustOff: !!row.rate_adjust_off,
     rateFixedMonths: Number.isInteger(Number(row.rate_fixed_months)) && Number(row.rate_fixed_months) > 0 ? Number(row.rate_fixed_months) : null,
-    noOverdueInterest: row.no_overdue_interest === true,
+    noOverdueInterest: false, // không lưu: chỉ bật tạm khi xem hợp đồng (docs mục 10.171)
 
     agreementCode: row.agreement_code || null,
     installmentSchedule: row.installment_schedule || null,

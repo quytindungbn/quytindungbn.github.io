@@ -98,11 +98,11 @@ export function ratePeriods(contract, cfg, todayIso) {
 }
 
 // Danh sách hợp đồng sẽ được điều chỉnh hàng loạt, để xem lại trước khi áp dụng.
-// items: { code, customerName, balance, rate (lãi trong file), secured, months (kỳ điều chỉnh đang dùng), fixed (tháng cố định, 0 = không) }.
+// items: { code, customerName, disbursedDate, balance, rate (lãi trong file), secured, months (kỳ điều chỉnh đang dùng), fixed (tháng cố định, 0 = không) }.
 export function rateBulkListHtml({ used = [], skipped = [] } = {}, limit = 1000) {
   const kyText = (it) => (it.fixed ? `Cố định ${it.fixed} tháng, sau đó mỗi ${it.months}` : `Mỗi ${it.months} tháng`);
-  const head = '<thead><tr><th>Số HĐ</th><th>Khách hàng</th><th class="r">Dư nợ</th><th class="r">Lãi file</th><th>TSBĐ</th><th>Kỳ hiện tại</th></tr></thead>';
-  const row = (it) => `<tr><td><b>${escapeHtml(it.code || '')}</b></td><td>${escapeHtml(it.customerName || '')}</td><td class="r">${formatVND(it.balance)}</td><td class="r">${it.rate}%</td><td>${it.secured ? 'Có' : 'Không'}</td><td>${kyText(it)}</td></tr>`;
+  const head = '<thead><tr><th>Số HĐ</th><th>Khách hàng</th><th>Ngày vay</th><th class="r">Dư nợ</th><th class="r">Lãi file</th><th>TSBĐ</th><th>Kỳ hiện tại</th></tr></thead>';
+  const row = (it) => `<tr><td><b>${escapeHtml(it.code || '')}</b></td><td>${escapeHtml(it.customerName || '')}</td><td>${isoToVi(String(it.disbursedDate || '').slice(0, 10))}</td><td class="r">${formatVND(it.balance)}</td><td class="r">${it.rate}%</td><td>${it.secured ? 'Có' : 'Không'}</td><td>${kyText(it)}</td></tr>`;
   const table = (list) => `<div class="rt-m-wrap rt-bl"><table class="rt-m">${head}<tbody>${list.slice(0, limit).map(row).join('')}</tbody></table></div>${list.length > limit ? `<p class="rt-bl-more">… và ${list.length - limit} hợp đồng khác</p>` : ''}`;
   return `${used.length ? table(used) : '<p class="rt-bl-none">Chưa có hợp đồng nào khớp bộ lọc này.</p>'}${skipped.length ? `<p class="rt-bl-sk">Bỏ qua ${skipped.length} hợp đồng đã tắt điều chỉnh:</p>${table(skipped)}` : ''}`;
 }

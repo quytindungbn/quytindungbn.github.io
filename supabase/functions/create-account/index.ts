@@ -240,9 +240,9 @@ function zaloPickWithNote(daysLeft: number, org: any, notes: any[] | null | unde
   return { kind: 'gan_den_han', logKind: !specific && legacy ? 'den_han' : 'gan_den_han', templateId, label: 'Gần đến hạn', due: true, lateInterest: base.lateInterest, note };
 }
 
-// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú không phải tất toán.
-function zaloPayVerb(picked: { due: boolean; note?: unknown }): string {
-  return picked.note ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
+// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú hoặc trả một kỳ gốc của hợp đồng phân kỳ (partial: số gốc nhỏ hơn dư nợ) không phải tất toán.
+function zaloPayVerb(picked: { due: boolean; note?: unknown; partial?: boolean }): string {
+  return picked.note || picked.partial ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
 }
 
 function zaloOverdueRate(rate: unknown): number {
@@ -816,7 +816,7 @@ function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, 
   return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-24) };
 }
 // Chọn hợp đồng để điều chỉnh kỳ lãi suất hàng loạt (Bảng lãi suất › Điều chỉnh hàng loạt): còn dư nợ, không phải sổ tiết kiệm
-// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001) và loại tài sản bảo đảm.
+// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001), loại tài sản bảo đảm và khoảng ngày vay (từ ngày – đến ngày, gồm cả hai đầu).
 function rateBulkMatch(contract: any, filter: any, includeOff?: boolean): boolean {
   if (!contract || !(Number(contract.balance) > 0)) return false;
   if (contract.rateAdjustOff && !includeOff) return false;
@@ -826,6 +826,12 @@ function rateBulkMatch(contract: any, filter: any, includeOff?: boolean): boolea
   if ((f.cls === 'secured' || f.cls === 'unsecured') && cls !== f.cls) return false;
   const want = f.rate == null || f.rate === '' ? null : Number(f.rate);
   if (want !== null && !(Math.abs(Number(contract.interestRate) - want) < 0.0001)) return false;
+  const from = rateIso(f.from);
+  const to = rateIso(f.to);
+  if (from || to) {
+    const day = rateIso(contract.disbursedDate);
+    if (!day || (from && day < from) || (to && day > to)) return false;
+  }
   return true;
 }
 // </rate-core>
@@ -2517,7 +2523,7 @@ Deno.serve(async (req) => {
         GOC_PHAI_TRA: formatVNDZaloTemplate(goc),
         LAI_PHAI_TRA: formatVNDZaloTemplate(interest),
         SO_TIEN_CHUYEN_KHOAN: formatVNDZaloTemplate(total),
-        NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb(picked)} HDTD ${contract.code} ${nameNoDiacritics}`),
+        NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb({ ...picked, partial: !!instForGoc && goc < Number(contract.balance) })} HDTD ${contract.code} ${nameNoDiacritics}`),
         NGAY_DAO_HAN: formatDateVNZalo(dueDateForZalo),
 
         NGAY_KE_HOACH: formatDateVNZalo(asOfText || now.toISOString()),
@@ -2621,29 +2627,7 @@ Deno.serve(async (req) => {
     return json({ ok: true, generalProvision: generalBase * PROVISION_GENERAL_RATE, specificProvision });
   }
 
-  if (body.type === 'save-contract-no-overdue') {
-    // Mọi tài khoản quản trị (kể cả nhân viên) bấm được ô này; nhân viên chỉ với khách hàng thuộc thôn / xóm được cấp quyền
-    const contractId = String(body.contractId || '').trim();
-    if (!contractId) return json({ ok: false, reason: 'Thiếu mã hợp đồng.' }, 400);
-    if (typeof body.noOverdue !== 'boolean') return json({ ok: false, reason: 'Giá trị không hợp lệ.' }, 400);
-    const { data: ct } = await admin.from('contracts').select('*').eq('id', contractId).maybeSingle();
-    if (!ct) return json({ ok: false, reason: 'Không tìm thấy hợp đồng.' }, 404);
-    if (!isSuper) {
-      const { data: cust } = await admin.from('customers').select('thon, xom').eq('id', ct.customer_id).maybeSingle();
-      const allowedThon: string[] = callerAdmin.allowed_thon || [];
-      const allowedXom: string[] = callerAdmin.allowed_xom || [];
-      if (!cust || !(allowedThon.includes(cust.thon) || allowedXom.includes(`${cust.thon}||${cust.xom}`))) {
-        return json({ ok: false, reason: 'Không tìm thấy hợp đồng hoặc bạn không có quyền với hợp đồng này.' }, 403);
-      }
-    }
-    if (!('no_overdue_interest' in ct)) return json({ ok: false, reason: 'Chưa chạy SQL "Không tính quá hạn" trên Supabase (docs mục 10.161).' }, 500);
-    const { error } = await admin.from('contracts').update({ no_overdue_interest: body.noOverdue }).eq('id', contractId);
-    if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
-    const { data: owner } = await admin.from('customers').select('name').eq('id', ct.customer_id).maybeSingle();
-    await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-contract-no-overdue',
-      `Hợp đồng **${ct.code || contractId}** của khách hàng "**${owner?.name || ct.customer_id}**": ${body.noOverdue ? 'tích **Không tính quá hạn** (ứng dụng không tính lãi quá hạn; tin Zalo OA vẫn tính như thường)' : 'bỏ tích Không tính quá hạn'}`);
-    return json({ ok: true, contract: { id: contractId, noOverdueInterest: body.noOverdue } });
-  }
+  // Ô tích "Không tính quá hạn" không còn lưu lên máy chủ (chỉ bật tạm trên màn hình, docs mục 10.171): đã bỏ hành động save-contract-no-overdue.
 
   const SUPER_ONLY_TYPES = [
     'update-customer-profile', 'delete-contract', 'import', 'import-supplement', 'update-staff-role',
@@ -2827,6 +2811,18 @@ Deno.serve(async (req) => {
     const rateIn = fin.rate === undefined || fin.rate === null || fin.rate === '' ? null : Math.round(Number(fin.rate) * 10000) / 10000;
     if (rateIn !== null && !(rateIn > 0 && rateIn < 100)) return json({ ok: false, reason: 'Lãi suất cần lọc phải lớn hơn 0 và nhỏ hơn 100.' }, 400);
     const cls = fin.cls === 'secured' || fin.cls === 'unsecured' ? fin.cls : 'all';
+    // Khoảng ngày vay (từ ngày – đến ngày, gồm cả hai đầu; để trống = không giới hạn)
+    const dateFilter = (v: unknown): string | null => {
+      const t = v === undefined || v === null ? '' : String(v).trim();
+      if (t === '') return '';
+      const iso = rateIso(t);
+      return iso && new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) === iso ? iso : null;
+    };
+    const fromIn = dateFilter(fin.from);
+    const toIn = dateFilter(fin.to);
+    if (fromIn === null) return json({ ok: false, reason: 'Ngày vay "từ ngày" không hợp lệ.' }, 400);
+    if (toIn === null) return json({ ok: false, reason: 'Ngày vay "đến ngày" không hợp lệ.' }, 400);
+    if (fromIn && toIn && fromIn > toIn) return json({ ok: false, reason: 'Ngày vay "từ ngày" phải trước hoặc bằng "đến ngày".' }, 400);
     const monthsIn = body.months === undefined || body.months === null || body.months === '' ? undefined : Number(body.months);
     if (monthsIn !== undefined && (!Number.isInteger(monthsIn) || monthsIn < 1 || monthsIn > 120)) return json({ ok: false, reason: 'Số tháng điều chỉnh phải từ 1 đến 120.' }, 400);
     let fixedIn: number | null | undefined = undefined;
@@ -2844,13 +2840,13 @@ Deno.serve(async (req) => {
     if (rateProbe.error) return json({ ok: false, reason: 'Chưa chạy SQL Bảng lãi suất trên Supabase (docs mục 10.137).' }, 500);
     const fixedReady = !fixedProbe.error;
     if (fixedIn != null && !fixedReady) return json({ ok: false, reason: 'Chưa chạy SQL kỳ cố định lãi suất trên Supabase (docs mục 10.141).' }, 500);
-    const cols = 'id, balance, interest_rate, has_collateral, collateral_type, rate_adjust_months, rate_adjust_off' + (fixedReady ? ', rate_fixed_months' : '');
+    const cols = 'id, balance, interest_rate, disbursed_date, has_collateral, collateral_type, rate_adjust_months, rate_adjust_off' + (fixedReady ? ', rate_fixed_months' : '');
     const ids: string[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await admin.from('contracts').select(cols).order('id').range(from, from + 999);
       if (error) return json({ ok: false, reason: 'Không đọc đủ hợp đồng, thử lại sau.' }, 500);
       const part = data || [];
-      for (const ct of part) if (rateBulkMatch(rateView(ct), { rate: rateIn, cls })) ids.push(String(ct.id));
+      for (const ct of part) if (rateBulkMatch(rateView(ct), { rate: rateIn, cls, from: fromIn, to: toIn })) ids.push(String(ct.id));
       if (part.length < 1000) break;
     }
     if (ids.length !== expected) {
@@ -2866,7 +2862,8 @@ Deno.serve(async (req) => {
     const parts: string[] = [];
     if (fixedIn !== undefined) parts.push(fixedIn ? `cố định lãi suất **${fixedIn} tháng** đầu` : 'bỏ cố định lãi suất');
     if (monthsIn !== undefined) parts.push(`điều chỉnh mỗi **${monthsIn} tháng**`);
-    const who = `${rateIn !== null ? `lãi suất trong file **${rateIn}%**` : 'mọi mức lãi suất'}, ${cls === 'secured' ? 'có tài sản bảo đảm' : cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}`;
+    const dateText = fromIn || toIn ? `, ngày vay ${fromIn ? `từ **${viDateText(fromIn)}**` : ''}${fromIn && toIn ? ' ' : ''}${toIn ? `đến **${viDateText(toIn)}**` : ''}` : '';
+    const who = `${rateIn !== null ? `lãi suất trong file **${rateIn}%**` : 'mọi mức lãi suất'}, ${cls === 'secured' ? 'có tài sản bảo đảm' : cls === 'unsecured' ? 'không có tài sản bảo đảm' : 'mọi loại tài sản'}${dateText}`;
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'save-rate-bulk',
       `Điều chỉnh lãi suất hàng loạt cho **${ids.length} hợp đồng** (${who}): ${parts.join('; ')}`);
     return json({

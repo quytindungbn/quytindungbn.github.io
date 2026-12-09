@@ -380,7 +380,7 @@ function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, 
   return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-24) };
 }
 // Chọn hợp đồng để điều chỉnh kỳ lãi suất hàng loạt (Bảng lãi suất › Điều chỉnh hàng loạt): còn dư nợ, không phải sổ tiết kiệm
-// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001) và loại tài sản bảo đảm.
+// (cố định), chưa tắt điều chỉnh; lọc theo lãi trong file (sai số 0,0001), loại tài sản bảo đảm và khoảng ngày vay (từ ngày – đến ngày, gồm cả hai đầu).
 function rateBulkMatch(contract: any, filter: any, includeOff?: boolean): boolean {
   if (!contract || !(Number(contract.balance) > 0)) return false;
   if (contract.rateAdjustOff && !includeOff) return false;
@@ -390,6 +390,12 @@ function rateBulkMatch(contract: any, filter: any, includeOff?: boolean): boolea
   if ((f.cls === 'secured' || f.cls === 'unsecured') && cls !== f.cls) return false;
   const want = f.rate == null || f.rate === '' ? null : Number(f.rate);
   if (want !== null && !(Math.abs(Number(contract.interestRate) - want) < 0.0001)) return false;
+  const from = rateIso(f.from);
+  const to = rateIso(f.to);
+  if (from || to) {
+    const day = rateIso(contract.disbursedDate);
+    if (!day || (from && day < from) || (to && day > to)) return false;
+  }
   return true;
 }
 // </rate-core>
@@ -1141,9 +1147,9 @@ function zaloPickWithNote(daysLeft: number, org: any, notes: any[] | null | unde
   return { kind: 'gan_den_han', logKind: !specific && legacy ? 'den_han' : 'gan_den_han', templateId, label: 'Gần đến hạn', due: true, lateInterest: base.lateInterest, note };
 }
 
-// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú không phải tất toán.
-function zaloPayVerb(picked: { due: boolean; note?: unknown }): string {
-  return picked.note ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
+// Lời ở ô nội dung chuyển khoản: thu gốc theo ghi chú hoặc trả một kỳ gốc của hợp đồng phân kỳ (partial: số gốc nhỏ hơn dư nợ) không phải tất toán.
+function zaloPayVerb(picked: { due: boolean; note?: unknown; partial?: boolean }): string {
+  return picked.note || picked.partial ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';
 }
 
 function zaloOverdueRate(rate: unknown): number {
@@ -1344,7 +1350,7 @@ function buildZaloTemplateData(ct: any, customer: { name: string; phone: string 
     LAI_PHAI_TRA: formatVNDZaloTemplate(interest),
     SO_TIEN_CHUYEN_KHOAN: formatVNDZaloTemplate(total),
     NGAY_KE_HOACH: formatDateVN(now.toISOString()),
-    NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb(picked)} HDTD ${ct.code} ${nameNoDiacritics}`),
+    NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb({ ...picked, partial: !!inst && goc < Number(ct.balance) })} HDTD ${ct.code} ${nameNoDiacritics}`),
     NGAY_DAO_HAN: formatDateVN(dueDate),
     ...zaloExtraData({
       code: ct.code, agreementCode: ct.agreement_code, paidUntilIso: rateIso(rateBonusDays(view) ? ct.disbursed_date : (ct.interest_paid_until || ct.disbursed_date)), asOfIso,
@@ -1544,6 +1550,12 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     const daysToDue = useInstallment ? inst!.next.daysLeft : mainDaysToDue;
     const goc = useInstallment ? inst!.next.dueAmount : Number(ct.balance);
     const dueDateForMsg = useInstallment ? inst!.next.dueDate : ct.due_date;
+    // Hợp đồng phân kỳ trả nợ ĐẾN KỲ TRẢ NỢ (hôm nay là ngày đến hạn của kỳ gốc chưa trả đủ): gửi Zalo OA theo mẫu Gần đến hạn, "Gốc phải trả" là số
+    // tiền đến hạn của kỳ (docs mục 10.172). Chỉ với hợp đồng đã được chọn gửi tự động; mỗi ngày tối đa một tin tự động cho một hợp đồng
+    // (hôm nay đã gửi Báo lãi / Gần đến hạn rồi thì không gửi thêm), tin gửi tay trong 5 ngày gần nhất vẫn chặn như mọi tin tự động.
+    if (autoEntry && inst && inst.next.daysLeft === 0 && inst.next.dueAmount > 0) {
+      await autoZalo(ct, 'zalo_ky_tra_no');
+    }
     if (daysToDue <= NEAR_DUE_START_DAYS && (NEAR_DUE_START_DAYS - daysToDue) % NEAR_DUE_REPEAT_DAYS === 0) {
       if (await shouldSend(ct.id, 'gan_den_han')) {
         const custName = customerMap.get(ct.customer_id)?.name || '';

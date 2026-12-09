@@ -1640,6 +1640,9 @@ function noOverdueHtml(contract) {
   return `<label class="cv-nood${on ? ' is-on' : ''}${canEdit ? '' : ' is-ro'}" title="Tích để ứng dụng tính toàn bộ ngày theo lãi suất trong hạn, không nhân lãi quá hạn (chỉ đổi cách tính hiển thị; tin Zalo OA vẫn tính như thường)"><input type="checkbox" id="ct-nood" ${on ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><span class="bx">${icon('check')}</span>Không tính quá hạn</label>`;
 }
 
+// Số màn hình hợp đồng đang mở theo từng hợp đồng: đóng hết thì tự bỏ tích "Không tính quá hạn" (không lưu, docs mục 10.171).
+const contractViewsOpen = new Map();
+
 export function openContractView(customerId, contract, { readOnly = false, reopen = false } = {}) {
   const customer = S.getCustomer(customerId);
   if (pagePair.customerId !== customerId) pagePair.cd = { readOnly, context: 'customer', showActions: false };
@@ -1730,9 +1733,15 @@ export function openContractView(customerId, contract, { readOnly = false, reope
                 </div>` : `<p class="text-sm text-muted">${canPay ? 'Chưa cấu hình thông tin nhận thanh toán.' : 'Hợp đồng đã tất toán.'}</p>`}
             </section>`;
 
+  contractViewsOpen.set(contract.id, (contractViewsOpen.get(contract.id) || 0) + 1);
   const close = openModal({
     title: `Hợp đồng ${escapeHtml(contract.code)}`,
     sheetClass: 'customer-contract-sheet cv-sheet',
+    onClose() {
+      contractViewsOpen.set(contract.id, Math.max(0, (contractViewsOpen.get(contract.id) || 1) - 1));
+      // Mở lại ngay cùng hợp đồng (làm mới màn hình sau khi lưu / lật trang) thì giữ nguyên; thoát hẳn thì tự bỏ tích
+      queueMicrotask(() => { if (!contractViewsOpen.get(contract.id)) S.setContractNoOverdue(contract.id, false); });
+    },
     bodyHtml: `
       <div class="customer-contract-view cv">
         <header class="cv-hero ${overdue ? 'is-over' : ''}">
@@ -2091,10 +2100,8 @@ export function openContractView(customerId, contract, { readOnly = false, reope
       if (formulaBox) formulaBox.addEventListener('change', (e) => {
         const noodEl = e.target;
         if (!noodEl || noodEl.id !== 'ct-nood' || noodEl.disabled) return;
-        const want = noodEl.checked;
-        const saving = S.saveContractNoOverdue(contract.id, want);
+        S.setContractNoOverdue(contract.id, noodEl.checked);
         sheet.dispatchEvent(new CustomEvent('ct:recalc'));
-        saving.catch((err) => { sheet.dispatchEvent(new CustomEvent('ct:recalc')); toast(err.message || 'Có lỗi xảy ra', 'error'); });
       });
       const valEls = sheet.querySelectorAll('.cv-cells .cv-val');
       const fxEls = sheet.querySelectorAll('.cv-fx');

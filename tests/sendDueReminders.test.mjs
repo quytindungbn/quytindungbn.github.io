@@ -531,9 +531,9 @@ test('gửi tay (create-account) và gửi tự động (send-due-reminders) dù
     const lines = src.split('\n').filter((l) => l.includes('NOI_DUNG_CHUYEN_KHOAN'));
     assert.equal(lines.length, 1, file);
     // Cả hai hàm lấy câu chữ từ cùng một hàm của khối zalo-core: tất toán / trả lãi / trả gốc và lãi theo ghi chú (docs mục 10.158)
-    assert.ok(lines[0].includes('${zaloPayVerb(picked)} HDTD'), `${file}: ${lines[0].trim()}`);
+    assert.ok(lines[0].includes('${zaloPayVerb({ ...picked, partial:') && lines[0].includes('} HDTD'), `${file}: ${lines[0].trim()}`);
     assert.ok(!/`TRA \$\{/.test(lines[0]), file);
-    assert.ok(src.includes("return picked.note ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';"), `${file}: thiếu hàm zaloPayVerb`);
+    assert.ok(src.includes("return picked.note || picked.partial ? 'TRA GOC VA LAI' : picked.due ? 'TAT TOAN' : 'TRA LAI';"), `${file}: thiếu hàm zaloPayVerb`);
   }
 });
 
