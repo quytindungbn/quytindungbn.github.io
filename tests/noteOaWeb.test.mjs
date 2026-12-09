@@ -97,8 +97,14 @@ test('đánh dấu "Đã thu" / "Hoãn" giữ nguyên cờ gửi OA của ghi ch
   assert.equal(done.ok, true, JSON.stringify(done));
   const note = S.getState().customerNotes.find((n) => n.id === 'n1');
   assert.equal(note.oaPrincipal, true);
-  assert.notEqual(note.remindOn, '2026-12-23', 'ngày chuyển sang kỳ tiếp theo');
+  assert.equal(note.status, 'open', 'ghi chú hàng tháng vẫn mở: tháng sau và gửi tay vẫn báo gốc cần thu, chỉ xóa ghi chú mới dừng');
+  assert.ok(note.remindOn > '2026-12-23', 'ngày chuyển sang kỳ tiếp theo');
   assert.equal('zalo_oa' in last().payload, false, 'cờ không bị ghi đè');
+  assert.equal('status' in last().payload, false, 'không đóng ghi chú');
+  const again = await S.completeNote('n1');
+  assert.equal(again.ok, true);
+  assert.equal(S.getState().customerNotes.find((n) => n.id === 'n1').status, 'open', 'bấm Đã thu nhiều tháng liền vẫn mở');
+  assert.equal(S.getState().customerNotes.find((n) => n.id === 'n1').oaPrincipal, true);
 });
 
 test('chưa chạy SQL mà tích rồi lưu: báo rõ cần chạy SQL ghi chú gửi OA, không nhầm với lỗi thiếu bảng', async () => {

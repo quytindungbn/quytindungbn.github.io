@@ -2399,7 +2399,8 @@ Deno.serve(async (req) => {
       const orgRow = orgRowRes.data;
       const mainDaysLeft = zaloDaysToDue(contract, now);
       const picked = zaloPickWithNote(mainDaysLeft, orgRow, noteRes.error ? [] : (noteRes.data || []), contract.balance);
-      const daysLeft = picked.note ? 0 : mainDaysLeft;
+      // Tin theo ghi chú thu gốc: ngày đến hạn là ngày báo lãi (ngày tính lãi đã chọn, mặc định hôm nay), thời gian còn lại là số ngày từ hôm nay đến ngày đó (hôm nay: 0; ngày đã qua: 0)
+      const daysLeft = picked.note ? Math.max(0, Math.round((Date.parse(`${rateIso(asOfDate || now)}T00:00:00Z`) - Date.parse(`${rateIso(now)}T00:00:00Z`)) / 86400000)) : mainDaysLeft;
       const usesDueTemplate = picked.due;
       const templateId = picked.templateId;
       const kind = picked.logKind;

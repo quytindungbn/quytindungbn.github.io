@@ -1,5 +1,6 @@
 // Ghi chú "Thu gốc hàng tháng" đã tích "Gửi Zalo OA kèm số gốc cần thu" = "báo lãi và gốc hàng tháng": thay cho tin Báo lãi, tin Zalo (gửi tay và gửi tự động)
-// dùng mẫu Gần đến hạn với Gốc phải trả = số cần thu của ghi chú (không quá dư nợ gốc còn lại) + lãi đến ngày gửi; ngày đến hạn là ngày báo lãi, thời gian còn lại 0.
+// dùng mẫu Gần đến hạn với Gốc phải trả = số cần thu của ghi chú (không quá dư nợ gốc còn lại) + lãi đến ngày báo lãi; ngày đến hạn là ngày báo lãi, thời gian còn lại là số ngày từ hôm nay đến ngày đó
+// (gửi tự động và gửi tay hôm nay: 0; gửi tay chỉnh sang 12/12 khi hôm nay 09/12: ngày đến hạn 12/12, còn 3 ngày). Bấm "Đã thu" thì tháng sau và gửi tay vẫn báo gốc, chỉ xóa ghi chú (hoặc bỏ tích) mới về Báo lãi.
 // Hợp đồng gần đến hạn / quá hạn thì giữ mẫu Gần đến hạn / Quá hạn như cũ với toàn bộ dư nợ (docs mục 10.158). Chạy THẬT hai Edge Function.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -100,8 +101,8 @@ test('gửi tự động: ghi chú đã tích → mẫu Gần đến hạn "báo
   ], 'Lịch sử OA xem lại đúng nội dung tin');
 });
 
-test('gửi tự động: ngày đến hạn luôn là ngày báo lãi, không phụ thuộc ngày nhắc của ghi chú (ghi chú ngày 23 mà báo lãi ngày 09; ghi chú quá ngày chưa bấm Đã thu vẫn báo gốc tháng này)', { skip }, async (t) => {
-  for (const remind_on of ['2026-12-23', '2026-12-09', '2026-12-08', '2026-11-23', null]) {
+test('gửi tự động: ngày đến hạn luôn là ngày báo lãi, không phụ thuộc ngày nhắc của ghi chú (ghi chú ngày 23 mà báo lãi ngày 09; quá ngày chưa bấm Đã thu hay đã bấm Đã thu — ngày nhắc sang tháng sau — vẫn báo gốc)', { skip }, async (t) => {
+  for (const remind_on of ['2026-12-23', '2026-12-09', '2026-12-08', '2026-11-23', '2027-01-23', null]) {
     const { calls } = await autoRun(t, { notes: [{ ...NOTE, remind_on }] });
     assert.deepEqual([calls[0].templateId, calls[0].data.GOC_PHAI_TRA, calls[0].data.NGAY_DAO_HAN, calls[0].data.SO_NGAY], ['T_GAN', '2000000', '09/12/2026', '0 ngày'], String(remind_on));
   }
@@ -242,7 +243,21 @@ test('gửi tay giống gửi tự động ở mọi tình huống: số cần t
   }
 });
 
-test('gửi tay chọn ngày tính lãi (as-of): ngày đến hạn là ngày đó, còn lại 0 ngày, lãi tính đến ngày đó', { skip }, async (t) => {
+test('gửi tay chỉnh ngày tính lãi sang 12/12 khi hôm nay 09/12: ngày đến hạn là 12/12, thời gian còn lại 3 ngày, lãi tính đến 12/12', { skip }, async (t) => {
+  const manual = await manualRun(t, { asOf: '2026-12-12' });
+  assert.equal(manual.res.body.ok, true, JSON.stringify(manual.res.body));
+  const interest = hand(36e6, 33, 10.95);
+  assert.equal(manual.calls[0].templateId, 'T_GAN');
+  assert.deepEqual(
+    [manual.calls[0].data.GOC_PHAI_TRA, manual.calls[0].data.LAI_PHAI_TRA, manual.calls[0].data.SO_TIEN_CHUYEN_KHOAN, manual.calls[0].data.NGAY_DAO_HAN, manual.calls[0].data.NGAY_KE_HOACH, manual.calls[0].data.SO_NGAY, manual.calls[0].data.NOI_DUNG_CHUYEN_KHOAN],
+    ['2000000', String(interest), String(2e6 + interest), '12/12/2026', '12/12/2026', '3 ngày', 'TRA GOC VA LAI HDTD 465 26 NGUYEN VAN A'],
+  );
+  assert.equal(manual.calls[0].data.KY_TINH_LAI, '09/11/2026 – 12/12/2026 (33 ngày)');
+  const month = await manualRun(t, { asOf: '2027-01-09' }); // chỉnh sang một tháng sau: còn 31 ngày
+  assert.deepEqual([month.calls[0].data.NGAY_DAO_HAN, month.calls[0].data.SO_NGAY, month.calls[0].data.GOC_PHAI_TRA], ['09/01/2027', '31 ngày', '2000000']);
+});
+
+test('gửi tay chọn ngày tính lãi đã qua (05/12 khi hôm nay 09/12): ngày đến hạn là ngày đó, thời gian còn lại 0 ngày (không ghi số ngày âm)', { skip }, async (t) => {
   const manual = await manualRun(t, { asOf: '2026-12-05' });
   assert.equal(manual.res.body.ok, true, JSON.stringify(manual.res.body));
   const interest = hand(36e6, 26, 10.95);
@@ -251,6 +266,17 @@ test('gửi tay chọn ngày tính lãi (as-of): ngày đến hạn là ngày đ
     [manual.calls[0].data.GOC_PHAI_TRA, manual.calls[0].data.LAI_PHAI_TRA, manual.calls[0].data.SO_TIEN_CHUYEN_KHOAN, manual.calls[0].data.NGAY_DAO_HAN, manual.calls[0].data.NGAY_KE_HOACH, manual.calls[0].data.SO_NGAY],
     ['2000000', String(interest), String(2e6 + interest), '05/12/2026', '05/12/2026', '0 ngày'],
   );
+});
+
+test('gửi tay sau khi bấm "Đã thu" (ngày nhắc đã sang tháng sau) vẫn báo gốc cần thu + lãi; chỉ khi ghi chú bị xóa hoặc bỏ tích mới về Báo lãi như cũ', { skip }, async (t) => {
+  const afterDone = await manualRun(t, { notes: [{ ...NOTE, remind_on: '2027-01-23' }] });
+  assert.deepEqual([afterDone.calls[0].templateId, afterDone.calls[0].data.GOC_PHAI_TRA, afterDone.calls[0].data.NGAY_DAO_HAN, afterDone.calls[0].data.SO_NGAY], ['T_GAN', '2000000', '09/12/2026', '0 ngày']);
+  const adjusted = await manualRun(t, { notes: [{ ...NOTE, remind_on: '2027-01-23' }], asOf: '2026-12-12' });
+  assert.deepEqual([adjusted.calls[0].data.GOC_PHAI_TRA, adjusted.calls[0].data.NGAY_DAO_HAN, adjusted.calls[0].data.SO_NGAY], ['2000000', '12/12/2026', '3 ngày']);
+  for (const [name, notes] of [['đã xóa ghi chú', []], ['bỏ tích', [{ ...NOTE, zalo_oa: false }]]]) {
+    const back = await manualRun(t, { notes });
+    assert.deepEqual([back.calls[0].templateId, back.calls[0].data.GOC_PHAI_TRA, back.calls[0].data.NOI_DUNG_CHUYEN_KHOAN], ['T_LAI', '0', 'TRA LAI HDTD 465 26 NGUYEN VAN A'], name);
+  }
 });
 
 test('gửi tay: chưa chạy SQL (lỗi đọc ghi chú) vẫn gửi được như cũ', { skip }, async (t) => {
