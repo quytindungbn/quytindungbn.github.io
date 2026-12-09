@@ -73,10 +73,13 @@ function panelHtml(contract, draft) {
   const willChange = !rateSame(probeRate, nowRate);
   let passedNote = '';
   if (!draft.off && !done && !draft.prevOn && ctx.straddle) {
-    const table = rateTableAt(cfg, ctx.frame, rateClassOf(probe));
+    const cls = rateClassOf(probe);
+    const table = rateTableAt(cfg, ctx.frame, cls);
+    const before = rateTableAt(cfg, rateFrameStart(probe, cfg, ctx.paid), cls);
+    const hint = before && !rateSame(before, probeRate) ? ` Bảng lãi suất lúc trước mốc là <b>${before}%</b>.` : '';
     passedNote = table && !rateSame(table, probeRate)
       ? `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua nhưng khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: đang tính theo lãi trong file <b>${probeRate}%</b> (Bảng lãi suất tại mốc là <b>${table}%</b>).`
-      : `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua, khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: lãi không đổi (<b>${probeRate}%</b>) nên các ngày chưa trả tính cùng một mức.`;
+      : `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua, khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: hệ thống chưa có lãi các ngày trước mốc nên đang tính cả kỳ chưa trả cùng mức <b>${probeRate}%</b>.${hint} Nếu lãi trước mốc khác (xem phần mềm quỹ), chọn "Nhập mức cũ" ở mục bên dưới.`;
   }
   const stat = (cls, label, big, sub) => `<div class="rp-st${cls}"><small>${label}</small><b>${big}</b><i>${sub}</i></div>`;
   let stats = '';
