@@ -394,7 +394,7 @@ function rateView(row: any): any {
 
 let rateCfg: any = null;
 
-const RATE_APPLY_FROM_FALLBACK = '2026-12-01';
+// Không còn luật "ngày bắt đầu điều chỉnh" (bỏ ở bản 1.0.77): mọi mốc điều chỉnh đều áp theo Bảng lãi suất.
 
 async function loadRateConfig(): Promise<any> {
   try {
@@ -403,8 +403,7 @@ async function loadRateConfig(): Promise<any> {
       admin.from('orgs').select('*').limit(1).maybeSingle(),
     ]);
     if (error || !Array.isArray(rows)) return null;
-    const applyFrom = org && 'rate_apply_from' in org ? org.rate_apply_from : RATE_APPLY_FROM_FALLBACK;
-    return rateConfigOf({ enabled: org ? org.rate_auto_adjust : true, defaultMonths: org ? org.rate_default_months : 6, applyFrom, table: rows });
+    return rateConfigOf({ enabled: org ? org.rate_auto_adjust : true, defaultMonths: org ? org.rate_default_months : 6, table: rows });
   } catch (_e) {
     return null;
   }

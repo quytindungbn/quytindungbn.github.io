@@ -682,3 +682,22 @@ test('nhiều mốc cũ trước ngày bắt đầu điều chỉnh, file khớp
   assert.equal(rateInterest(c.balance, segs), handInterest(100e6, [[181, 6], [184, 8], [181, 9], [160, 10]]));
   assert.equal(rateInterest(c.balance, segs), 15855000);
 });
+
+// HĐ vay 11/02/2026 (100 triệu, hạn 11/02/2027), lãi file 6,69% (lãi riêng, không khớp Bảng lãi suất), trả lãi đến 12/02/2026. Chủ quỹ xác nhận (docs mục 10.167):
+// mốc 6 tháng 11/08/2026 đã qua phải đổi theo Bảng lãi suất (10,95%), không còn luật "ngày bắt đầu điều chỉnh" giữ lãi file cho mọi mốc cũ.
+test('lãi file khác Bảng lãi suất: mốc 6 tháng đã qua vẫn đổi theo bảng — 6,69% đến mốc rồi 10,95% (không còn luật ngày bắt đầu)', () => {
+  const table = [ROW('2024-07-16', 10.83, 10.83), ROW('2026-02-24', 10.95, 10.95), ROW('2026-06-10', 10.95, 10.95)];
+  const cfg = cfgOf(table);
+  const hd = contract({ balance: 100e6, disbursedDate: '2026-02-11', dueDate: '2027-02-11', interestRate: 6.69, interestPaidUntil: '2026-02-12' });
+  assert.deepEqual(rateScheduleDates(hd, cfg, '2026-12-09'), ['2026-08-11']);
+  const segs = rateSegments(hd, cfg, '2026-12-09');
+  assert.deepEqual(segs.map((x) => [x.days, x.rate]), [[181, 6.69], [120, 10.95]], '6,69% đến hết mốc 11/08/2026, từ 12/08 theo bảng 10,95%');
+  assert.equal(rateInterest(100e6, segs), 6918000, '100.000.000 × (181 ngày × 6,69% + 120 ngày × 10,95%) ÷ 365 = 6.917.507, làm tròn nghìn');
+  assert.equal(rateAfter(hd, cfg, '2026-12-09'), 10.95, 'lãi hiện tại sau mốc là mức bảng');
+  const last = rateLast(hd, cfg, '2026-12-09');
+  assert.deepEqual([last.date, last.oldRate, last.newRate], ['2026-08-11', 6.69, 10.95]);
+  assert.equal(rateChip(hd, cfg, D('2026-12-09')).kind, 'done', 'khách chưa trả lãi tới mốc: hiện "Đã điều chỉnh"');
+  // ngày bắt đầu (nếu ai còn truyền vào cấu hình) chỉ là cơ chế cũ của lõi, ứng dụng và máy chủ không còn truyền
+  const legacy = rateSegments(hd, cfgOf(table, { applyFrom: '2026-12-01' }), '2026-12-09');
+  assert.deepEqual(legacy.map((x) => [x.days, x.rate]), [[301, 6.69]], 'cơ chế cũ (không còn dùng trong ứng dụng): giữ lãi file');
+});

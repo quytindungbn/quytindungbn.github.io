@@ -18,7 +18,7 @@ const RATE_TABLE = [
 async function world(t, { now, contract = {}, table = RATE_TABLE } = {}) {
   const sim = await createSim({ now });
   t.after(() => sim.teardown());
-  Object.assign(sim.tables.orgs[0], { rate_apply_from: '2026-12-01', rate_auto_adjust: true, rate_default_months: 6 });
+  Object.assign(sim.tables.orgs[0], { rate_auto_adjust: true, rate_default_months: 6 });
   sim.tables.interest_rate_table = table;
   sim.addCustomer({ id: 'c1', name: 'Lê Thị Xuân Phước', phone: '0910000001' });
   sim.addContract({

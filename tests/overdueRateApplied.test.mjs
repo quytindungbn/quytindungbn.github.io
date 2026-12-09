@@ -18,7 +18,7 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context);
 }`));
 const TABLE = [['2021-01-01', 8.5], ['2022-01-01', 8.8], ['2023-01-01', 9.13], ['2025-06-01', 10.83], ['2026-05-01', 10.95]];
-const cfgRaw = { enabled: true, defaultMonths: 6, applyFrom: '2026-12-01', table: TABLE.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) };
+const cfgRaw = { enabled: true, defaultMonths: 6, table: TABLE.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) };
 const cfg = rateConfigOf(cfgRaw);
 // Hợp đồng 429/21: vay 429 triệu 21/06/2021, hạn 21/06/2024, trả lãi đến 08/11/2022, lãi file 13,69% = 150% × 9,13% (mức bảng ở mốc cuối trước hạn)
 const BIG = { id: 'k429', customerId: 'c1', code: '429/21', balance: 429e6, principal: 429e6, interestRate: 13.69, disbursedDate: '2021-06-21', dueDate: '2024-06-21', interestPaidUntil: '2022-11-08', hasCollateral: false, collateralType: null, rateInitial: null, rateOverrides: [], rateAdjustMonths: null, rateAdjustOff: false, rateFixedMonths: null, installmentSchedule: null };
@@ -83,7 +83,7 @@ test('không nhận diện (giữ nguyên cách tính cũ): lãi file = lãi b�
   assert.equal(rateLateFileRate(BIG, rateConfigOf({ ...cfgRaw, table: [] }), iso), 0, 'chưa có Bảng lãi suất');
   assert.equal(rateLateFileRate(BIG, rateConfigOf({ ...cfgRaw, table: cfgRaw.table.slice(3) }), iso), 0, 'bảng chưa có mức thời điểm đó thì không đoán');
   assert.equal(rateLateFileRate(BIG, rateConfigOf({ ...cfgRaw, enabled: false }), iso), 0, 'tắt Bảng lãi suất');
-  assert.deepEqual(interestSegments({ ...BIG, interestRate: 12 }, cfg, DEC9), [{ days: 1492, rate: 12 }], 'lãi file không khớp bảng: tin file cả kỳ như trước');
+  assert.deepEqual(interestSegments({ ...BIG, interestRate: 12 }, cfg, DEC9), [{ days: 225, rate: 8.8 }, { days: 1267, rate: 9.13 }], 'lãi file không khớp bảng: mốc nào đã qua cũng đổi theo bảng (bỏ luật ngày bắt đầu ở bản 1.0.77)');
 });
 
 test('dung sai làm tròn: 150% × 9,13 = 13,695 nên 13,69 và 13,70 đều nhận, 13,68 và 13,72 thì không', () => {
@@ -139,7 +139,7 @@ test('dòng Lãi suất của hợp đồng: giữ lãi suất trong file (13,69
   const ct = { ...BIG, id: 'k', code: '525/25', balance: 22e6, principal: 22e6, interestRate: 10.95, disbursedDate: '2025-11-20', dueDate: '2026-11-20', interestPaidUntil: '2026-04-02' };
   assert.equal(S.contractLateRate(ct, DEC9), 0);
   assert.equal(S.contractRate(ct, DEC9), 10.95);
-  assert.equal(S.contractRate({ ...BIG, dueDate: '2030-01-01', interestRate: 9.13 }, DEC9), 9.13, 'chưa quá hạn');
+  assert.equal(S.contractRate({ ...BIG, dueDate: '2030-01-01', interestRate: 9.13 }, DEC9), 10.95, 'chưa quá hạn: mốc 21/06/2026 đã qua nên hiện mức Bảng lãi suất tại mốc');
   const row = readFileSync(new URL('../js/views/admin/contractRate.js', import.meta.url), 'utf8');
   assert.match(row, /S\.contractLateRate\(contract\) \? ' title="Lãi suất quá hạn đã áp trong file \(150% mức trong hạn\), chỉ dùng cho các ngày quá hạn"'/);
 });
@@ -290,7 +290,7 @@ test('S.saveContractNoOverdue: hiện ngay rồi mới chờ máy chủ; lỗi t
 });
 
 // ───────── chạy THẬT 2 Edge Function: tin Zalo dùng nhận diện, bỏ qua ô tích ─────────
-const ORG = { zalo_template_interest_id: 'T_LAI', zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA', zalo_template_due_id: null, zalo_near_due_days: 15, rate_apply_from: '2026-12-01', rate_auto_adjust: true, rate_default_months: 6 };
+const ORG = { zalo_template_interest_id: 'T_LAI', zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA', zalo_template_due_id: null, zalo_near_due_days: 15, rate_auto_adjust: true, rate_default_months: 6 };
 const DB_TABLE = TABLE.map(([from, rate]) => ({ effective_from: from, rate_secured: rate, rate_unsecured: rate }));
 const BIG_ROW = { id: 'k429', code: '429/21', customer_id: 'c1', principal: 429e6, balance: 429e6, interest_rate: 13.69, disbursed_date: '2021-06-21', due_date: '2024-06-21', interest_paid_until: '2022-11-08' };
 

@@ -18,7 +18,7 @@ export async function resolve(specifier, context, next) {
 }`));
 const TABLE = [['2025-06-01', 10.83], ['2026-05-01', 10.95]];
 globalThis.localStorage = {
-  getItem: () => JSON.stringify({ rateConfig: rateConfigOf({ enabled: true, defaultMonths: 6, applyFrom: '2026-12-01', table: TABLE.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) }) }),
+  getItem: () => JSON.stringify({ rateConfig: rateConfigOf({ enabled: true, defaultMonths: 6, table: TABLE.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) }) }),
   setItem() {},
 };
 const S = await import('../js/state.js');
@@ -137,8 +137,9 @@ test('ứng dụng: trả gốc theo kỳ — kỳ 2026 quá hạn 96 ngày: lã
   const bd = S.contractInterestBreakdown(ct, DEC9);
   assert.equal(bd.overdueDays, 96);
   assert.equal(bd.goc, 40e6);
-  assert.equal(bd.inTermInterest, hand(100e6, [[31, 10]]) + hand(60e6, [[96, 10]]));
-  assert.equal(bd.overdueInterest, hand(40e6, [[96, 15]]));
+  // lãi file 10% khác bảng: mốc 04/03/2026 đã qua nên 31 ngày đầu (04/08 → 04/09) tính 10,83%; từ mốc 04/09/2026 tính 10,95%, quá hạn 96 ngày × 150% × 10,95%
+  assert.equal(bd.inTermInterest, hand(100e6, [[31, 10.83]]) + hand(60e6, [[96, 10.95]]));
+  assert.equal(bd.overdueInterest, hand(40e6, [[96, 16.425]]));
   assert.equal(S.accruedInterest(ct, DEC9), bd.interest);
   assert.ok(bd.interest > plain);
 });

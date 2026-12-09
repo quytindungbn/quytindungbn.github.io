@@ -16,7 +16,7 @@ const build = new Function('S', 'icon', 'toast', 'escapeHtml', 'RA', 'RT', `
 `);
 
 const day = (iso) => Date.parse(`${iso}T05:00:00Z`);
-const config = (rows) => RA.rateConfigOf({ enabled: true, defaultMonths: 6, applyFrom: '2026-12-01', table: rows.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) });
+const config = (rows) => RA.rateConfigOf({ enabled: true, defaultMonths: 6, table: rows.map(([from, rate]) => ({ from, secured: rate, unsecured: rate })) });
 function panel(rows, contract, draft = {}) {
   const cfg = config(rows);
   const S = { getRateConfig: () => cfg, contractRate: (c) => c.interestRate, contractRateChip: () => ({ kind: 'off' }), canEditRates: () => true };
@@ -51,12 +51,12 @@ test('Bảng lãi suất chưa có dòng cho thời điểm trước mốc: ghi 
   assert.doesNotMatch(fixed, /Bảng lãi suất chưa có mức|Nhập mức cũ/, 'kỳ cố định lãi ưu đãi: mức đầu không nằm trong bảng, không khuyên thêm dòng');
 });
 
-test('lãi trong file khác Bảng lãi suất tại mốc thì báo đang tính theo file; lãi cũ đã lưu từ lần nhập file thì hiện "Đã điều chỉnh", không báo bảng thiếu', (t) => {
+test('lãi trong file khác Bảng lãi suất tại mốc: mốc đã qua đổi theo bảng (hiện "Đã điều chỉnh"), không còn ghi chú "tính theo lãi trong file"; lãi cũ đã lưu từ lần nhập file không báo bảng thiếu', (t) => {
   mock.timers.enable({ apis: ['Date'], now: day('2026-12-09') });
   t.after(() => mock.timers.reset());
   const differs = text(panel([['2025-06-01', 10.83], ['2026-05-01', 11.2]], c525));
-  assert.match(differs, /đang tính theo lãi trong file 10\.95% \(Bảng lãi suất tại mốc là 11\.2%\)/);
-  assert.doesNotMatch(differs, /hệ thống chưa biết lãi|Nhập mức cũ/);
+  assert.match(differs, /Lần vừa rồi\s*20\/05\/2026\s*10\.95% → 11\.2%\/năm/, 'bảng ghi 11,2% tại mốc 20/05 nên đổi theo bảng');
+  assert.doesNotMatch(differs, /đang tính theo lãi trong file|hệ thống chưa biết lãi|Nhập mức cũ/);
   const stored = text(panel([['2026-05-01', 10.95]], { ...c525, rateInitial: 10.83, rateOverrides: [{ from: '2026-05-20', rate: 10.95 }] }));
   assert.doesNotMatch(stored, /hệ thống chưa biết lãi|Bảng lãi suất chưa có mức|Nhập mức cũ/);
 });

@@ -110,7 +110,7 @@ async function loadOrgPublic() {
     const { data } = await sb.from('orgs').select('*').limit(1).maybeSingle();
     if (data) {
       state.org = mapOrgRow(data);
-      if (state.rateConfig) state.rateConfig = rateConfigOf({ ...state.rateConfig, enabled: state.org.rateAutoAdjust, defaultMonths: state.org.rateDefaultMonths, applyFrom: state.org.rateApplyFrom });
+      if (state.rateConfig) state.rateConfig = rateConfigOf({ ...state.rateConfig, enabled: state.org.rateAutoAdjust, defaultMonths: state.org.rateDefaultMonths, applyFrom: '' });
     }
   } catch (e) {
     console.warn('Không tải được thông tin quỹ tín dụng từ Supabase, tạm dùng dữ liệu demo.', e);
@@ -230,7 +230,7 @@ export async function saveRateTable({ enabled, defaultMonths, rows, applyFrom })
     state.org.rateAutoAdjust = res.enabled !== false; state.org.rateDefaultMonths = Number(res.defaultMonths) || 6;
     if (res.applyFrom !== undefined) state.org.rateApplyFrom = String(res.applyFrom || '').slice(0, 10);
   }
-  state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, applyFrom: state.org?.rateApplyFrom, table: res.rows });
+  state.rateConfig = rateConfigOf({ enabled: res.enabled, defaultMonths: res.defaultMonths, table: res.rows });
   if (res.frozenMonths) for (const ct of state.contracts) if (ct.rateAdjustMonths == null) ct.rateAdjustMonths = Number(res.frozenMonths);
   notify();
   if (beforeMonths && Number(res.defaultMonths) !== beforeMonths && !('frozenMonths' in res)) {
@@ -637,7 +637,7 @@ function loadRateRows(sb) {
 }
 function applyRateRows(res) {
   if (!queryOk(res)) return;
-  state.rateConfig = rateConfigOf({ enabled: state.org?.rateAutoAdjust, defaultMonths: state.org?.rateDefaultMonths, applyFrom: state.org?.rateApplyFrom, table: res.data });
+  state.rateConfig = rateConfigOf({ enabled: state.org?.rateAutoAdjust, defaultMonths: state.org?.rateDefaultMonths, table: res.data });
 }
 
 const queryOk = (res) => !!res && !res.error && Array.isArray(res.data);
