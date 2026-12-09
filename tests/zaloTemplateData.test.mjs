@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { createSim, canStrip } from './helpers/reminderSim.mjs';
 import { createAccountSim } from './helpers/accountSim.mjs';
-import { zaloContractNumber, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloExtraData, zaloInterestParts, zaloOverdueRate } from '../js/lib/zaloTemplateData.js';
+import { zaloContractNumber, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloExtraData, zaloInterestParts, zaloOverdueRate, zaloFitValue, zaloFitData, zaloShrinkNext } from '../js/lib/zaloTemplateData.js';
 
 const skip = canStrip ? false : 'Cần Node 22.13 trở lên (module.stripTypeScriptTypes)';
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -373,7 +373,7 @@ const TODAY = new Date();
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n) => { const d = new Date(TODAY); d.setDate(d.getDate() + n); return iso(d); };
 
-async function manualSim(t, orgPatch = {}) {
+async function manualSim(t, orgPatch = {}, respond = null) {
   const sim = await createAccountSim({ env: { ZALO_APP_ID: 'app', ZALO_SECRET_KEY: 'sec' } });
   const realFetch = globalThis.fetch;
   const calls = [];
@@ -381,7 +381,7 @@ async function manualSim(t, orgPatch = {}) {
     if (String(url).startsWith('https://business.openapi.zalo.me/message/template')) {
       const body = JSON.parse(init.body);
       calls.push({ templateId: body.template_id, data: body.template_data, phone: body.phone });
-      return { ok: true, json: async () => ({ error: 0, message: 'Success' }) };
+      return { ok: true, json: async () => respond?.(body) ?? { error: 0, message: 'Success' } };
     }
     throw new Error(`fetch chưa được giả lập: ${url}`);
   };
@@ -481,4 +481,166 @@ test('gửi tay: hợp đồng chưa quá hạn tính như trước (không có 
   assert.equal(res.body.ok, true, JSON.stringify(res.body));
   const d = calls[0].data;
   assert.deepEqual([d.LAI_TRONG_HAN, d.LAI_QUA_HAN, d.LAI_PHAI_TRA, d.SO_TIEN_CHUYEN_KHOAN], ['805000', '0', '805000', '50805000']);
+});
+
+// ───────── Zalo báo ô vượt độ dài ("KY_TINH_LAI data breaks max length"): tự rút gọn rồi gửi lại (docs mục 10.154) ─────────
+const LONG_PERIOD = '12/10/2026 – 07/12/2026 (56 ngày): 44 ngày × 10.34% + 12 ngày × 15.51%';
+
+test('rút gọn ô khi Zalo báo vượt độ dài: Kỳ tính lãi bỏ cách tính → năm 2 số → chỉ số ngày; Số HĐTD bỏ khế ước; Lãi suất chỉ mức đang tính', () => {
+  assert.equal(LONG_PERIOD.length, 70);
+  const ladder = [0, 1, 2, 3, 4].map((level) => zaloFitValue('KY_TINH_LAI', LONG_PERIOD, level));
+  assert.deepEqual(ladder, [LONG_PERIOD, '12/10/2026 – 07/12/2026 (56 ngày)', '12/10/26 – 07/12/26 (56 ngày)', '56 ngày', '56 ngày']);
+  assert.deepEqual(ladder.map((v) => v.length), [70, 33, 29, 7, 7], 'mỗi bậc ngắn hơn: 33 → 29 → 7 ký tự');
+  assert.equal(zaloFitValue('KY_TINH_LAI', '01/01/2025 – 15/05/2026 (500 ngày)', 2), '01/01/25 – 15/05/26 (500 ngày)');
+  assert.equal(zaloFitValue('SO_HDTD', '243/26 (khế ước số 1045/26)', 1), '243/26');
+  assert.equal(zaloFitValue('SO_HDTD', '243/26', 1), '243/26');
+  assert.equal(zaloFitValue('LAI_SUAT', '6.69% → 10.34% → 12%/năm', 1), '12%/năm');
+  assert.equal(zaloFitValue('LAI_SUAT', '10.34%/năm', 1), '10.34%/năm');
+  assert.equal(zaloFitValue('TEN_KHACH_HANG', 'Nguyễn Văn A', 3), 'Nguyễn Văn A', 'ô không tự ghép thì không đụng tới');
+  const data = { KY_TINH_LAI: LONG_PERIOD, SO_HDTD: '243/26 (khế ước số 1045/26)', TEN_KHACH_HANG: 'Nguyễn Văn A' };
+  const fit = zaloFitData(data, { KY_TINH_LAI: 1, SO_HDTD: 1, KHAC: 2 });
+  assert.deepEqual(fit, { KY_TINH_LAI: '12/10/2026 – 07/12/2026 (56 ngày)', SO_HDTD: '243/26', TEN_KHACH_HANG: 'Nguyễn Văn A' });
+  assert.equal(data.KY_TINH_LAI, LONG_PERIOD, 'không sửa dữ liệu gốc');
+  assert.deepEqual(zaloFitData(data, {}), data);
+});
+
+test('nhận ra lỗi vượt độ dài của Zalo và chọn bậc rút gọn kế tiếp; lỗi khác hoặc ô không rút được thì không gửi lại', () => {
+  const msg = 'KY_TINH_LAI data breaks max length';
+  const data = { KY_TINH_LAI: LONG_PERIOD, SO_HDTD: '243/26 (khế ước số 1045/26)', LAI_SUAT: '6.69% → 10.34%/năm', TEN_KHACH_HANG: 'Nguyễn Văn A' };
+  let levels = {};
+  const seen = [];
+  for (let i = 0; i < 6; i++) {
+    const next = zaloShrinkNext(data, levels, msg);
+    if (!next) break;
+    seen.push(next.KY_TINH_LAI);
+    levels = next;
+  }
+  assert.deepEqual(seen, [1, 2, 3], 'ba bậc rồi hết');
+  assert.equal(zaloShrinkNext(data, levels, msg), null);
+  assert.deepEqual(zaloShrinkNext(data, {}, 'SO_HDTD data breaks max length'), { SO_HDTD: 1 });
+  assert.deepEqual(zaloShrinkNext(data, { KY_TINH_LAI: 1 }, 'LAI_SUAT data breaks max length'), { KY_TINH_LAI: 1, LAI_SUAT: 1 }, 'giữ bậc của ô khác');
+  assert.equal(zaloShrinkNext(data, {}, 'TEN_KHACH_HANG data breaks max length'), null, 'tên khách không tự rút');
+  assert.equal(zaloShrinkNext(data, {}, 'Access token invalid'), null);
+  assert.equal(zaloShrinkNext(data, {}, 'KY_TINH_LAI invalid'), null, 'có tên ô nhưng không phải lỗi độ dài');
+  assert.equal(zaloShrinkNext(data, {}, undefined), null);
+  assert.equal(zaloShrinkNext({ KY_TINH_LAI: '12/10/2026 – 07/12/2026 (56 ngày)' }, {}, msg).KY_TINH_LAI, 2, 'đã chỉ có ngày thì bỏ qua bậc không đổi gì, nhảy tới bậc có rút');
+  assert.equal(zaloShrinkNext({ KY_TINH_LAI: '56 ngày' }, {}, msg), null, 'đã ngắn nhất');
+  assert.equal(zaloShrinkNext({ KY_TINH_LAI: LONG_PERIOD }, {}, 'Template data too long: KY_TINH_LAI').KY_TINH_LAI, 1, 'cách nói khác cùng nghĩa');
+});
+
+// Zalo giả: ô vượt giới hạn ký tự thì trả lỗi giống Zalo thật
+const zaloLimits = (limits) => (body) => {
+  for (const [name, max] of Object.entries(limits)) {
+    if (String(body.template_data[name] ?? '').length > max) return { error: -1000, message: `${name} data breaks max length` };
+  }
+  return undefined;
+};
+const changedRate = (sim, over = {}) => {
+  sim.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+  return sim.addDue(1, { disbursed_date: '2026-05-04', interest_paid_until: '2026-09-04', interest_rate: 6.6, rate_adjust_months: 5, ...over });
+};
+const withCo = (due) => {
+  due.customer.co_people = [{ name: 'Lê Văn Khánh', phone: '0977111222' }];
+  Object.assign(due.contract, { heir_name: 'Lê Văn Khánh', oa_to_co: true, oa_co_key: 'Lê Văn Khánh' });
+};
+const BASE_PERIOD = '04/09/2026 – 04/11/2026 (61 ngày)';
+const FULL_PERIOD = `${BASE_PERIOD}: 30 ngày × 6.6% + 31 ngày × 10.34%`;
+
+test('gửi tự động: Zalo báo Kỳ tính lãi quá dài → rút gọn bỏ cách tính và gửi lại, cả người vay lẫn người cùng vay; nhật ký ghi đúng nội dung đã gửi', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const due = changedRate(sim);
+  withCo(due);
+  sim.zalo.respond = zaloLimits({ KY_TINH_LAI: 50 });
+  await send(sim);
+  assert.equal(FULL_PERIOD.length > 50 && BASE_PERIOD.length <= 50, true);
+  assert.deepEqual(sim.zalo.calls.map((c) => [c.phone, c.data.KY_TINH_LAI]).sort(), [
+    ['84910000001', BASE_PERIOD], ['84910000001', FULL_PERIOD], ['84977111222', BASE_PERIOD], ['84977111222', FULL_PERIOD],
+  ], 'mỗi người: lần đầu bản đầy đủ bị từ chối, lần hai bản rút gọn');
+  const rows = sim.logsOf('k1');
+  assert.deepEqual(rows.map((r) => [r.recipient_who, r.status, r.error_message]).sort(), [['co', 'success', null], ['main', 'success', null]]);
+  assert.ok(rows.every((r) => r.template_data.KY_TINH_LAI === BASE_PERIOD), 'nhật ký lưu đúng nội dung đã gửi được');
+  assert.ok(rows.every((r) => r.template_data.LAI_SUAT === '6.6% → 10.34%/năm' && r.template_data.LAI_PHAI_TRA === '710000'), 'ô khác và số tiền không đổi');
+});
+
+test('gửi tự động: ô giới hạn chặt hơn thì rút gọn thêm bậc (29 ký tự rồi chỉ số ngày); hết bậc vẫn bị từ chối thì ghi lỗi gốc, không gửi lặp mãi', { skip }, async (t) => {
+  const tight = await newSim(t);
+  changedRate(tight);
+  tight.zalo.respond = zaloLimits({ KY_TINH_LAI: 30 });
+  await send(tight);
+  assert.deepEqual(tight.zalo.calls.map((c) => c.data.KY_TINH_LAI), [FULL_PERIOD, BASE_PERIOD, '04/09/26 – 04/11/26 (61 ngày)']);
+  assert.deepEqual(tight.logsOf('k1').map((r) => [r.status, r.template_data.KY_TINH_LAI]), [['success', '04/09/26 – 04/11/26 (61 ngày)']]);
+
+  const days = await newSim(t);
+  changedRate(days);
+  days.zalo.respond = zaloLimits({ KY_TINH_LAI: 10 });
+  await send(days);
+  assert.deepEqual(days.zalo.calls.map((c) => c.data.KY_TINH_LAI), [FULL_PERIOD, BASE_PERIOD, '04/09/26 – 04/11/26 (61 ngày)', '61 ngày']);
+  assert.equal(days.logsOf('k1')[0].status, 'success');
+
+  const never = await newSim(t);
+  changedRate(never);
+  never.zalo.respond = zaloLimits({ KY_TINH_LAI: 3 });
+  await send(never);
+  const row = never.logsOf('k1')[0];
+  assert.equal(row.status, 'error');
+  assert.equal(row.error_message, 'KY_TINH_LAI data breaks max length', 'hiện đúng lỗi Zalo trả về');
+  assert.equal(row.template_data.KY_TINH_LAI, '61 ngày', 'nhật ký ghi bản ngắn nhất đã thử');
+  assert.deepEqual(never.zalo.calls.map((c) => c.data.KY_TINH_LAI), [FULL_PERIOD, BASE_PERIOD, '04/09/26 – 04/11/26 (61 ngày)', '61 ngày'], 'hết bậc thì dừng, không gửi lặp mãi');
+});
+
+test('gửi tự động: bậc đã học được dùng luôn cho các tin sau trong cùng lần chạy; ô khác như Số HĐTD, Lãi suất cũng rút được', { skip }, async (t) => {
+  const sim = await newSim(t);
+  const first = changedRate(sim, { agreement_code: '1045/26', code: '243/26' });
+  const second = sim.addCustomer({ id: 'c7', name: 'Khách 7', phone: '0910000007' });
+  sim.addContract({ id: 'k7', code: '7/26', customer_id: second.id, disbursed_date: '2026-05-04', interest_paid_until: '2026-09-04', interest_rate: 6.6, rate_adjust_months: 5 });
+  sim.addAuto({ contract_id: 'k7', customer_id: second.id });
+  sim.zalo.latencyMs = 1;
+  sim.zalo.respond = zaloLimits({ SO_HDTD: 10, LAI_SUAT: 12 });
+  await send(sim);
+  const ok = sim.zalo.calls.filter((c) => c.data.SO_HDTD.length <= 10 && c.data.LAI_SUAT.length <= 12);
+  assert.equal(ok.length, 2, 'cả hai hợp đồng cuối cùng đều gửi được');
+  assert.ok(ok.every((c) => c.data.LAI_SUAT === '10.34%/năm'), 'chỉ ghi mức đang tính khi ô Lãi suất ngắn');
+  assert.equal(ok.find((c) => c.phone === '84910000001').data.SO_HDTD, '243/26', 'bỏ phần khế ước, giữ số hợp đồng');
+  assert.equal(sim.okLogsOf(first.contract.id).length, 1);
+  assert.equal(sim.okLogsOf('k7').length, 1);
+});
+
+test('gửi tự động: lỗi khác (không phải vượt độ dài) hoặc ô không tự rút gọn được thì ghi lỗi ngay, không gửi lại', { skip }, async (t) => {
+  const token = await newSim(t);
+  changedRate(token);
+  token.zalo.respond = () => ({ error: -124, message: 'KY_TINH_LAI Access token invalid' });
+  await send(token);
+  assert.equal(token.zalo.calls.length, 1);
+  assert.equal(token.logsOf('k1')[0].status, 'error');
+
+  const name = await newSim(t);
+  name.addDue(1);
+  name.zalo.respond = zaloLimits({ TEN_KHACH_HANG: 3 });
+  await send(name);
+  assert.equal(name.zalo.calls.length, 1, 'tên khách không tự rút gọn');
+  assert.equal(name.logsOf('k1')[0].error_message, 'TEN_KHACH_HANG data breaks max length');
+});
+
+test('gửi tay: Zalo báo Kỳ tính lãi quá dài → rút gọn và gửi lại; nhật ký và kết quả thành công; hết bậc thì báo đúng lỗi của Zalo', { skip }, async (t) => {
+  const setup = async (limit) => {
+    const m = await manualSim(t, {}, zaloLimits({ KY_TINH_LAI: limit }));
+    m.sim.tables.interest_rate_table = [{ effective_from: '2026-01-01', rate_secured: 10.34, rate_unsecured: 10.34 }];
+    m.add({ id: 'kx', due_date: addDays(400), disbursed_date: addDays(-200), interest_paid_until: addDays(-70), interest_rate: 6.6, rate_adjust_months: 5 });
+    return m;
+  };
+  const ok = await setup(45);
+  const res = await ok.sim.call({ type: 'send-zalo-manual', contractId: 'kx' });
+  assert.equal(res.body.ok, true, JSON.stringify(res.body));
+  assert.equal(ok.calls.length, 2, 'lần đầu bị từ chối, lần hai gửi bản rút gọn');
+  assert.ok(ok.calls[0].data.KY_TINH_LAI.includes(': ') && ok.calls[0].data.KY_TINH_LAI.length > 45);
+  assert.equal(ok.calls[1].data.KY_TINH_LAI, ok.calls[0].data.KY_TINH_LAI.split(': ')[0]);
+  const logs = ok.sim.tables.zalo_send_log;
+  assert.deepEqual(logs.map((r) => [r.status, r.error_message]), [['success', null]]);
+  assert.equal(logs[0].template_data.KY_TINH_LAI, ok.calls[1].data.KY_TINH_LAI);
+
+  const never = await setup(3);
+  const fail = await never.sim.call({ type: 'send-zalo-manual', contractId: 'kx' });
+  assert.equal(fail.body.ok, false);
+  assert.match(fail.body.reason, /KY_TINH_LAI data breaks max length/);
+  assert.equal(never.calls.length, 4, 'đủ 4 bậc rồi dừng');
 });

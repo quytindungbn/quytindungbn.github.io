@@ -756,6 +756,7 @@ async function removeCustomerFromZaloLists(customerId: string): Promise<void> {
 }
 
 const noZaloCustomerIds = new Set<string>();
+const zaloShrinkLevels: Record<string, number> = {};
 
 async function readAllRows(table: string, columns: string, orderBy: string[]): Promise<{ rows: any[]; error: string | null }> {
   const rows: any[] = [];
@@ -842,22 +843,31 @@ async function sendZaloTemplate(opts: {
   let errorMessage = '';
   let noAccount = false;
   let retry = false;
+  let levels: Record<string, number> = { ...zaloShrinkLevels };
+  let sentData = zaloFitData(opts.templateData, levels);
   try {
-    const res = await fetch('https://business.openapi.zalo.me/message/template', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', access_token: opts.accessToken },
-      body: JSON.stringify({
-        phone: normalizeZaloPhone(opts.phone),
-        template_id: opts.templateId,
-        template_data: opts.templateData,
-        tracking_id: `qtd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      }),
-      signal: AbortSignal.timeout(ZALO_FETCH_TIMEOUT_MS),
-    });
-    const json = await res.json();
-    if (json.error === 0) { status = 'success'; }
-    else if (isZaloNoAccountError(json)) { errorMessage = ZALO_NO_ACCOUNT_MESSAGE; noAccount = true; console.error('SĐT không có Zalo:', json); }
-    else { errorMessage = json.message || JSON.stringify(json); console.error('Lỗi gửi tin Zalo:', json); }
+    for (let tries = 0; ; tries++) {
+      const res = await fetch('https://business.openapi.zalo.me/message/template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', access_token: opts.accessToken },
+        body: JSON.stringify({
+          phone: normalizeZaloPhone(opts.phone),
+          template_id: opts.templateId,
+          template_data: sentData,
+          tracking_id: `qtd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        }),
+        signal: AbortSignal.timeout(ZALO_FETCH_TIMEOUT_MS),
+      });
+      const json = await res.json();
+      if (json.error === 0) { status = 'success'; break; }
+      if (isZaloNoAccountError(json)) { errorMessage = ZALO_NO_ACCOUNT_MESSAGE; noAccount = true; console.error('SĐT không có Zalo:', json); break; }
+      const shrunk = tries < ZALO_SHRINK_TRIES ? zaloShrinkNext(opts.templateData, levels, json.message) : null;
+      if (!shrunk) { errorMessage = json.message || JSON.stringify(json); console.error('Lỗi gửi tin Zalo:', json); break; }
+      for (const [name, level] of Object.entries(shrunk)) zaloShrinkLevels[name] = Math.max(zaloShrinkLevels[name] || 0, level);
+      levels = { ...zaloShrinkLevels };
+      sentData = zaloFitData(opts.templateData, levels);
+      console.error('Zalo báo ô vượt độ dài, rút gọn rồi gửi lại:', json.message);
+    }
   } catch (e: any) {
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
       errorMessage = `Zalo không phản hồi sau ${ZALO_FETCH_TIMEOUT_MS / 1000} giây — tin có thể chưa gửi được`;
@@ -870,7 +880,7 @@ async function sendZaloTemplate(opts: {
   if (noAccount && !opts.deferNoAccount) { noZaloCustomerIds.add(opts.customerId); await removeCustomerFromZaloLists(opts.customerId); }
   const logRow: Record<string, unknown> = {
     contract_id: opts.contractId, customer_id: opts.customerId, kind: opts.kind, template_id: opts.templateId,
-    phone: opts.phone, status, error_message: errorMessage || null, triggered_by: 'auto', template_data: opts.templateData,
+    phone: opts.phone, status, error_message: errorMessage || null, triggered_by: 'auto', template_data: sentData,
   };
   if (retry) return { ok: false, noAccount: false, retry: true, deferred: { logRow, who: opts.who, whoName: opts.whoName } };
   await writeZaloLog(logRow, opts.who, opts.whoName);
@@ -1085,6 +1095,49 @@ function zaloExtraData(input: {
   if (input.due) data.SO_NGAY = `${Math.abs(Math.round(input.daysLeft))} ngày`;
   return data;
 }
+
+const ZALO_SHRINK_TRIES = 6;
+
+const ZALO_SHRINK_STEPS: Record<string, ((value: string) => string)[]> = {
+  KY_TINH_LAI: [
+    (v) => { const i = v.indexOf(': '); return i > 0 ? v.slice(0, i) : v; },
+    (v) => v.replace(/^(\d{2}\/\d{2}\/)\d{2}(\d{2}) – (\d{2}\/\d{2}\/)\d{2}(\d{2}) /, '$1$2 – $3$4 '),
+    (v) => { const m = /\((\d+ ngày)\)$/.exec(v); return m ? m[1] : v; },
+  ],
+  SO_HDTD: [
+    (v) => { const i = v.indexOf(' (khế ước số'); return i > 0 ? v.slice(0, i) : v; },
+  ],
+  LAI_SUAT: [
+    (v) => { const i = v.lastIndexOf('→'); return i >= 0 ? v.slice(i + 1).trim() : v; },
+  ],
+};
+
+function zaloFitValue(name: string, value: unknown, level: number): string {
+  const steps = ZALO_SHRINK_STEPS[name] || [];
+  let out = String(value ?? '');
+  for (let i = 0; i < level && i < steps.length; i++) out = steps[i](out);
+  return out;
+}
+
+function zaloFitData(data: Record<string, string>, levels: Record<string, number>): Record<string, string> {
+  const out: Record<string, string> = { ...data };
+  for (const name of Object.keys(levels)) if (typeof out[name] === 'string') out[name] = zaloFitValue(name, out[name], levels[name]);
+  return out;
+}
+
+function zaloShrinkNext(data: Record<string, string>, levels: Record<string, number>, message: unknown): Record<string, number> | null {
+  const text = String(message ?? '');
+  if (!/max(imum)?\s*length|too\s+long/i.test(text)) return null;
+  for (const name of Object.keys(ZALO_SHRINK_STEPS)) {
+    if (!text.includes(name) || typeof data[name] !== 'string') continue;
+    const have = levels[name] || 0;
+    const now = zaloFitValue(name, data[name], have);
+    for (let next = have + 1; next <= ZALO_SHRINK_STEPS[name].length; next++) {
+      if (zaloFitValue(name, data[name], next) !== now) return { ...levels, [name]: next };
+    }
+  }
+  return null;
+}
 // </zalo-core>
 
 function zaloDaysToDue(contract: any, asOf: Date): number {
@@ -1145,6 +1198,7 @@ async function runReminders(purpose: string, force: boolean): Promise<RunOutcome
 
 async function runPass(purpose: string, now: Date, finalChance: boolean): Promise<RunOutcome> {
   noZaloCustomerIds.clear();
+  for (const name of Object.keys(zaloShrinkLevels)) delete zaloShrinkLevels[name];
   rateCfg = await loadRateConfig();
 
   const startedAt = Date.now();

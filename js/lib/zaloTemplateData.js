@@ -95,6 +95,49 @@ function zaloExtraData(input) {
   if (input.due) data.SO_NGAY = `${Math.abs(Math.round(input.daysLeft))} ngày`;
   return data;
 }
+
+const ZALO_SHRINK_TRIES = 6;
+
+const ZALO_SHRINK_STEPS = {
+  KY_TINH_LAI: [
+    (v) => { const i = v.indexOf(': '); return i > 0 ? v.slice(0, i) : v; },
+    (v) => v.replace(/^(\d{2}\/\d{2}\/)\d{2}(\d{2}) – (\d{2}\/\d{2}\/)\d{2}(\d{2}) /, '$1$2 – $3$4 '),
+    (v) => { const m = /\((\d+ ngày)\)$/.exec(v); return m ? m[1] : v; },
+  ],
+  SO_HDTD: [
+    (v) => { const i = v.indexOf(' (khế ước số'); return i > 0 ? v.slice(0, i) : v; },
+  ],
+  LAI_SUAT: [
+    (v) => { const i = v.lastIndexOf('→'); return i >= 0 ? v.slice(i + 1).trim() : v; },
+  ],
+};
+
+function zaloFitValue(name, value, level) {
+  const steps = ZALO_SHRINK_STEPS[name] || [];
+  let out = String(value ?? '');
+  for (let i = 0; i < level && i < steps.length; i++) out = steps[i](out);
+  return out;
+}
+
+function zaloFitData(data, levels) {
+  const out = { ...data };
+  for (const name of Object.keys(levels)) if (typeof out[name] === 'string') out[name] = zaloFitValue(name, out[name], levels[name]);
+  return out;
+}
+
+function zaloShrinkNext(data, levels, message) {
+  const text = String(message ?? '');
+  if (!/max(imum)?\s*length|too\s+long/i.test(text)) return null;
+  for (const name of Object.keys(ZALO_SHRINK_STEPS)) {
+    if (!text.includes(name) || typeof data[name] !== 'string') continue;
+    const have = levels[name] || 0;
+    const now = zaloFitValue(name, data[name], have);
+    for (let next = have + 1; next <= ZALO_SHRINK_STEPS[name].length; next++) {
+      if (zaloFitValue(name, data[name], next) !== now) return { ...levels, [name]: next };
+    }
+  }
+  return null;
+}
 // </zalo-core>
 
-export { ZALO_DEFAULT_NEAR_DAYS, ZALO_DEFAULT_HDTD_MAX, ZALO_PERIOD_MAX, ZALO_OVERDUE_FACTOR, zaloText, zaloContractNumber, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloOverdueRate, zaloInterestParts, zaloExtraData };
+export { ZALO_DEFAULT_NEAR_DAYS, ZALO_DEFAULT_HDTD_MAX, ZALO_PERIOD_MAX, ZALO_OVERDUE_FACTOR, zaloText, zaloContractNumber, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloOverdueRate, zaloInterestParts, zaloExtraData, ZALO_SHRINK_TRIES, ZALO_SHRINK_STEPS, zaloFitValue, zaloFitData, zaloShrinkNext };

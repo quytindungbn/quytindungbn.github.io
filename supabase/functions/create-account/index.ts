@@ -246,6 +246,49 @@ function zaloExtraData(input: {
   if (input.due) data.SO_NGAY = `${Math.abs(Math.round(input.daysLeft))} ngày`;
   return data;
 }
+
+const ZALO_SHRINK_TRIES = 6;
+
+const ZALO_SHRINK_STEPS: Record<string, ((value: string) => string)[]> = {
+  KY_TINH_LAI: [
+    (v) => { const i = v.indexOf(': '); return i > 0 ? v.slice(0, i) : v; },
+    (v) => v.replace(/^(\d{2}\/\d{2}\/)\d{2}(\d{2}) – (\d{2}\/\d{2}\/)\d{2}(\d{2}) /, '$1$2 – $3$4 '),
+    (v) => { const m = /\((\d+ ngày)\)$/.exec(v); return m ? m[1] : v; },
+  ],
+  SO_HDTD: [
+    (v) => { const i = v.indexOf(' (khế ước số'); return i > 0 ? v.slice(0, i) : v; },
+  ],
+  LAI_SUAT: [
+    (v) => { const i = v.lastIndexOf('→'); return i >= 0 ? v.slice(i + 1).trim() : v; },
+  ],
+};
+
+function zaloFitValue(name: string, value: unknown, level: number): string {
+  const steps = ZALO_SHRINK_STEPS[name] || [];
+  let out = String(value ?? '');
+  for (let i = 0; i < level && i < steps.length; i++) out = steps[i](out);
+  return out;
+}
+
+function zaloFitData(data: Record<string, string>, levels: Record<string, number>): Record<string, string> {
+  const out: Record<string, string> = { ...data };
+  for (const name of Object.keys(levels)) if (typeof out[name] === 'string') out[name] = zaloFitValue(name, out[name], levels[name]);
+  return out;
+}
+
+function zaloShrinkNext(data: Record<string, string>, levels: Record<string, number>, message: unknown): Record<string, number> | null {
+  const text = String(message ?? '');
+  if (!/max(imum)?\s*length|too\s+long/i.test(text)) return null;
+  for (const name of Object.keys(ZALO_SHRINK_STEPS)) {
+    if (!text.includes(name) || typeof data[name] !== 'string') continue;
+    const have = levels[name] || 0;
+    const now = zaloFitValue(name, data[name], have);
+    for (let next = have + 1; next <= ZALO_SHRINK_STEPS[name].length; next++) {
+      if (zaloFitValue(name, data[name], next) !== now) return { ...levels, [name]: next };
+    }
+  }
+  return null;
+}
 // </zalo-core>
 
 function zaloDaysToDue(contract: any, asOf: Date): number {
@@ -860,25 +903,35 @@ async function sendZaloTemplateLogged(opts: {
   who?: 'main' | 'co'; whoName?: string;
 
   deferNoAccount?: boolean;
+  shrink?: Record<string, number>;
 }): Promise<{ ok: boolean; reason?: string; noAccount?: boolean }> {
   let status: 'success' | 'error' = 'error';
   let errorMessage = '';
   let noAccount = false;
+  const learned: Record<string, number> = opts.shrink || {};
+  let levels: Record<string, number> = { ...learned };
+  let sentData = zaloFitData(opts.templateData, levels);
   try {
-    const res = await fetch('https://business.openapi.zalo.me/message/template', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', access_token: opts.accessToken },
-      body: JSON.stringify({
-        phone: normalizeZaloPhone(opts.phone),
-        template_id: opts.templateId,
-        template_data: opts.templateData,
-        tracking_id: `qtd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      }),
-    });
-    const respJson = await res.json();
-    if (respJson.error === 0) { status = 'success'; }
-    else if (isZaloNoAccountError(respJson)) { errorMessage = ZALO_NO_ACCOUNT_MESSAGE; noAccount = true; }
-    else { errorMessage = respJson.message || JSON.stringify(respJson); }
+    for (let tries = 0; ; tries++) {
+      const res = await fetch('https://business.openapi.zalo.me/message/template', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', access_token: opts.accessToken },
+        body: JSON.stringify({
+          phone: normalizeZaloPhone(opts.phone),
+          template_id: opts.templateId,
+          template_data: sentData,
+          tracking_id: `qtd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        }),
+      });
+      const respJson = await res.json();
+      if (respJson.error === 0) { status = 'success'; break; }
+      if (isZaloNoAccountError(respJson)) { errorMessage = ZALO_NO_ACCOUNT_MESSAGE; noAccount = true; break; }
+      const shrunk = tries < ZALO_SHRINK_TRIES ? zaloShrinkNext(opts.templateData, levels, respJson.message) : null;
+      if (!shrunk) { errorMessage = respJson.message || JSON.stringify(respJson); break; }
+      for (const [name, level] of Object.entries(shrunk)) learned[name] = Math.max(learned[name] || 0, level);
+      levels = { ...learned };
+      sentData = zaloFitData(opts.templateData, levels);
+    }
   } catch (e: any) {
     errorMessage = String(e?.message || e);
   }
@@ -886,7 +939,7 @@ async function sendZaloTemplateLogged(opts: {
   const logRow: Record<string, unknown> = {
     contract_id: opts.contractId, customer_id: opts.customerId, kind: opts.kind, template_id: opts.templateId,
     phone: opts.phone, status, error_message: errorMessage || null,
-    triggered_by: opts.triggeredBy, triggered_by_admin_id: opts.triggeredByAdminId || null, template_data: opts.templateData,
+    triggered_by: opts.triggeredBy, triggered_by_admin_id: opts.triggeredByAdminId || null, template_data: sentData,
   };
   if (opts.who) { logRow.recipient_who = opts.who; logRow.recipient_name = opts.whoName || null; }
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -2315,11 +2368,12 @@ Deno.serve(async (req) => {
           parts, rateNow: rateAfter(view, rateConfig, asOfIso), due: picked.due, daysLeft, hdtdMax: orgRow?.zalo_hdtd_max_len,
         }),
       };
+      const shrinkLevels: Record<string, number> = {};
       const results = await Promise.all(recipients.map((r) => sendZaloTemplateLogged({
         accessToken, phone: r.phone, templateId, templateData,
         contractId, customerId: customer.id, kind, triggeredBy: 'manual', triggeredByAdminId: caller.id,
         who: r.who, whoName: r.who === 'co' ? heirOfRow(contract, customer.name) : String(customer.name || ''),
-        deferNoAccount: true,
+        deferNoAccount: true, shrink: shrinkLevels,
       })));
       const sentCount = results.filter((r) => r.ok).length;
       const failedRecipients = recipients.map((r, i) => ({ who: r.who, res: results[i] })).filter((x) => !x.res.ok);
