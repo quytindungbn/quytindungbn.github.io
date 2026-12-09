@@ -156,11 +156,29 @@ function rateFrameStart(contract: any, cfg: any, iso: string): string {
   return marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate);
 }
 
-function rateEvents(contract: any, cfg: any, untilIso: string): any[] {
+function rateFollows(contract: any, cfg: any, refIso: string): boolean {
+  if (!refIso || !rateActive(contract, cfg)) return false;
+  const now = Number(contract.interestRate);
+  const marks = rateScheduleDates(contract, cfg, refIso);
+  if (!(now > 0) || !marks.length) return false;
   const cls = rateClassOf(contract);
+  const check = [marks[marks.length - 1]];
+  if (cfg.applyFrom) {
+    const old = marks.filter((d: string) => d <= cfg.applyFrom);
+    if (old.length) check.push(old[old.length - 1]);
+  }
+  return check.some((d: string) => {
+    const table = rateTableAt(cfg, d, cls);
+    return table != null && rateSame(table, now);
+  });
+}
+
+function rateEvents(contract: any, cfg: any, untilIso: string, refIso?: string): any[] {
+  const cls = rateClassOf(contract);
+  const follow = !!cfg.applyFrom && rateFollows(contract, cfg, refIso || untilIso);
   const events: any[] = [];
   for (const date of rateScheduleDates(contract, cfg, untilIso)) {
-    if (cfg.applyFrom && date <= cfg.applyFrom) continue;
+    if (cfg.applyFrom && date <= cfg.applyFrom && !follow) continue;
     const rate = rateTableAt(cfg, date, cls);
     if (rate) events.push({ date, rate, kind: 'table' });
   }
@@ -174,15 +192,21 @@ function rateEvents(contract: any, cfg: any, untilIso: string): any[] {
   return events.sort((a: any, b: any) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === b.kind ? 0 : a.kind === 'table' ? -1 : 1));
 }
 
-function rateBase(contract: any): number {
+function rateBase(contract: any, cfg?: any, refIso?: string): number {
   const initial = Number(contract.rateInitial);
-  return initial > 0 ? initial : Number(contract.interestRate);
+  if (initial > 0) return initial;
+  if (cfg && !rateFixedOf(contract) && rateFollows(contract, cfg, refIso as string)) {
+    const table = rateTableAt(cfg, rateIso(contract.disbursedDate), rateClassOf(contract));
+    if (table) return table;
+  }
+  return Number(contract.interestRate);
 }
 
-function rateAfter(contract: any, cfg: any, iso: string): number {
+function rateAfter(contract: any, cfg: any, iso: string, refIso?: string): number {
   if (!rateActive(contract, cfg)) return Number(contract.interestRate);
-  let rate = rateBase(contract);
-  for (const ev of rateEvents(contract, cfg, iso)) rate = ev.rate;
+  const ref = refIso || iso;
+  let rate = rateBase(contract, cfg, ref);
+  for (const ev of rateEvents(contract, cfg, iso, ref)) rate = ev.rate;
   return rate;
 }
 
@@ -203,7 +227,7 @@ function rateSegments(contract: any, cfg: any, asOfIso: string): any[] {
   const segs: any[] = [];
   for (let i = 0; i < bounds.length; i++) {
     const to = i + 1 < bounds.length ? bounds[i + 1] : asOfIso;
-    segs.push({ days: rateDayNo(to) - rateDayNo(bounds[i]), rate: rateAfter(contract, cfg, bounds[i]) });
+    segs.push({ days: rateDayNo(to) - rateDayNo(bounds[i]), rate: rateAfter(contract, cfg, bounds[i], asOfIso) });
   }
   segs[0].days += total - segs.reduce((s: number, x: any) => s + x.days, 0);
   const merged: any[] = [];
@@ -270,7 +294,7 @@ function rateNext(contract: any, cfg: any, todayIso: string): any {
 function rateLast(contract: any, cfg: any, todayIso: string): any {
   if (!rateActive(contract, cfg)) return null;
   const events = rateEvents(contract, cfg, todayIso);
-  let before = rateBase(contract);
+  let before = rateBase(contract, cfg, todayIso);
   let found: any = null;
   for (const ev of events) {
     if (Math.abs(ev.rate - before) >= 1e-9) found = { date: ev.date, oldRate: before, newRate: ev.rate, kind: ev.kind };
@@ -335,7 +359,7 @@ function ratePlanPrev(contract: any, cfg: any, todayIso: string, prevRate: any, 
   const from = rateFrameStart(view, cfg, todayIso);
   if (from === rateIso(view.disbursedDate)) return null;
   const rateOverrides = Array.isArray(view.rateOverrides) ? view.rateOverrides : [];
-  if (rateSame(rateAfter(view, cfg, todayIso), fileNow)) return { rateInitial, rateOverrides };
+  if (rateSame(rateAfter({ ...view, interestRate: 0 }, cfg, todayIso), fileNow)) return { rateInitial, rateOverrides };
   const others = rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
   return { rateInitial, rateOverrides: [...others, { from, rate: fileNow }].slice(-24) };
 }

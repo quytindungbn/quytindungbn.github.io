@@ -91,7 +91,7 @@ export function mountRateTable(root) {
         <div class="rt-def"><span>Mặc định điều chỉnh mỗi</span><span class="rt-in sm"><input id="rt-months" value="${defaultMonths}" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Số tháng điều chỉnh mặc định"/><em>tháng</em></span></div>
       </div>
       <p class="rt-defnote">Mặc định chỉ áp dụng cho hợp đồng nhập mới sau này. Hợp đồng đã có trong hệ thống giữ nguyên kỳ đang dùng, đổi số này không làm đổi chúng.</p>
-      <div class="rt-from"><span>Chỉ điều chỉnh các mốc từ ngày</span><span class="rt-in date"><input id="rt-apply" value="${isoToVi(S.getRateApplyFrom())}" inputmode="numeric" maxlength="10" placeholder="ngày/tháng/năm" autocomplete="off" aria-label="Ngày bắt đầu áp dụng các mốc điều chỉnh"/></span><small>Mốc điều chỉnh trước ngày này coi như đã nằm trong file (lấy đúng lãi suất trong file).</small></div>
+      <div class="rt-from"><span>Chỉ điều chỉnh các mốc từ ngày</span><span class="rt-in date"><input id="rt-apply" value="${isoToVi(S.getRateApplyFrom())}" inputmode="numeric" maxlength="10" placeholder="ngày/tháng/năm" autocomplete="off" aria-label="Ngày bắt đầu áp dụng các mốc điều chỉnh"/></span><small>Mốc điều chỉnh trước ngày này coi như đã nằm trong file (lãi hiện tại lấy đúng như file). Các ngày khách chưa trả lãi nằm trước những mốc đó vẫn tính theo từng dòng trong bảng, nếu lãi trong file khớp bảng.</small></div>
       ${soonHtml}`;
     card.classList.toggle('is-busy', busy);
   }

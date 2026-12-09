@@ -4,6 +4,7 @@ import {
   rateAddMonths, rateClassOf, rateConfigOf, rateTableAt, rateScheduleDates, rateAfter, rateSegments, rateInterest, rateNext, rateLast,
   ratePlanImport, ratePlanPrev, rateFrameStart, rateFixedOf, rateMarkMonths, interestAmount, interestSegments, currentRate, rateChip, legacyInterestDays, rateChangeAhead,
 } from '../js/lib/rateAdjust.js';
+import { zaloInterestParts } from '../js/lib/zaloTemplateData.js';
 
 const cfgOf = (table, extra = {}) => rateConfigOf({ table, ...extra });
 const ROW = (from, secured, unsecured) => ({ from, secured, unsecured });
@@ -602,4 +603,82 @@ test('hợp đồng rất cũ (kỳ 3 tháng từ 2010): chỉ nhớ 24 mốc g�
   assert.equal(froms.at(-1), '2026-10-01', 'mốc gần nhất luôn được giữ');
   assert.deepEqual(froms, [...froms].sort(), 'xếp theo ngày');
   assert.ok(plan.rateOverrides.every((o) => o.rate === 7), 'mọi mốc từ 2021 theo dòng bảng 01/01/2020 (7%)');
+});
+
+// ───────── Tự lấy lãi các kỳ trước mốc từ Bảng lãi suất khi lãi trong file khớp bảng (docs mục 10.156) ─────────
+// HĐTD 525/25 của chủ quỹ: vay 20/11/2025 (hạn 20/11/2026) 22 triệu, lãi hiện tại 10,95%, khách mới trả lãi đến 02/04/2026,
+// mốc 6 tháng 20/05/2026 (trước ngày bắt đầu điều chỉnh 01/12/2026): lãi cũ 10,83% đến hết 20/05, lãi mới 10,95% từ 21/05.
+const c525 = (over = {}) => contract({ disbursedDate: '2025-11-20', dueDate: '2026-11-20', balance: 22e6, interestRate: 10.95, interestPaidUntil: '2026-04-02', ...over });
+const cfg525 = (rows = [ROW('2025-06-01', 10.83, 10.83), ROW('2026-05-01', 10.95, 10.95)], extra = { applyFrom: '2026-12-01' }) => cfgOf(rows, extra);
+
+test('HĐTD 525/25: khách mới trả lãi đến 02/04/2026, mốc 20/05/2026 đã qua → tự tính 48 ngày × 10,83% rồi 203 ngày × 10,95% theo Bảng lãi suất, không cần nhập tay', () => {
+  const cfg = cfg525();
+  const segs = rateSegments(c525(), cfg, '2026-12-09');
+  assert.deepEqual(segs, [{ days: 48, rate: 10.83 }, { days: 203, rate: 10.95 }]);
+  assert.equal(rateInterest(22e6, segs), handInterest(22e6, [[48, 10.83], [203, 10.95]]));
+  assert.equal(rateInterest(22e6, segs), 1653000);
+  assert.equal(rateAfter(c525(), cfg, '2026-12-09'), 10.95, 'lãi hiện tại vẫn là lãi trong file');
+  assert.equal(rateAfter(c525(), cfg, '2026-04-02', '2026-12-09'), 10.83, 'lãi của kỳ chứa ngày đã trả lãi lấy theo bảng tại ngày vay');
+  const last = rateLast(c525(), cfg, '2026-12-09');
+  assert.deepEqual({ date: last.date, oldRate: last.oldRate, newRate: last.newRate }, { date: '2026-05-20', oldRate: 10.83, newRate: 10.95 });
+  assert.equal(rateChip(c525(), cfg, D('2026-12-09')).kind, 'done', 'khách chưa trả lãi tới mốc: vẫn hiện "Đã điều chỉnh"');
+  assert.deepEqual(rateSegments(c525({ interestPaidUntil: '2026-06-01' }), cfg, '2026-12-09'), [{ days: 191, rate: 10.95 }], 'đã trả qua mốc thì chỉ tính lãi mới');
+});
+
+test('HĐTD 525/25 cho tin Zalo Quá hạn: lãi trong hạn 48 × 10,83% + 184 × 10,95% và lãi quá hạn 19 ngày × 16,425% khớp bảng tính của phần mềm (tổng 1.716.000)', () => {
+  const cfg = cfg525();
+  const segs = rateSegments(c525(), cfg, '2026-12-09');
+  const parts = zaloInterestParts({ balance: 22e6, goc: 22e6, segments: segs, overdueDays: 19 });
+  assert.deepEqual(parts.segments, [{ days: 48, rate: 10.83 }, { days: 184, rate: 10.95 }, { days: 19, rate: 16.425 }]);
+  assert.equal(parts.inTermInterest, handInterest(22e6, [[48, 10.83], [184, 10.95]]));
+  assert.equal(parts.overdueInterest, handInterest(22e6, [[19, 16.425]]));
+  assert.deepEqual([parts.inTermInterest, parts.overdueInterest, parts.interest], [1528000, 188000, 1716000]);
+});
+
+test('Bảng lãi suất thiếu dòng cho ngày vay, hoặc lãi trong file khác bảng tại mốc: vẫn tin lãi trong file như trước (chủ quỹ đã chọn "giữ nguyên")', () => {
+  const noOld = cfg525([ROW('2026-05-01', 10.95, 10.95)]);
+  assert.deepEqual(rateSegments(c525(), noOld, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'không có dòng bảng lúc vay: không đoán lãi cũ');
+  assert.equal(rateLast(c525(), noOld, '2026-12-09'), null);
+  const differs = cfg525([ROW('2025-06-01', 10.83, 10.83), ROW('2026-05-01', 11.2, 11.2)]);
+  assert.deepEqual(rateSegments(c525(), differs, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'file 10,95% khác bảng 11,2% tại mốc: tin file cả kỳ');
+  const after = cfg525([ROW('2025-06-01', 10.83, 10.83), ROW('2026-05-21', 10.95, 10.95)]);
+  assert.deepEqual(rateSegments(c525(), after, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'bảng đặt 10,95% có hiệu lực sau ngày mốc: tại mốc bảng vẫn là 10,83% nên không khớp file');
+  const early = contract({ disbursedDate: '2026-01-01', dueDate: '2027-01-01', interestRate: 6, interestPaidUntil: '2026-01-01' });
+  assert.deepEqual(rateSegments(early, cfgOf([ROW('2026-01-01', 6, 6), ROW('2026-07-01', 10, 10)], { applyFrom: '2026-12-01' }), '2026-08-01'), [{ days: 212, rate: 6 }], 'ví dụ chọn A: file 6% bảng 10% tại mốc → giữ 6%');
+});
+
+test('lãi ghi rõ thắng bảng: nhập tay lãi cũ, kỳ cố định lãi ưu đãi, hợp đồng chưa qua mốc nào vẫn dùng lãi trong file', () => {
+  const cfg = cfg525();
+  assert.deepEqual(rateSegments(c525({ rateInitial: 10.8 }), cfg, '2026-12-09'), [{ days: 48, rate: 10.8 }, { days: 203, rate: 10.95 }], 'lãi cũ đã nhập thắng bảng');
+  assert.deepEqual(rateSegments(c525({ rateFixedMonths: 6 }), cfg, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'kỳ cố định: lãi ưu đãi của kỳ đầu không lấy theo bảng');
+  const young = contract({ disbursedDate: '2026-11-01', dueDate: '2027-11-01', interestRate: 9, interestPaidUntil: '2026-11-01' });
+  assert.deepEqual(rateSegments(young, cfg, '2026-12-09'), [{ days: 38, rate: 9 }], 'chưa qua mốc nào: lãi trong file');
+  assert.deepEqual(rateSegments(c525({ rateAdjustOff: true }), cfg, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'tắt điều chỉnh: đúng như file');
+  const secured = c525({ hasCollateral: true, collateralType: '01' });
+  const table = cfg525([ROW('2025-06-01', 9, 10.83), ROW('2026-05-01', 9.5, 10.95)]);
+  assert.deepEqual(rateSegments(secured, table, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'có TSBĐ lấy cột có TSBĐ: file 10,95% khác 9,5% nên tin file');
+  assert.deepEqual(rateSegments(c525(), table, '2026-12-09'), [{ days: 48, rate: 10.83 }, { days: 203, rate: 10.95 }], 'không TSBĐ lấy cột không TSBĐ');
+});
+
+test('file chưa kịp cập nhật sau mốc mới (sau ngày bắt đầu điều chỉnh) vẫn tính đủ: lãi trước mốc theo bảng, mốc cũ theo bảng, mốc mới theo bảng', () => {
+  const cfg = cfg525([ROW('2025-06-01', 10.83, 10.83), ROW('2026-05-01', 10.95, 10.95), ROW('2026-11-01', 11.2, 11.2)], { applyFrom: '2026-10-01' });
+  const stale = c525({ dueDate: '2027-11-20' });
+  assert.deepEqual(rateSegments(stale, cfg, '2026-12-10'), [{ days: 48, rate: 10.83 }, { days: 184, rate: 10.95 }, { days: 20, rate: 11.2 }]);
+  assert.equal(rateInterest(22e6, rateSegments(stale, cfg, '2026-12-10')), handInterest(22e6, [[48, 10.83], [184, 10.95], [20, 11.2]]));
+  const updated = c525({ dueDate: '2027-11-20', interestRate: 11.2 });
+  assert.deepEqual(rateSegments(updated, cfg, '2026-12-10'), [{ days: 48, rate: 10.83 }, { days: 184, rate: 10.95 }, { days: 20, rate: 11.2 }], 'file đã cập nhật lên 11,2% cho kết quả y hệt');
+});
+
+test('không đặt ngày bắt đầu điều chỉnh: mọi mốc đã theo bảng, lãi kỳ đầu lấy theo bảng khi lãi trong file khớp bảng', () => {
+  const cfg = cfg525(undefined, {});
+  assert.deepEqual(rateSegments(c525(), cfg, '2026-12-09'), [{ days: 48, rate: 10.83 }, { days: 203, rate: 10.95 }]);
+});
+
+test('nhiều mốc cũ trước ngày bắt đầu điều chỉnh, file khớp bảng: tính đủ từng mốc chỉ bằng Bảng lãi suất (ví dụ vay 01/01/2025 → 15.855.000 ₫, không cần nhập file giữa chừng)', () => {
+  const cfg = cfgOf([ROW('2025-01-01', 6, 6), ROW('2025-07-01', 8, 8), ROW('2026-01-01', 9, 9), ROW('2026-07-01', 10, 10)], { applyFrom: '2026-12-01' });
+  const c = contract({ disbursedDate: '2025-01-01', dueDate: '2028-01-01', interestRate: 10, interestPaidUntil: '2025-01-01' });
+  const segs = rateSegments(c, cfg, '2026-12-08');
+  assert.deepEqual(segs, [{ days: 181, rate: 6 }, { days: 184, rate: 8 }, { days: 181, rate: 9 }, { days: 160, rate: 10 }]);
+  assert.equal(rateInterest(c.balance, segs), handInterest(100e6, [[181, 6], [184, 8], [181, 9], [160, 10]]));
+  assert.equal(rateInterest(c.balance, segs), 15855000);
 });

@@ -644,3 +644,23 @@ test('gửi tay: Zalo báo Kỳ tính lãi quá dài → rút gọn và gửi l�
   assert.match(fail.body.reason, /KY_TINH_LAI data breaks max length/);
   assert.equal(never.calls.length, 4, 'đủ 4 bậc rồi dừng');
 });
+
+// ───────── Lãi các kỳ trước mốc tự lấy từ Bảng lãi suất (docs mục 10.156): HĐTD 525/25 của chủ quỹ ─────────
+test('gửi tay mẫu Quá hạn HĐTD 525/25 (đổi lãi 10,83% → 10,95% ở mốc 20/05/2026, khách mới trả lãi đến 02/04/2026): tự tách từng kỳ lãi theo Bảng lãi suất, khớp phần mềm quỹ 1.716.000, không cần nhập tay', { skip }, async (t) => {
+  const run = async (rows) => {
+    const { sim, calls, add } = await manualSim(t, { zalo_template_overdue_id: 'T_QUA', rate_apply_from: '2026-12-01' });
+    sim.tables.interest_rate_table = rows.map(([effective_from, rate]) => ({ effective_from, rate_secured: rate, rate_unsecured: rate }));
+    add({ id: 'k525', code: '525/25', due_date: '2026-11-20', disbursed_date: '2025-11-20', interest_paid_until: '2026-04-02', interest_rate: 10.95, principal: 22e6, balance: 22e6 });
+    const res = await sim.call({ type: 'send-zalo-manual-asof', contractId: 'k525', asOf: '2026-12-09' });
+    assert.equal(res.body.ok, true, JSON.stringify(res.body));
+    return calls[0].data;
+  };
+  const full = await run([['2025-06-01', 10.83], ['2026-05-01', 10.95]]);
+  assert.equal(full.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 48 ngày × 10.83% + 184 ngày × 10.95% + 19 ngày × 16.425%');
+  assert.equal(full.LAI_SUAT, '10.83% → 10.95% → 16.425%/năm');
+  assert.deepEqual([full.LAI_TRONG_HAN, full.LAI_QUA_HAN, full.LAI_PHAI_TRA, full.SO_TIEN_CHUYEN_KHOAN, full.SO_NGAY], ['1528000', '188000', '1716000', '23716000', '19 ngày']);
+
+  const missing = await run([['2026-05-01', 10.95]]);
+  assert.equal(missing.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 232 ngày × 10.95% + 19 ngày × 16.425%', 'bảng chưa có dòng lãi cũ thì như trước: một mức cho cả kỳ trong hạn');
+  assert.deepEqual([missing.LAI_TRONG_HAN, missing.LAI_QUA_HAN, missing.LAI_PHAI_TRA], ['1531000', '188000', '1719000']);
+});
