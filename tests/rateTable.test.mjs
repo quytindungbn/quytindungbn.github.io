@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseRateText, parseMonthsText, viToIso, isoToVi, rateRowStates, checkRateDraft, rowsAfterSave, rowsAfterDelete, rateDeleteNote } from '../js/lib/rateTable.js';
 
 const ROWS = [
@@ -81,4 +82,16 @@ test('ngày hôm sau (dùng cho "từ ngày … tính mức mới")', async () =
   assert.equal(nextDayIso('2026-11-30'), '2026-12-01');
   assert.equal(nextDayIso('2026-12-31'), '2027-01-01');
   assert.equal(nextDayIso('2028-02-28'), '2028-02-29');
+});
+
+// Bỏ ô "Chỉ điều chỉnh các mốc từ ngày" khỏi Cài đặt (docs mục 10.165): ngày đã lưu (01/12/2026) vẫn dùng như cũ, chỉ không còn sửa được từ màn hình.
+test('thẻ Bảng lãi suất không còn ô ngày "Chỉ điều chỉnh các mốc từ ngày"; lưu mức lãi hay số tháng không gửi ngày nên ngày đã lưu giữ nguyên', () => {
+  const card = readFileSync(new URL('../js/views/admin/rateTable.js', import.meta.url), 'utf8');
+  assert.ok(!/rt-apply|rt-from|Chỉ điều chỉnh các mốc từ ngày|applyFrom|getRateApplyFrom/.test(card), 'giao diện không còn ô ngày');
+  const css = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
+  assert.ok(!/\.rt-from/.test(css), 'CSS của ô ngày đã bỏ');
+  const state = readFileSync(new URL('../js/state.js', import.meta.url), 'utf8');
+  assert.match(state, /\.\.\.\(applyFrom !== undefined \? \{ applyFrom: applyFrom \|\| '' \} : \{\}\)/, 'chỉ gửi ngày khi được truyền');
+  const fn = readFileSync(new URL('../supabase/functions/create-account/index.ts', import.meta.url), 'utf8');
+  assert.match(fn, /if \(hasApplyFrom && applyFrom !== undefined\) orgPatch\.rate_apply_from = applyFrom;/, 'máy chủ chỉ ghi ngày khi được gửi');
 });

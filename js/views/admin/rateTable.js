@@ -91,7 +91,6 @@ export function mountRateTable(root) {
         <div class="rt-def"><span>Mặc định điều chỉnh mỗi</span><span class="rt-in sm"><input id="rt-months" value="${defaultMonths}" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Số tháng điều chỉnh mặc định"/><em>tháng</em></span></div>
       </div>
       <p class="rt-defnote">Mặc định chỉ áp dụng cho hợp đồng nhập mới sau này. Hợp đồng đã có trong hệ thống giữ nguyên kỳ đang dùng, đổi số này không làm đổi chúng.</p>
-      <div class="rt-from"><span>Chỉ điều chỉnh các mốc từ ngày</span><span class="rt-in date"><input id="rt-apply" value="${isoToVi(S.getRateApplyFrom())}" inputmode="numeric" maxlength="10" placeholder="ngày/tháng/năm" autocomplete="off" aria-label="Ngày bắt đầu áp dụng các mốc điều chỉnh"/></span><small>Mốc điều chỉnh trước ngày này coi như đã nằm trong file (lãi hiện tại lấy đúng như file). Các ngày khách chưa trả lãi nằm trước những mốc đó vẫn tính theo từng dòng trong bảng, nếu lãi trong file khớp bảng.</small></div>
       ${soonHtml}`;
     card.classList.toggle('is-busy', busy);
   }
@@ -164,7 +163,6 @@ export function mountRateTable(root) {
   });
 
   card.addEventListener('input', (e) => {
-    if (e.target.id === 'rt-apply') { const masked = maskViDate(e.target.value); if (masked !== e.target.value) e.target.value = masked; return; }
     const f = e.target.closest('[data-rt-f]');
     if (!f || !draft) return;
     if (f.dataset.rtF === 'from') { const masked = maskViDate(f.value); if (masked !== f.value) f.value = masked; }
@@ -184,16 +182,6 @@ export function mountRateTable(root) {
       const enabled = e.target.checked;
       const ok = await persist({ enabled, defaultMonths, rows: S.listRateRows() }, enabled ? 'Đã bật tự động điều chỉnh lãi suất' : 'Đã tắt tự động điều chỉnh lãi suất');
       if (!ok) e.target.checked = !enabled;
-      draw();
-      return;
-    }
-    if (e.target.id === 'rt-apply') {
-      const raw = e.target.value.trim();
-      const iso = raw ? viToIso(raw) : '';
-      if (raw && !iso) { toast('Nhập ngày đúng dạng ngày/tháng/năm.', 'error'); e.target.value = isoToVi(S.getRateApplyFrom()); return; }
-      if (iso === S.getRateApplyFrom()) return;
-      const { enabled, defaultMonths } = settings();
-      await persist({ enabled, defaultMonths, applyFrom: iso, rows: S.listRateRows() }, iso ? `Đã đặt: chỉ điều chỉnh các mốc từ ${isoToVi(iso)}` : 'Đã bỏ giới hạn ngày: điều chỉnh mọi mốc kể cả mốc đã qua');
       draw();
       return;
     }

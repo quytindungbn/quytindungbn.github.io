@@ -3689,8 +3689,6 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rt-add svg { width: 13px; height: 13px; }
 .rt-def { display: flex; align-items: center; gap: 8px; font: 500 13px var(--lux-sans); color: var(--text-muted); }
 .rt-defnote { margin: 8px 0 0; font: 500 12px/1.4 var(--lux-sans); color: var(--text-muted); }
-.rt-from { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 12px; font: 500 13px var(--lux-sans); color: var(--text-muted); }
-.rt-from small { flex-basis: 100%; font: 500 12px/1.4 var(--lux-sans); color: var(--text-muted); }
 .rt-soon { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid #eef3f0; font: 500 13px/1.35 var(--lux-sans); color: #7a5d1c; }
 .rt-soon svg { width: 16px; height: 16px; flex: none; }
 .rt-link { margin-left: auto; padding: 0; border: 0; background: none; font: 700 13px var(--lux-sans); color: #8a6a22; white-space: nowrap; cursor: pointer; }
