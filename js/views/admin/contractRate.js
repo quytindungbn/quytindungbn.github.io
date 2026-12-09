@@ -2,8 +2,8 @@ import * as S from '../../state.js';
 import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
 import { escapeHtml } from '../../utils.js';
-import { rateIso, rateNext, rateLast, rateAfter, rateSame, rateActive, rateFrameStart, rateTableAt, rateClassOf, ratePlanPrev, rateUnpaidBefore } from '../../lib/rateAdjust.js';
-import { isoToVi, nextDayIso, parseMonthsText, parseRateText } from '../../lib/rateTable.js';
+import { rateIso, rateNext, rateLast, rateAfter, rateSame, rateActive, rateFrameStart, rateTableAt, rateClassOf, rateUnpaidBefore } from '../../lib/rateAdjust.js';
+import { isoToVi, nextDayIso, parseMonthsText } from '../../lib/rateTable.js';
 
 const PRESETS = [3, 6, 12, 24];
 const FIXED_PRESETS = [6, 12, 24];
@@ -38,31 +38,21 @@ export function termMarkerHtml(contract) {
   return `<s class="rcm" style="--x:${pct.toFixed(1)}%" title="Lần điều chỉnh lãi suất tới: ${isoToVi(next.date)}"></s>`;
 }
 
-const prevSavedOf = (contract) => Number(contract.rateInitial) > 0 && !rateSame(contract.rateInitial, contract.interestRate);
-
-function prevContext(contract, draft, cfg, today) {
+function passedContext(contract, draft, cfg, today) {
   const fixed = draft.off ? 0 : (draft.fixed || 0);
   const base = { ...contract, rateAdjustMonths: draft.months, rateAdjustOff: false, rateFixedMonths: fixed || null };
   const frame = rateActive(base, cfg) ? rateFrameStart(base, cfg, today) : '';
   const paid = rateIso(contract.interestPaidUntil);
   const marked = !!frame && frame > rateIso(contract.disbursedDate);
-  const straddle = marked && !!paid && paid < frame;
-  const saved = prevSavedOf(contract);
-  return { base, frame, paid, straddle, saved, show: !draft.off && marked && (straddle || saved) };
+  return { base, frame, paid, straddle: marked && !!paid && paid < frame };
 }
 
 function panelHtml(contract, draft) {
   const cfg = S.getRateConfig();
   const today = rateIso(new Date());
   const fixed = draft.off ? 0 : (draft.fixed || 0);
-  const ctx = prevContext(contract, draft, cfg, today);
-  let probe = ctx.base;
-  if (ctx.show) {
-    const typed = draft.prevOn ? parseRateText(draft.prev) : null;
-    const plan = typed ? ratePlanPrev(ctx.base, cfg, today, typed, contract.interestRate) : null;
-    if (plan) probe = { ...ctx.base, ...plan };
-    else if (!draft.prevOn && ctx.saved) probe = { ...ctx.base, rateInitial: null, rateOverrides: [] };
-  }
+  const ctx = passedContext(contract, draft, cfg, today);
+  const probe = ctx.base;
   const next = rateNext(probe, cfg, today);
   const last = rateLast(probe, cfg, today);
   const recent = last && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last.date}T00:00:00Z`) <= 30 * 86400000;
@@ -71,14 +61,21 @@ function panelHtml(contract, draft) {
   const nowRate = rateAfter(contract, cfg, today); // mức TRONG HẠN hiện tại (S.contractRate có thể là lãi quá hạn đã áp trong file, không dùng để so sánh ở đây)
   const probeRate = draft.off ? Number(contract.interestRate) : rateAfter(probe, cfg, today);
   const willChange = !rateSame(probeRate, nowRate);
+  // Hệ thống tự dò Bảng lãi suất cho các ngày trước mốc (không còn nhập tay). Báo khi lãi file khác bảng tại mốc, khi Bảng lãi suất
+  // chưa có mức cho thời điểm trước mốc (đành tính cả kỳ theo lãi trong file), hoặc khi bảng không đổi lãi nên hợp đồng giữ nguyên lãi.
   let passedNote = '';
-  if (!draft.off && !done && !draft.prevOn && ctx.straddle) {
-    const table = rateTableAt(cfg, ctx.frame, rateClassOf(probe));
+  if (!draft.off && !done && ctx.straddle) {
+    const cls = rateClassOf(probe);
+    const table = rateTableAt(cfg, ctx.frame, cls);
     const since = rateFrameStart(probe, cfg, ctx.paid);
-    const advice = fixed ? '' : ` Thêm dòng lãi suất cũ (hiệu lực từ <b>${isoToVi(since)}</b> trở về trước) vào Bảng lãi suất để hệ thống tự tính, hoặc`;
-    passedNote = table && !rateSame(table, probeRate)
-      ? `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua nhưng khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: đang tính theo lãi trong file <b>${probeRate}%</b> (Bảng lãi suất tại mốc là <b>${table}%</b>).`
-      : `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua, khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: hệ thống chưa biết lãi các ngày trước mốc nên đang tính cả kỳ chưa trả cùng mức <b>${probeRate}%</b>.${advice}${advice ? ' chọn' : ' Chọn'} "Nhập mức cũ" ở mục bên dưới.`;
+    const older = rateTableAt(cfg, since, cls);
+    if (table && !rateSame(table, probeRate)) {
+      passedNote = `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua nhưng khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: đang tính theo lãi trong file <b>${probeRate}%</b> (Bảng lãi suất tại mốc là <b>${table}%</b>).`;
+    } else if (older == null) {
+      if (!fixed) passedNote = `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua, khách mới trả lãi đến <b>${isoToVi(ctx.paid)}</b>: Bảng lãi suất chưa có mức từ <b>${isoToVi(since)}</b> trở về trước nên đang tính cả kỳ chưa trả theo lãi trong file <b>${probeRate}%</b>. Thêm mức đó vào Bảng lãi suất thì hệ thống tự tính.`;
+    } else {
+      passedNote = `Mốc <b>${isoToVi(ctx.frame)}</b> đã qua nhưng Bảng lãi suất không đổi lãi (lúc vay và lúc này đều là <b>${probeRate}%</b>) nên lãi hợp đồng giữ nguyên <b>${probeRate}%</b>; các ngày trước mốc hệ thống tự lấy theo Bảng lãi suất.`;
+    }
   }
   const stat = (cls, label, big, sub) => `<div class="rp-st${cls}"><small>${label}</small><b>${big}</b><i>${sub}</i></div>`;
   let stats = '';
@@ -109,8 +106,6 @@ function panelHtml(contract, draft) {
     + `<button type="button" class="${fixedCustom ? 'on' : ''}" data-rp-f-other>Khác</button>`
     + (fixedCustom ? `<span class="rp-oth"><input data-rp-fixed-custom inputmode="numeric" maxlength="3" value="${fixed}" aria-label="Số tháng cố định lãi suất"/><em>tháng</em></span>` : '');
   const fixedRow = `<div><div class="rp-lb"><span>Cố định lãi suất trong bao nhiêu tháng đầu</span><em>chỉ khi cần</em></div><div class="rp-chips">${fixedChips}</div></div>`;
-  const prevRow = ctx.show ? `<div><div class="rp-lb"><span>Lãi các ngày trước mốc ${isoToVi(ctx.frame)}</span><em>chỉ khi cần</em></div>
-        <div class="rp-chips"><button type="button" class="${draft.prevOn ? '' : 'on'}" data-rp-p="0">Không đổi</button><button type="button" class="${draft.prevOn ? 'on' : ''}" data-rp-p="1">Nhập mức cũ</button>${draft.prevOn ? `<span class="rp-oth w"><input data-rp-prev inputmode="decimal" maxlength="7" value="${escapeHtml(draft.prev)}" placeholder="6.69" aria-label="Lãi suất các ngày trước mốc"/><em>%/năm</em></span>` : ''}</div></div>` : '';
   return `<div class="rp ${done ? 'done' : ''}">
     <div class="rp-hd"><span class="rp-ic">${icon(done ? 'checkCircle' : 'percent')}</span><strong>${done ? 'Đã điều chỉnh lãi suất' : 'Điều chỉnh lãi suất tự động'}</strong>
       <label class="rt-sw"><input type="checkbox" data-rp-on ${draft.off ? '' : 'checked'} aria-label="Bật điều chỉnh lãi suất cho hợp đồng này"/><i></i></label></div>
@@ -118,7 +113,6 @@ function panelHtml(contract, draft) {
       ${stats ? `<div class="rp-sts">${stats}</div>` : ''}
       ${draft.off ? '' : fixedRow}
       ${draft.off ? '' : `<div><div class="rp-lb"><span>${fixed ? 'Sau đó, mỗi bao nhiêu tháng' : 'Mỗi bao nhiêu tháng kể từ ngày vay'}</span><em>mặc định ${cfg ? cfg.defaultMonths : 6}</em></div><div class="rp-chips">${chips}</div></div>`}
-      ${prevRow}
       ${passedNote ? `<p class="rp-note">${icon('info')}<span>${passedNote}</span></p>` : ''}
       ${note ? `<p class="rp-note">${icon('info')}<span>${note}</span></p>` : ''}
       ${willChange ? `<p class="rp-warn">${icon('clock')}<span>Bấm <b>Lưu</b> sẽ đổi ngay lãi suất hợp đồng này từ <b>${nowRate}%</b> sang <b>${probeRate}%</b>${!draft.off && last ? ` (kỳ <b>${isoToVi(last.date)}</b> đã qua)` : ''}; tiền lãi chưa thanh toán tính lại theo đó.</span></p>` : ''}
@@ -138,8 +132,7 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
   const defaultMonths = () => S.getRateConfig()?.defaultMonths || 6;
 
   function open() {
-    const saved = prevSavedOf(contract);
-    draft = { months: contract.rateAdjustMonths || defaultMonths(), off: !!contract.rateAdjustOff, other: false, fixed: contract.rateFixedMonths || 0, fixedOther: false, prevOn: saved, prev: saved ? String(contract.rateInitial) : '', error: '' };
+    draft = { months: contract.rateAdjustMonths || defaultMonths(), off: !!contract.rateAdjustOff, other: false, fixed: contract.rateFixedMonths || 0, fixedOther: false, error: '' };
     row().classList.add('open'); row().setAttribute('aria-expanded', 'true');
     slot().innerHTML = panelHtml(contract, draft);
   }
@@ -161,18 +154,9 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
     if (busy || !draft) return;
     const months = draft.off ? (contract.rateAdjustMonths || null) : draft.months;
     const fixedMonths = draft.off ? (contract.rateFixedMonths || null) : (draft.fixed || null);
-    const ctx = prevContext(contract, draft, S.getRateConfig(), rateIso(new Date()));
-    let prevRate;
-    if (ctx.show) {
-      if (draft.prevOn) {
-        const typed = parseRateText(draft.prev);
-        if (typed == null) { draft.error = 'Nhập lãi suất trước mốc: lớn hơn 0 và nhỏ hơn 100.'; repaint(); return; }
-        if (!ctx.saved || !rateSame(typed, contract.rateInitial)) prevRate = typed;
-      } else if (ctx.saved) prevRate = null;
-    }
     busy = true;
     try {
-      await S.saveContractRate(contract.id, { months, off: draft.off, fixedMonths, prevRate });
+      await S.saveContractRate(contract.id, { months, off: draft.off, fixedMonths });
       toast('Đã lưu kỳ điều chỉnh lãi suất', 'success');
       draft = null;
       redraw();
@@ -190,18 +174,6 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
       const preset = t.closest('[data-rp-m]');
       if (preset) { draft.months = Number(preset.dataset.rpM); draft.other = false; draft.error = ''; repaint(); return; }
       if (t.closest('[data-rp-other]')) { draft.other = true; repaint(); wrap.querySelector('[data-rp-custom]')?.focus(); return; }
-      const prevPick = t.closest('[data-rp-p]');
-      if (prevPick) {
-        draft.prevOn = prevPick.dataset.rpP === '1';
-        if (draft.prevOn && !draft.prev) {
-          const cfg = S.getRateConfig();
-          const c = prevContext(contract, draft, cfg, rateIso(new Date()));
-          draft.prev = String(rateAfter(c.base, cfg, c.paid || rateIso(new Date())));
-        }
-        draft.error = ''; repaint();
-        if (draft.prevOn) { const el = wrap.querySelector('[data-rp-prev]'); if (el) { el.focus(); el.select(); } }
-        return;
-      }
       const fixedPreset = t.closest('[data-rp-f]');
       if (fixedPreset) { draft.fixed = Number(fixedPreset.dataset.rpF); draft.fixedOther = false; draft.error = ''; repaint(); return; }
       if (t.closest('[data-rp-f-other]')) { draft.fixedOther = true; if (!draft.fixed) draft.fixed = 12; draft.error = ''; repaint(); wrap.querySelector('[data-rp-fixed-custom]')?.focus(); return; }
@@ -218,8 +190,6 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
       const m = parseMonthsText(e.target.value);
       if (m == null) { draft.error = 'Số tháng phải từ 1 đến 120.'; repaint(); return; }
       draft.months = m; draft.error = ''; repaint();
-    } else if (e.target.matches('[data-rp-prev]')) {
-      draft.prev = e.target.value.trim(); draft.error = ''; repaint();
     } else if (e.target.matches('[data-rp-fixed-custom]')) {
       const m = parseMonthsText(e.target.value);
       if (m == null) { draft.error = 'Số tháng cố định phải từ 1 đến 120.'; repaint(); return; }
@@ -228,7 +198,7 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
   });
   wrap.addEventListener('keydown', (e) => {
     if (e.target.closest('#rr-row') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); }
-    else if (draft && e.target.matches('[data-rp-custom], [data-rp-fixed-custom], [data-rp-prev]') && e.key === 'Enter') { e.preventDefault(); e.target.dispatchEvent(new Event('change', { bubbles: true })); }
+    else if (draft && e.target.matches('[data-rp-custom], [data-rp-fixed-custom]') && e.key === 'Enter') { e.preventDefault(); e.target.dispatchEvent(new Event('change', { bubbles: true })); }
     else if (draft && e.key === 'Escape' && e.target.closest('.rp')) { e.stopPropagation(); close(); }
   });
 }
