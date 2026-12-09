@@ -13,6 +13,7 @@ import { logTemplateKind, logKindChip } from '../../lib/zaloLogTemplate.js';
 import { zaloMessageCard } from '../../lib/zaloMessageView.js';
 import { zaloTemplateStatus, joinVi, ZALO_TEMPLATE_PARAMS } from '../../lib/zaloTemplates.js';
 import { describeThonXom, describeDateRange, trailText } from '../../lib/activityLabels.js';
+import { sendDayDecision } from '../../lib/sendDay.js';
 
 const oaLog = (kind, section, text) => S.logUiAction(kind, `Quản lý OA${section ? ` › ${section}` : ''}: ${text}`);
 const oaSearch = (section, v) => S.logSearchAction(`Quản lý OA › ${section}`, v);
@@ -547,13 +548,16 @@ function intervalSelectHtml(rowId, intervalMonths) {
 
 function autoSendRowHtml(kind, r, customer, contract) {
   const addr = escapeHtml(S.customerAreaText(customer) || 'Chưa có địa bàn');
-  const dayLabel = kind === 'lai_hang_thang_custom_day' ? ` · <span style="font-weight:400;font-size:12px">Ngày ${r.customDay || '?'}</span>` : '';
+  // Gửi theo ngày cụ thể: ô "Ngày [ x ]" sửa trực tiếp ngay trên dòng (1-30, tự lưu), nổi bật hơn chữ nhỏ cũ (docs mục 10.160)
+  const dayEdit = kind === 'lai_hang_thang_custom_day'
+    ? `<label class="oa-dayedit" title="Ngày gửi hàng tháng (1-30): sửa trực tiếp, tự lưu"><span>Ngày</span><input type="number" inputmode="numeric" min="1" max="30" value="${r.customDay || ''}" data-day="${r.id}" data-saved="${r.customDay || ''}" aria-label="Ngày gửi hàng tháng của hợp đồng ${escapeHtml(contract.code)}"></label>`
+    : '';
   return `
     <div class="list-row" data-row="${r.id}" data-contract="${contract.id}" data-customer="${customer.id}" style="cursor:pointer;padding:8px 4px">
       <div class="row-main">
-        <div class="row-title" style="display:flex;align-items:center;gap:6px;white-space:normal;overflow:visible;text-overflow:clip">
-          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px">${customer.name} · ${contract.code}${dayLabel}</span>
-          ${intervalSelectHtml(r.id, r.intervalMonths)}
+        <div class="row-title" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;white-space:normal;overflow:visible;text-overflow:clip">
+          <span style="min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px">${customer.name} · ${contract.code}</span>
+          <span class="oa-ctl" style="display:inline-flex;align-items:center;gap:6px;flex:none">${dayEdit}${intervalSelectHtml(r.id, r.intervalMonths)}</span>
         </div>
         <div class="row-sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${addr}</span>
@@ -571,11 +575,38 @@ function autoSendRowHtml(kind, r, customer, contract) {
 function bindAutoRowHandlers(listEl, kind, refresh) {
   listEl.querySelectorAll('[data-row]').forEach((row) => {
     row.addEventListener('click', (e) => {
-      if (e.target.closest('[data-remove]') || e.target.closest('[data-interval]') || e.target.closest('[data-view-contract]')) return;
-      if (kind === 'lai_hang_thang_custom_day') {
-        openEditCustomDayModal(row.dataset.row, refresh);
-      } else {
-        openContractView(row.dataset.customer, S.getContract(row.dataset.contract), { readOnly: true });
+      if (e.target.closest('[data-remove]') || e.target.closest('[data-interval]') || e.target.closest('[data-view-contract]') || e.target.closest('.oa-dayedit')) return;
+      openContractView(row.dataset.customer, S.getContract(row.dataset.contract), { readOnly: true });
+    });
+  });
+
+  // Ô "Ngày [ x ]": sửa trực tiếp, lưu khi rời ô / bấm Enter; Esc hoàn tác; ngoài 1-30 thì trả về ngày cũ
+  listEl.querySelectorAll('[data-day]').forEach((input) => {
+    const box = input.closest('.oa-dayedit');
+    if (box) box.addEventListener('click', (e) => e.stopPropagation());
+    bindDayInputClamp(input);
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+      else if (e.key === 'Escape') { input.value = input.dataset.saved; input.blur(); }
+    });
+    input.addEventListener('change', async () => {
+      const { action, day } = sendDayDecision(input.value, input.dataset.saved);
+      if (action === 'revert') {
+        input.value = input.dataset.saved;
+        toast('Ngày gửi từ 1 đến 30', 'error');
+        return;
+      }
+      if (action === 'same') { input.value = String(day); return; }
+      input.disabled = true;
+      try {
+        await S.updateZaloAutoSendSettings(input.dataset.day, { customDay: day });
+        toast(`Đã đổi ngày gửi sang ngày ${day}`, 'success');
+        refresh();
+      } catch (err) {
+        toast(err.message || 'Có lỗi xảy ra', 'error');
+        input.value = input.dataset.saved;
+        input.disabled = false;
       }
     });
   });
@@ -673,30 +704,6 @@ function openAutoSendListModal(kind, admin, onDone) {
       }));
       updateFilterBtn();
       draw();
-    },
-  });
-  return close;
-}
-
-function openEditCustomDayModal(id, onDone) {
-  const row = S.listZaloAutoSend().find((r) => r.id === id);
-  const code = S.getContract(row?.contractId)?.code;
-  oaLog('oa-open', 'Gửi tự động', `mở **Sửa ngày gửi hàng tháng**${code ? ` của hợp đồng **${trailText(code)}**` : ''}`);
-  const close = openModal({
-    title: 'Sửa ngày gửi hàng tháng',
-    bodyHtml: `<div class="field"><label>Ngày trong tháng (1-30)</label><input type="number" id="edit-day-input" min="1" max="30" value="${row ? row.customDay || 1 : 1}"/></div>`,
-    footHtml: `<button class="btn btn-primary btn-block" id="edit-day-confirm">Lưu</button>`,
-    onMount(sheet, closeFn) {
-      bindDayInputClamp(sheet.querySelector('#edit-day-input'));
-      sheet.querySelector('#edit-day-confirm').addEventListener('click', async () => {
-        const day = clampDay(sheet.querySelector('#edit-day-input').value);
-        try {
-          await S.updateZaloAutoSendSettings(id, { customDay: day });
-          toast('Đã sửa ngày gửi', 'success');
-          closeFn();
-          if (onDone) onDone();
-        } catch (err) { toast(err.message || 'Có lỗi xảy ra', 'error'); }
-      });
     },
   });
   return close;

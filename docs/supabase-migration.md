@@ -4100,6 +4100,15 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Không đổi**: tin Zalo OA theo ghi chú (mục 10.158) không dùng ngày nhắc của ghi chú; Đã thu vẫn nhảy sang tháng sau (`nextAfterDone`); Hoãn không đổi.
 - **Kiểm chứng**: `tests/customerNotes.test.mjs` (ví dụ 09/12 → 10/12, 09/12, 08/01; các ngày cuối tháng; `describeFirst` không còn `pushed`), `tests/noteOaWeb.test.mjs` (+2 bài chạy thật `saveNote`: ghi chú mới ngày 10 ra `remind_on = 2026-12-10`; sửa ghi chú bị đẩy ra 2026-12-10, giữ nguyên khi đã Đã thu / Hoãn / trễ / đúng nhịp / ngày cụ thể, đổi ngày thì tính lại). Thử quay lại quy tắc 10 ngày, bỏ nhánh sửa ngày bị đẩy, hoặc sửa cả ghi chú đã Đã thu thì các bài tương ứng báo lỗi.
 
+### 10.160 Quản lý OA › Gửi tự động: bấm hợp đồng mở chi tiết như danh sách hàng tháng; ô "Ngày [ x ]" sửa trực tiếp, nổi bật (chỉ web, bản 1.0.67 — KHÔNG cần SQL, KHÔNG cần deploy)
+
+- **Yêu cầu của chủ quỹ**: ở mục "Gửi theo ngày cụ thể", bấm vào hợp đồng phải ra chi tiết hợp đồng như danh sách "Báo lãi tự động hàng tháng"; còn ngày gửi (chữ "Ngày 10" nhỏ, chìm) phải là ô "Ngày [ x ]" sửa thẳng và nổi bật.
+- **Bấm hàng**: luôn mở `openContractView(..., { readOnly: true })` (cả danh sách chính lẫn "Xem thêm"). Bấm ô Ngày, ô định kỳ, số tiền (đã có đường riêng) hoặc nút xóa thì không mở hợp đồng. Hộp "Sửa ngày gửi hàng tháng" cũ (`openEditCustomDayModal`) đã bỏ.
+- **Ô "Ngày [ x ]"** (`.oa-dayedit`, chỉ ở mục Gửi theo ngày cụ thể): viền vàng, nền kem, ô số trắng 42px, vòng sáng khi nhập. Chạm vào là chọn sẵn cả số. Gõ xong rời ô hoặc bấm **Enter** thì tự lưu bằng `updateZaloAutoSendSettings(id, { customDay })` và báo "Đã đổi ngày gửi sang ngày N"; **Esc** hoàn tác; ngoài 1–30, để trống hoặc số lẻ thì trả về ngày cũ kèm báo "Ngày gửi từ 1 đến 30"; ngày không đổi thì không lưu; lỗi lưu thì trả về ngày cũ và mở lại ô. Quy tắc kiểm tra nằm ở `js/lib/sendDay.js` (`sendDayDecision`). Gõ quá 30 thì ô tự chặn ở 30 như hộp Thêm.
+- **Điện thoại**: tên khách + mã hợp đồng luôn hiện đủ; ô Ngày và ô định kỳ là một cụm, thiếu chỗ thì cả cụm xuống dòng dưới.
+- **Báo trước 3 ngày vẫn còn** (mục 10.92, `DUE_AHEAD_DAYS = 3`): ghi chú hẹn trong 3 ngày tới hiện ở "Nhắc việc đến hạn" kèm "Còn N ngày"; ngoại lệ duy nhất là ghi chú vừa tạo / sửa / hoãn trong cửa sổ 3 ngày thì chưa hiện cho đến ngày hẹn.
+- **Kiểm chứng**: `tests/autoSendDay.test.mjs` (9 bài: quy tắc ngày, ô Ngày ở đúng loại hàng, cụm xuống dòng, bấm hàng, lưu / Enter / Esc / lỗi, kiểu). Chạy thật trên trình duyệt (máy tính và điện thoại): bấm hàng mở hợp đồng, bấm ô Ngày không mở, gõ 15 + Enter lưu 1 lần, 45 bị chặn ở 30, để trống / Esc / lỗi mạng trả về ngày cũ. Bỏ `.oa-dayedit` khỏi danh sách bỏ qua khi bấm hàng, hoặc cho phép ngày 31 thì các bài tương ứng báo lỗi.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

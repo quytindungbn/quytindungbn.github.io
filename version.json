@@ -1,6 +1,6 @@
 {
- "v": "1.0.66",
- "h": "0eaa663f20c9",
+ "v": "1.0.67",
+ "h": "78627ed39e94",
  "files": [
   "css/styles.css",
   "index.html",
@@ -45,6 +45,7 @@
   "js/lib/qrEncode.js",
   "js/lib/rateAdjust.js",
   "js/lib/rateTable.js",
+  "js/lib/sendDay.js",
   "js/lib/sendLogGroups.js",
   "js/lib/supabaseClient.js",
   "js/lib/transferContent.js",
