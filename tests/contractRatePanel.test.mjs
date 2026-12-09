@@ -63,3 +63,17 @@ test('lãi trong file khác Bảng lãi suất tại mốc thì giữ câu cũ (
   const typed = text(panel([['2026-05-01', 10.95]], { ...c525, rateInitial: 10.83, rateOverrides: [{ from: '2026-05-20', rate: 10.95 }] }, { prevOn: true, prev: '10.83' }));
   assert.doesNotMatch(typed, /hệ thống chưa biết lãi/);
 });
+
+// HĐ 500 triệu vay 21/06/2022 (hạn 21/06/2024), lãi file 13,69% = 150% × 9,13% (đã là lãi quá hạn): bảng "Lãi suất" hiện 13,69% nhưng
+// bảng chỉnh lãi so sánh theo MỨC TRONG HẠN, không được báo "sẽ đổi từ 13,69% sang …" khi người dùng chưa đổi gì.
+const c500 = { id: 'k500', balance: 429e6, disbursedDate: '2022-06-21', dueDate: '2024-06-21', interestRate: 13.69, interestPaidUntil: '2022-11-08', hasCollateral: false, collateralType: null, rateInitial: null, rateOverrides: [], rateAdjustOff: false, rateAdjustMonths: null, rateFixedMonths: null };
+test('hợp đồng đã áp lãi quá hạn trong file (13,69%): bảng chỉnh lãi không báo "sẽ đổi từ 13,69%" khi chưa đổi gì', (t) => {
+  mock.timers.enable({ apis: ['Date'], now: day('2026-12-09') });
+  t.after(() => mock.timers.reset());
+  const cfg = config([['2022-01-01', 9.13], ['2023-06-01', 10.34]]);
+  assert.equal(RA.rateFollows(c500, cfg, '2026-12-09'), true, 'file 13,69 = 150% × 9,13 (mức bảng lúc vay) nên nhận diện đã áp lãi quá hạn');
+  const html = panel([['2022-01-01', 9.13], ['2023-06-01', 10.34]], c500);
+  const plain = text(html);
+  assert.doesNotMatch(plain, /sẽ đổi ngay lãi suất hợp đồng này/, 'chưa đổi gì thì không có cảnh báo "Bấm Lưu sẽ đổi ngay…"');
+  assert.doesNotMatch(plain, /từ 13\.69% sang/);
+});

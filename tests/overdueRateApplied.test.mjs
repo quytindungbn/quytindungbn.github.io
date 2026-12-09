@@ -39,8 +39,9 @@ const hand = (balance, parts) => Math.round((balance * parts.reduce((sum, [days,
 const IN_TERM = hand(429e6, [[225, 8.8], [366, 9.13]]);
 const LATE = hand(429e6, [[901, 13.69]]);
 const FLAT = hand(429e6, [[901, 9.13]]);
-const REAL_IN = hand(429e6, [[591, 9.13]]);
+const REAL_IN = hand(429e6, [[225, 9.13], [366, 10.34]]);
 const REAL_LATE = hand(429e6, [[901, 13.69]]);
+const REAL_FLAT = hand(429e6, [[901, 10.34]]);
 const plainOf = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 const txt = (html) => html.replace(/<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -109,22 +110,38 @@ test('trả gốc theo kỳ: lãi quá hạn theo lãi file chỉ trên gốc qu
   assert.equal(zaloInterestParts({ balance: 1e6, goc: 1e6, segments: one, overdueDays: 0, lateRate: 13 }).segments.length, 1, 'chưa quá hạn: lateRate không có tác dụng');
 });
 
-test('hợp đồng 500 triệu vay 21/06/2022 (lãi file 13,69%): chỉ khớp 150% mức bảng lúc vay → các ngày trong hạn tính 9,13%, 901 ngày quá hạn tính 13,69%', () => {
+test('hợp đồng 500 triệu vay 21/06/2022 (lãi file 13,69%): chỉ khớp 150% mức bảng lúc vay → các kỳ trong hạn theo bảng từng mốc (9,13% rồi 10,34%), 901 ngày quá hạn tính 13,69%', () => {
   const iso = rateIso(DEC9);
   assert.equal(rateLateFileRate(REAL, cfgReal, iso), 13.69);
-  assert.equal(rateFollows(REAL, cfgReal, iso), false, 'các mốc sau lúc vay có mức bảng khác (10,34%) nên không theo bảng từng mốc');
-  assert.deepEqual(interestSegments(REAL, cfgReal, DEC9), [{ days: 1492, rate: 9.13 }]);
-  assert.equal(currentRate(REAL, cfgReal, DEC9), 9.13);
+  assert.equal(rateFollows(REAL, cfgReal, iso), true, 'lãi file là lãi quá hạn nên các kỳ trong hạn theo bảng từng mốc, dù chỉ khớp mức lúc vay');
+  assert.deepEqual(interestSegments(REAL, cfgReal, DEC9), [{ days: 225, rate: 9.13 }, { days: 1267, rate: 10.34 }], 'trả lãi đến 08/11/2022: tính tiếp từ đó, đổi mức ở mốc 21/06/2023');
+  assert.equal(currentRate(REAL, cfgReal, DEC9), 10.34);
   const args = { balance: REAL.balance, goc: REAL.balance, segments: interestSegments(REAL, cfgReal, DEC9), overdueDays: 901 };
   const bd = interestBreakdown({ ...args, lateRate: 13.69 });
   assert.deepEqual([bd.inTermInterest, bd.overdueInterest, bd.interest], [REAL_IN, REAL_LATE, REAL_IN + REAL_LATE]);
-  assert.deepEqual([REAL_IN, REAL_LATE], [63419000, 144975000]);
-  assert.deepEqual([bd.inTerm, bd.lateHigh], [[{ days: 591, rate: 9.13 }], [{ days: 901, rate: 13.69 }]]);
+  assert.deepEqual([REAL_IN, REAL_LATE], [68625000, 144975000]);
+  assert.deepEqual([bd.inTerm, bd.lateHigh], [[{ days: 225, rate: 9.13 }, { days: 366, rate: 10.34 }], [{ days: 901, rate: 13.69 }]]);
+  const on = interestBreakdown({ ...args, lateRate: 13.69, noOverdue: true });
+  assert.deepEqual([on.inTermInterest, on.overdueInterest, on.lateHigh], [REAL_IN, REAL_FLAT, [{ days: 901, rate: 10.34 }]], 'đã tích: các ngày quá hạn tính mức trong hạn của kỳ cuối');
   const wrong = interestBreakdown({ balance: REAL.balance, goc: REAL.balance, segments: [{ days: 1492, rate: 13.69 }], overdueDays: 901 });
   assert.deepEqual([wrong.inTermInterest, wrong.overdueInterest, wrong.interest], [95094000, 217462000, 312556000], 'số sai trên màn hình của chủ quỹ trước khi nhận diện');
   assert.equal(rateLateFileRate({ ...REAL, interestRate: 9.13 }, cfgReal, iso), 0, 'lãi file là lãi trong hạn thường');
   assert.equal(rateLateFileRate(REAL, rateConfigOf({ ...cfgRealRaw, table: cfgRealRaw.table.slice(1) }), iso), 0, 'bảng chưa có mức lúc vay thì không đoán');
-  assert.equal(rateLateFileRate({ ...REAL, interestRate: 15.51 }, cfgReal, iso), 15.51, '150% × 10,34 ở mốc sau cũng được nhận (theo bảng từng mốc)');
+  assert.equal(rateLateFileRate({ ...REAL, interestRate: 15.51 }, cfgReal, iso), 15.51, '150% × 10,34 ở mốc sau cũng được nhận');
+  const flatTable = rateConfigOf({ ...cfgRealRaw, table: [{ from: '2022-01-01', secured: 9.125, unsecured: 9.125 }] });
+  assert.deepEqual(interestSegments({ ...REAL, interestRate: 13.69 }, flatTable, DEC9), [{ days: 1492, rate: 9.125 }], 'bảng ghi cùng một mức qua các mốc thì chỉ có một mức');
+  assert.equal(rateLateFileRate({ ...REAL, interestRate: 13.69 }, flatTable, iso), 13.69, '13,69 ≈ 150% × 9,125');
+});
+
+test('dòng Lãi suất của hợp đồng: giữ lãi suất trong file (13,69%) khi lãi này đã là lãi quá hạn; hợp đồng thường vẫn hiện mức trong hạn', () => {
+  assert.equal(S.contractLateRate(BIG, DEC9), 13.69);
+  assert.equal(S.contractRate(BIG, DEC9), 13.69);
+  const ct = { ...BIG, id: 'k', code: '525/25', balance: 22e6, principal: 22e6, interestRate: 10.95, disbursedDate: '2025-11-20', dueDate: '2026-11-20', interestPaidUntil: '2026-04-02' };
+  assert.equal(S.contractLateRate(ct, DEC9), 0);
+  assert.equal(S.contractRate(ct, DEC9), 10.95);
+  assert.equal(S.contractRate({ ...BIG, dueDate: '2030-01-01', interestRate: 9.13 }, DEC9), 9.13, 'chưa quá hạn');
+  const row = readFileSync(new URL('../js/views/admin/contractRate.js', import.meta.url), 'utf8');
+  assert.match(row, /S\.contractLateRate\(contract\) \? ' title="Lãi suất quá hạn đã áp trong file \(150% mức trong hạn\), chỉ dùng cho các ngày quá hạn"'/);
 });
 
 // ───────── ô tích "Không tính quá hạn": mọi ngày tính lãi suất trong hạn, chỉ ứng dụng ─────────
@@ -321,12 +338,12 @@ test('gửi tự động: hợp đồng quá hạn thường (lãi file là lãi
 const DB_TABLE_REAL = TABLE_REAL.map(([from, rate]) => ({ effective_from: from, rate_secured: rate, rate_unsecured: rate }));
 const REAL_ROW = { code: '500/22', principal: 500e6, balance: 429e6, interest_rate: 13.69, disbursed_date: '2022-06-21', due_date: '2024-06-21', interest_paid_until: '2022-11-08' };
 
-test('gửi tự động: hợp đồng 500 triệu vay 21/06/2022 (chỉ khớp 150% mức bảng lúc vay) → ngày trong hạn 9,13%, ngày quá hạn 13,69%; ô tích không ảnh hưởng', { skip }, async (t) => {
+test('gửi tự động: hợp đồng 500 triệu vay 21/06/2022 (chỉ khớp 150% mức bảng lúc vay) → trong hạn theo bảng 9,13% rồi 10,34%, quá hạn 13,69%; ô tích không ảnh hưởng', { skip }, async (t) => {
   const { calls } = await autoRun(t, { contract: REAL_ROW, table: DB_TABLE_REAL });
   assert.equal(calls[0].templateId, 'T_QUA');
   assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_PHAI_TRA], [String(REAL_IN), String(REAL_LATE), String(REAL_IN + REAL_LATE)]);
-  assert.equal(calls[0].data.LAI_SUAT, '9.13% → 13.69%/năm');
-  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 591 ngày × 9.13% + 901 ngày × 13.69%');
+  assert.equal(calls[0].data.LAI_SUAT, '9.13% → 10.34% → 13.69%/năm');
+  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 225 ngày × 9.13% + 366 ngày × 10.34% + 901 ngày × 13.69%');
   const flagged = await autoRun(t, { contract: { ...REAL_ROW, no_overdue_interest: true }, table: DB_TABLE_REAL });
   assert.deepEqual(flagged.calls[0].data, calls[0].data);
   const bd = interestBreakdown({ balance: 429e6, goc: 429e6, segments: interestSegments(REAL, cfgReal, DEC9), overdueDays: 901, lateRate: rateLateFileRate(REAL, cfgReal, rateIso(DEC9)) });
@@ -370,7 +387,7 @@ test('gửi tay: cùng số với gửi tự động (nhận diện lãi quá h�
 
 test('gửi tay: hợp đồng 500 triệu vay 21/06/2022 ra cùng số với gửi tự động', { skip }, async (t) => {
   const { calls } = await manualRun(t, { contract: REAL_ROW, table: DB_TABLE_REAL });
-  assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_SUAT], [String(REAL_IN), String(REAL_LATE), '9.13% → 13.69%/năm']);
+  assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_SUAT], [String(REAL_IN), String(REAL_LATE), '9.13% → 10.34% → 13.69%/năm']);
 });
 
 // ───────── máy chủ lưu ô tích ─────────

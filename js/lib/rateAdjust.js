@@ -124,13 +124,7 @@ function rateOverdueSame(table, now) {
 
 function rateFollows(contract, cfg, refIso) {
   const c = rateChecks(contract, cfg, refIso);
-  return !!c && (c.tables.some((t) => rateSame(t, c.now)) || c.lateTables.some((t) => rateOverdueSame(t, c.now)));
-}
-
-function rateLateBase(contract, cfg, refIso) {
-  const c = rateChecks(contract, cfg, refIso);
-  if (!c || c.loanTable == null || !rateOverdueSame(c.loanTable, c.now)) return 0;
-  return c.tables.some((t) => rateSame(t, c.now)) || c.lateTables.some((t) => rateOverdueSame(t, c.now)) ? 0 : c.loanTable;
+  return !!c && (c.tables.some((t) => rateSame(t, c.now)) || c.lateTables.some((t) => rateOverdueSame(t, c.now)) || (c.loanTable != null && rateOverdueSame(c.loanTable, c.now)));
 }
 
 function rateLateFileRate(contract, cfg, refIso) {
@@ -165,8 +159,7 @@ function rateBase(contract, cfg, refIso) {
     const table = rateTableAt(cfg, rateIso(contract.disbursedDate), rateClassOf(contract));
     if (table) return table;
   }
-  const lateBase = cfg ? rateLateBase(contract, cfg, refIso) : 0;
-  return lateBase > 0 ? lateBase : Number(contract.interestRate);
+  return Number(contract.interestRate);
 }
 
 function rateAfter(contract, cfg, iso, refIso) {

@@ -23,7 +23,7 @@ export function rateRowHtml(contract) {
   const chip = chipOf(contract);
   const clickable = chip.open && S.canEditRates();
   const attrs = clickable ? ' role="button" tabindex="0" aria-expanded="false" aria-controls="rr-slot" title="Bấm để xem hoặc đổi kỳ điều chỉnh lãi suất"' : '';
-  return `<div class="oc-line rr k-${chip.kind}${clickable ? ' is-btn' : ''}" id="rr-row"${attrs}><span>Lãi suất${chip.html}</span><b>${S.contractRate(contract)}%/năm</b></div><div id="rr-slot"></div>`;
+  return `<div class="oc-line rr k-${chip.kind}${clickable ? ' is-btn' : ''}" id="rr-row"${attrs}><span>Lãi suất${chip.html}</span><b${S.contractLateRate(contract) ? ' title="Lãi suất quá hạn đã áp trong file (150% mức trong hạn), chỉ dùng cho các ngày quá hạn"' : ''}>${S.contractRate(contract)}%/năm</b></div><div id="rr-slot"></div>`;
 }
 
 export function termMarkerHtml(contract) {
@@ -68,7 +68,7 @@ function panelHtml(contract, draft) {
   const recent = last && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last.date}T00:00:00Z`) <= 30 * 86400000;
   const typeName = next && next.cls === 'secured' ? 'Có TSBĐ' : 'Không TSBĐ';
   const done = !draft.off && !!last && (recent || rateUnpaidBefore(probe, last));
-  const nowRate = S.contractRate(contract);
+  const nowRate = rateAfter(contract, cfg, today); // mức TRONG HẠN hiện tại (S.contractRate có thể là lãi quá hạn đã áp trong file, không dùng để so sánh ở đây)
   const probeRate = draft.off ? Number(contract.interestRate) : rateAfter(probe, cfg, today);
   const willChange = !rateSame(probeRate, nowRate);
   let passedNote = '';

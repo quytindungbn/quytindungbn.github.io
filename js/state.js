@@ -399,7 +399,8 @@ export function accruedInterest(contract, asOf = new Date(), { overdue = true } 
   if (!(info.overdueDays > 0)) return plain;
   return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays, noOverdue: contract.noOverdueInterest === true, lateRate: rateLateFileRate(contract, getRateConfig(), rateIso(asOf)) }).interest;
 }
-export function contractRate(contract, asOf = new Date()) { return currentRate(contract, getRateConfig(), asOf); }
+export function contractLateRate(contract, asOf = new Date()) { return rateLateFileRate(contract, getRateConfig(), rateIso(asOf)); }
+export function contractRate(contract, asOf = new Date()) { return contractLateRate(contract, asOf) || currentRate(contract, getRateConfig(), asOf); }
 export function contractRateChip(contract, asOf = new Date()) { return rateChip(contract, getRateConfig(), asOf); }
 
 export function listUpcomingRateChanges(withinDays = 30, asOf = new Date()) {
