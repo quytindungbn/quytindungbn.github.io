@@ -141,8 +141,7 @@ function daysBetweenZalo(a: Date, b: Date): number {
   const sb = new Date(b); sb.setHours(0, 0, 0, 0);
   return Math.round((sb.getTime() - sa.getTime()) / 86400000);
 }
-// Giờ Việt Nam là UTC+7 (không đổi giờ mùa hè). Máy chủ chạy theo giờ UTC nên từ 0h đến 7h sáng giờ Việt Nam, ngày của máy chủ vẫn là ngày hôm trước:
-// tin Zalo gửi tay phải lấy "hôm nay" theo NGÀY VIỆT NAM (docs mục 10.174). Trả về 0h của ngày Việt Nam đó, dạng Date theo giờ máy chủ để dùng chung với các hàm tính ngày.
+// Giờ Việt Nam UTC+7 (docs mục 10.174, 10.175): vnToday = 0h ngày Việt Nam dạng Date, dùng cho mọi chỗ cần "hôm nay".
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 function vnToday(at: Date): Date {
   const v = new Date(at.getTime() + VN_OFFSET_MS);
@@ -996,7 +995,6 @@ async function syncHistoricalCollateral(admin: any): Promise<{ updated: number; 
     return { updated: 0, error: String((error as Error)?.message || error) };
   }
 }
-// Chuỗi chỉ có ngày (YYYY-MM-DD): định dạng thẳng, không qua múi giờ. Chuỗi có giờ (một thời điểm, vd. lúc gửi): đổi sang NGÀY VIỆT NAM.
 function formatDateVNZalo(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
   if (m) return `${m[3]}/${m[2]}/${m[1]}`;
@@ -2450,7 +2448,7 @@ Deno.serve(async (req) => {
       const contractId = String(body.contractId || '').trim();
       if (!contractId) return json({ ok: false, reason: 'Thiếu thông tin.' }, 400);
       const now = new Date();
-      const today = vnToday(now); // hôm nay theo NGÀY VIỆT NAM (gửi lúc 6h sáng giờ Việt Nam thì ngày máy chủ vẫn là hôm qua)
+      const today = vnToday(now);
       const wantsAsOf = body.type === 'send-zalo-manual-asof';
       const asOfText = wantsAsOf ? String(body.asOf || '') : '';
       const asOfDate = asOfText ? new Date(asOfText) : null;
@@ -2619,7 +2617,7 @@ Deno.serve(async (req) => {
 
     let generalBase = 0;
     let specificProvision = 0;
-    const now = new Date();
+    const now = vnToday(new Date());
     for (let from = 0; ; from += 1000) {
       const { data, error } = await admin.from('contracts')
         .select('id, principal, balance, disbursed_date, due_date, installment_schedule, has_collateral, collateral_type, collateral_value')
@@ -2797,7 +2795,7 @@ Deno.serve(async (req) => {
       if (prevIn === null) { patch.rate_initial = null; patch.rate_overrides = []; }
       else {
         const planCfg = await loadRateConfig();
-        const planned = ratePlanPrev({ ...rateView(ct), rateAdjustMonths: months, rateFixedMonths: fixedNow, rateOverrides: 'rate_overrides' in patch ? [] : ct.rate_overrides }, planCfg, rateIso(new Date()), prevIn, ct.interest_rate);
+        const planned = ratePlanPrev({ ...rateView(ct), rateAdjustMonths: months, rateFixedMonths: fixedNow, rateOverrides: 'rate_overrides' in patch ? [] : ct.rate_overrides }, planCfg, rateIso(vnToday(new Date())), prevIn, ct.interest_rate);
         if (!planned) return json({ ok: false, reason: 'Hợp đồng này chưa qua mốc điều chỉnh nào, hoặc không tự điều chỉnh, nên chưa có lãi suất trước mốc để đặt.' }, 409);
         patch.rate_initial = planned.rateInitial; patch.rate_overrides = planned.rateOverrides;
       }
@@ -2885,7 +2883,7 @@ Deno.serve(async (req) => {
   }
 
   if (body.type === 'capture-monthly-snapshot') {
-    const now = new Date();
+    const now = vnToday(new Date());
     async function readAllForSnapshot(table: 'contracts' | 'customers', columns: string) {
       const rows: any[] = [];
       for (let from = 0; ; from += 1000) {
@@ -3389,7 +3387,7 @@ Deno.serve(async (req) => {
     const rateReady = !rateProbe.error;
     const fixedReady = rateReady && !fixedProbe.error;
     const newContractMonths = rateCfg ? rateCfg.defaultMonths : null;
-    const todayIso = rateIso(new Date());
+    const todayIso = rateIso(vnToday(new Date()));
     const rateWarnings: any[] = [];
     const writeCols = rateReady ? [...CONTRACT_WRITE_COLS, ...RATE_COLS, ...(fixedReady ? [RATE_FIXED_COL] : [])] : CONTRACT_WRITE_COLS;
 
@@ -3472,7 +3470,7 @@ Deno.serve(async (req) => {
         newTempPasswords.set(cccd, temp);
       }
 
-      const disbursed = row.disbursedDate || new Date().toISOString().slice(0, 10);
+      const disbursed = row.disbursedDate || rateIso(vnToday(new Date()));
       const bal = Number(row.balance) || 0;
       let ct: any = row.code ? contractByCode.get(row.code) : null;
       if (ct && ct.customer_id !== cust.id) {

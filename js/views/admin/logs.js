@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow, vnWall } from '../../lib/vnTime.js';
 import { pageHeader } from '../../components/shell.js';
 import { emptyState, searchBoxHtml, bindSearchBox } from '../../components/ui.js';
 import { toast } from '../../components/toast.js';
@@ -152,17 +153,17 @@ function drawList(contentEl) {
 }
 
 function hhmm(d) {
-  const dt = d instanceof Date ? d : new Date(d);
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
   return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
 }
 function dayKey(d) {
-  const dt = d instanceof Date ? d : new Date(d);
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
   return `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
 }
 
 function dateDividerLabel(d) {
-  const dt = d instanceof Date ? d : new Date(d);
-  const today = new Date();
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
+  const today = vnNow();
   const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diffDays = Math.round((startOf(today) - startOf(dt)) / 86400000);
   if (diffDays === 0) return 'Hôm nay';

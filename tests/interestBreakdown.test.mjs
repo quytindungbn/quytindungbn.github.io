@@ -197,5 +197,5 @@ test('nối dây: màn hình hợp đồng, cổng khách và giấy báo in dù
   assert.match(portal, /Lãi quá hạn \(\$\{breakdown\.overdueDays\} ngày từ/);
   assert.match(customersSource, /breakdown: S\.contractInterestBreakdown\(contract\)/);
   const push = readFileSync(new URL('../supabase/functions/send-due-reminders/index.ts', import.meta.url), 'utf8');
-  assert.equal((push.match(/So_tien_lai: formatVNDBold\(accruedInterestDue\(ct, now\)\)/g) || []).length, 2);
+  assert.equal((push.match(/So_tien_lai: formatVNDBold\(accruedInterestDue\(ct, today\)\)/g) || []).length, 2);
 });

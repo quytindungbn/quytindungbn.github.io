@@ -1,3 +1,4 @@
+import { vnWall } from './vnTime.js';
 const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -5,7 +6,8 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 export function describeCallTime(iso, now = new Date()) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { time: '--:--', date: '', weekday: '', rel: '', ago: '', days: 0 };
-  const days = Math.max(0, Math.round((startOfDay(now) - startOfDay(d)) / 86400000));
+  const dv = vnWall(d);
+  const days = Math.max(0, Math.round((startOfDay(vnWall(now)) - startOfDay(dv)) / 86400000));
   const minutes = Math.max(0, Math.floor((now - d) / 60000));
   let rel;
   if (days === 0) rel = 'Hôm nay';
@@ -16,9 +18,9 @@ export function describeCallTime(iso, now = new Date()) {
   let ago = '';
   if (days === 0) ago = minutes < 1 ? 'Vừa xong' : minutes < 60 ? `${minutes} phút trước` : `${Math.floor(minutes / 60)} giờ trước`;
   return {
-    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
-    date: `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`,
-    weekday: WEEKDAYS[d.getDay()],
+    time: `${pad2(dv.getHours())}:${pad2(dv.getMinutes())}`,
+    date: `${pad2(dv.getDate())}/${pad2(dv.getMonth() + 1)}/${dv.getFullYear()}`,
+    weekday: WEEKDAYS[dv.getDay()],
     rel, ago, days,
   };
 }

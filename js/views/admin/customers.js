@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow, vnWall } from '../../lib/vnTime.js';
 import { icon } from '../../icons.js';
 import { pageHeader } from '../../components/shell.js';
 import { emptyState, statusBadge, openPicker, pillSelectHtml, openResetPasswordModal, searchBoxHtml, bindSearchBox, installmentNextBoxHtml, bindInstallmentNextBox, installmentHintHtml, mountScrollTopButton } from '../../components/ui.js';
@@ -1528,7 +1529,7 @@ function manualOaState(contract) {
   const recentSentAt = manualOaSentAt.get(contract.id);
   const lastZaloSend = recentSentAt && (!lastServerSend || new Date(recentSentAt) > new Date(lastServerSend.sentAt))
     ? { sentAt: recentSentAt, triggeredBy: 'manual' } : lastServerSend;
-  const daysSince = lastZaloSend ? daysBetween(new Date(lastZaloSend.sentAt), new Date()) : null;
+  const daysSince = lastZaloSend ? daysBetween(vnWall(lastZaloSend.sentAt), vnNow()) : null;
   return { inZaloList, lastZaloSend, cooldownDaysLeft: daysSince === null ? 0 : Math.max(0, 5 - daysSince) };
 }
 
@@ -1691,7 +1692,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
   const alertHtml = showAlert ? `<span class="cv-alert ${overdue ? 'is-over' : ''}">${icon('alert', 'icon-sm')}${overdue ? `Đã quá hạn ${info.days} ngày` : `Còn ${info.days} ngày đến hạn thanh toán`}</span>` : '';
   const termTotal = daysBetween(new Date(contract.disbursedDate), new Date(contract.dueDate));
   const termSeg = termSegmentsHtml(contract);
-  const termPct = !canPay || termTotal <= 0 ? 100 : Math.max(0, Math.min(100, Math.round((daysBetween(new Date(contract.disbursedDate), new Date()) / termTotal) * 100)));
+  const termPct = !canPay || termTotal <= 0 ? 100 : Math.max(0, Math.min(100, Math.round((daysBetween(new Date(contract.disbursedDate), vnNow()) / termTotal) * 100)));
 
   const zaloShown = !!(customer && customer.phone && canPay && canManageZalo && contract.oaEnabled !== false);
   const actBtns = [
@@ -1783,7 +1784,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
               <strong class="cv-val gold" id="ct-accrued">${formatVND(accrued)}</strong>
               <div class="cv-row"><span class="d">Tính đến</span><span class="p">Đến</span>
                 <span class="cv-inp">
-                  <input type="text" id="ct-asof" inputmode="numeric" autocomplete="off" maxlength="10" value="${formatDate(new Date())}" aria-label="Tính lãi đến ngày"/>
+                  <input type="text" id="ct-asof" inputmode="numeric" autocomplete="off" maxlength="10" value="${formatDate(vnNow())}" aria-label="Tính lãi đến ngày"/>
                   <button type="button" class="cv-ico" id="ct-cal" aria-label="Chọn ngày trên lịch">${icon('calendar')}</button>
                   <input type="date" class="cv-native" id="ct-asof-native" tabindex="-1" aria-hidden="true"/>
                 </span>
@@ -1796,7 +1797,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
             </div>
           </div>
           <div class="cv-reset" id="ct-resetrow" hidden>Đang tính lãi đến <b id="ct-resetdate"></b> · <button type="button" class="cv-reset-btn" id="ct-reset2">${icon('undo')} Về hôm nay</button></div>
-          <div class="cv-formula"><span class="lbl">Cách tính lãi</span><span class="cv-fx${contractFormulaMulti(contract, new Date()) ? ' multi' : ''}">${contractFormulaHtml(contract, new Date(), accrued)}</span>${alertHtml}</div>
+          <div class="cv-formula"><span class="lbl">Cách tính lãi</span><span class="cv-fx${contractFormulaMulti(contract, vnNow()) ? ' multi' : ''}">${contractFormulaHtml(contract, new Date(), accrued)}</span>${alertHtml}</div>
         </section>
         <div class="cv-body">
           ${installmentNextBoxHtml(contract, 'installment-next-box-ct')}
@@ -1987,7 +1988,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
       let oaAsOf = null;
       const oaAsOfHint = sheet.querySelector('#zalo-asof-hint-ct');
       if (accruedEl && asOfInput && daysInput) {
-        const today = startOfDay(new Date());
+        const today = startOfDay(vnNow());
         const minAsOf = interestAsOfForDays(contract, 0);
         const maxAsOf = interestAsOfForDays(contract, MAX_INTEREST_DAYS);
         let asOf = today;

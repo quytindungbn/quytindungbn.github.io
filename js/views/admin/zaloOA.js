@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow, vnWall } from '../../lib/vnTime.js';
 import { icon } from '../../icons.js';
 import { pageHeader } from '../../components/shell.js';
 import { emptyState, openPicker, pillSelectHtml, searchBoxHtml, bindSearchBox } from '../../components/ui.js';
@@ -940,7 +941,7 @@ function logErrHtml(recips) {
 function logRowHtml(it) {
   const { first, customer, contract, recips } = it;
   const tplChip = logKindChip(logTemplateKind(first, S.getOrg()));
-  const d = new Date(it.time);
+  const d = vnWall(it.time);
   const hh = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   const stIcon = it.allOk ? 'check' : it.partial ? 'alert' : 'x';
   const stTitle = it.allOk ? 'Gửi thành công' : it.partial ? `Gửi được ${recips.filter((r) => r.l.status === 'success').length}/${recips.length} người` : 'Gửi lỗi';
@@ -973,7 +974,7 @@ function logMessageBodyHtml(it) {
   const { first, recips } = it;
   const kind = logTemplateKind(first, S.getOrg());
   const chip = logKindChip(kind);
-  const d = new Date(it.time);
+  const d = vnWall(it.time);
   const okN = recips.filter((r) => r.l.status === 'success').length;
   const cls = it.allOk ? 'is-ok' : it.partial ? 'is-part' : 'is-err';
   const text = it.allOk ? 'Gửi thành công' : it.partial ? `Gửi được ${okN}/${recips.length} người` : 'Gửi lỗi';
@@ -1085,11 +1086,11 @@ function drawLogTab(slot) {
     const successCount = rows.filter((x) => x.allOk).length;
     const errorCount = rows.length - successCount;
 
-    const todayKey = new Date().toDateString(), yesterdayKey = new Date(Date.now() - 86400000).toDateString();
+    const todayKey = vnNow().toDateString(), yesterdayKey = vnWall(Date.now() - 86400000).toDateString();
     const days = [];
     for (const x of rows) {
-      const k = new Date(x.time).toDateString();
-      if (!days.length || days[days.length - 1].k !== k) days.push({ k, d: new Date(x.time), items: [] });
+      const k = vnWall(x.time).toDateString();
+      if (!days.length || days[days.length - 1].k !== k) days.push({ k, d: vnWall(x.time), items: [] });
       days[days.length - 1].items.push(x);
     }
     const dayLabel = ({ k, d }) => `${k === todayKey ? 'Hôm nay · ' : k === yesterdayKey ? 'Hôm qua · ' : ''}${formatDate(d)}`;

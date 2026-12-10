@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow } from '../../lib/vnTime.js';
 import { pageHeader } from '../../components/shell.js';
 import { openModal } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
@@ -122,7 +123,7 @@ function snapshotOverview(m) {
 }
 
 function isCurrentMonth(m) {
-  const now = new Date();
+  const now = vnNow();
   return !!m.live || m.yearMonth === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
@@ -659,7 +660,7 @@ function nhomNoBarHtml(m) {
 }
 
 function provisionForMonth(m) {
-  if (m.live) return S.provisionSummary(visibleContracts(), new Date());
+  if (m.live) return S.provisionSummary(visibleContracts(), vnNow());
   return S.provisionFromSnapshot({ ...m, totalBalance: m.balance })
     || { generalProvision: null, specificProvision: null };
 }
@@ -693,7 +694,7 @@ function openSpecificProvisionModal(month) {
   const stored = provisionForMonth(month).specificProvision;
   const historical = !month.live;
   const source = historical ? month.contractsDetail : visibleContracts().map((ct) => ({
-    ...ct, group: S.debtGroup(ct, new Date()),
+    ...ct, group: S.debtGroup(ct, vnNow()),
     name: S.getCustomer(ct.customerId)?.name || ct.name || '—',
   }));
   if (stored == null || !Array.isArray(source) || (historical && !source.length && stored > 0)) {
@@ -757,7 +758,7 @@ function bindProvisionDetails(root) {
 }
 
 function buildDebtDashboardData() {
-  const now = new Date();
+  const now = vnNow();
   const contracts = S.getState().contracts;
   const summary = S.debtGroupSummary(contracts, now);
   const snapshots = S.listMonthlySnapshots();
@@ -1201,7 +1202,7 @@ function openDebtGroupModal(g, isStaff, m) {
         </div>`).join('') : emptyState({ iconName: 'checkCircle', title: 'Không có hợp đồng nào', message: 'Nhóm này hiện đang trống.' })}
     `;
   } else {
-    const now = new Date();
+    const now = vnNow();
     const list = visibleContracts().filter((ct) => S.debtGroup(ct, now) === g);
     const total = list.reduce((s, ct) => s + (ct.balance || 0), 0);
     count = list.length;

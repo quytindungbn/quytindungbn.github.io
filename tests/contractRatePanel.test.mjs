@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as RA from '../js/lib/rateAdjust.js';
 import * as RT from '../js/lib/rateTable.js';
+import { vnNow } from '../js/lib/vnTime.js';
 
 const source = readFileSync(new URL('../js/views/admin/contractRate.js', import.meta.url), 'utf8');
 const body = source.replace(/^import .*$/gm, '').replace(/^export /gm, '');
-const build = new Function('S', 'icon', 'toast', 'escapeHtml', 'RA', 'RT', `
+const build = new Function('S', 'icon', 'toast', 'escapeHtml', 'RA', 'RT', 'vnNow', `
   const { rateIso, rateNext, rateLast, rateAfter, rateSame, rateActive, rateFrameStart, rateTableAt, rateClassOf, rateUnpaidBefore } = RA;
   const { isoToVi, nextDayIso, parseMonthsText, ratePeriods } = RT;
   ${body}
@@ -20,7 +21,7 @@ const config = (rows) => RA.rateConfigOf({ enabled: true, defaultMonths: 6, tabl
 function panel(rows, contract, draft = {}) {
   const cfg = config(rows);
   const S = { getRateConfig: () => cfg, contractRate: (c) => c.interestRate, contractRateChip: () => ({ kind: 'off' }), canEditRates: () => true };
-  const { panelHtml } = build(S, (name) => `[${name}]`, () => {}, (text) => String(text), RA, RT);
+  const { panelHtml } = build(S, (name) => `[${name}]`, () => {}, (text) => String(text), RA, RT, vnNow);
   return panelHtml(contract, { months: 6, off: false, other: false, fixed: 0, fixedOther: false, error: '', ...draft });
 }
 const text = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
@@ -165,7 +166,7 @@ function views(rows, today = '2026-12-09') {
     getRateConfig: () => cfg, contractRate: (c) => RA.currentRate(c, cfg, new Date(`${today}T05:00:00Z`)), contractLateRate: () => 0,
     contractRateChip: () => ({ kind: 'done', last: { date: '2026-08-11' } }), canEditRates: () => true,
   };
-  return build(S, (name) => `[${name}]`, () => {}, (text) => String(text), RA, RT);
+  return build(S, (name) => `[${name}]`, () => {}, (text) => String(text), RA, RT, vnNow);
 }
 const c211 = { ...c602, id: 'k211', balance: 100e6, disbursedDate: '2026-02-11', dueDate: '2027-02-11', interestRate: 6.69, interestPaidUntil: '2026-02-12' };
 

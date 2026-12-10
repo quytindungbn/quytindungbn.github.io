@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnWall } from '../../lib/vnTime.js';
 import { openModal, confirmDialog } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { emptyState } from '../../components/ui.js';
@@ -118,9 +119,9 @@ function noteRowHtml(note, today, ui) {
 }
 
 function doneRowHtml(log) {
-  const iso = isoOf(new Date(log.createdAt));
+  const iso = isoOf(vnWall(log.createdAt));
   const t = dayMonthTile(iso);
-  const when = new Date(log.createdAt);
+  const when = vnWall(log.createdAt);
   const hhmm = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
   return `<div class="nq-r is-done">
     <div class="nt-date"><span>${t.month}</span><b>${t.day}</b></div>

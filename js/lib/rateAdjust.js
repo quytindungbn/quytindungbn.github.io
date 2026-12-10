@@ -343,6 +343,7 @@ function rateBulkMatch(contract, filter, includeOff) {
   return true;
 }
 // </rate-core>
+import { vnNow } from './vnTime.js';
 
 import { interestDaysBetween } from './interestDays.js';
 
@@ -355,15 +356,15 @@ export {
   rateEvents, rateFollows, rateLateFileRate, rateFrameStart, rateAfter, rateSegments, rateInterest, rateNext, rateLast, ratePlanImport, ratePlanPrev, rateSame, rateBulkMatch,
 };
 
-export function interestSegments(contract, cfg, asOf = new Date()) {
+export function interestSegments(contract, cfg, asOf = vnNow()) {
   return rateSegments(contract, cfg, rateIso(asOf));
 }
 
-export function interestAmount(contract, cfg, asOf = new Date()) {
+export function interestAmount(contract, cfg, asOf = vnNow()) {
   return rateInterest(contract.balance, interestSegments(contract, cfg, asOf));
 }
 
-export function currentRate(contract, cfg, asOf = new Date()) {
+export function currentRate(contract, cfg, asOf = vnNow()) {
   return rateAfter(contract, cfg, rateIso(asOf));
 }
 
@@ -385,7 +386,7 @@ export function rateChangeAhead(contract, cfg, todayIso, withinDays = 30) {
   return null;
 }
 
-export function rateChip(contract, cfg, asOf = new Date()) {
+export function rateChip(contract, cfg, asOf = vnNow()) {
   const cls = rateClassOf(contract);
   if (cls === 'fixed') return { kind: 'fixed', cls };
   if (!rateActive(contract, cfg)) return { kind: 'off', cls };
@@ -398,6 +399,6 @@ export function rateChip(contract, cfg, asOf = new Date()) {
   return next ? { kind: 'soon', cls, last, next } : { kind: 'off', cls, last };
 }
 
-export function legacyInterestDays(contract, asOf = new Date()) {
+export function legacyInterestDays(contract, asOf = vnNow()) {
   return interestDaysBetween(contract, asOf);
 }

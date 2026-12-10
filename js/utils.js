@@ -1,3 +1,4 @@
+import { vnNow, vnWall } from './lib/vnTime.js';
 export function genId(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -79,7 +80,7 @@ export async function copyText(text) {
 }
 
 export function formatDateTime(d) {
-  const dt = d instanceof Date ? d : new Date(d);
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
   const hh = String(dt.getHours()).padStart(2, '0');
   const mi = String(dt.getMinutes()).padStart(2, '0');
   return `${hh}:${mi} ${formatDate(dt)}`;
@@ -188,5 +189,5 @@ export function maskCccd(cccd) {
 }
 
 export function daysUntil(dateStr) {
-  return daysBetween(new Date(), new Date(dateStr));
+  return daysBetween(vnNow(), new Date(dateStr));
 }

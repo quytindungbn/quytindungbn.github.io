@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow } from '../../lib/vnTime.js';
 import { pageHeader } from '../../components/shell.js';
 import { formatTrieuDong, formatTyDong } from '../../components/charts.js';
 import { openModal } from '../../components/modal.js';
@@ -511,7 +512,7 @@ function provisionComparison(report) {
   const end = report.figures.end;
   const snapshotProvision = S.provisionFromSnapshot(snap);
 
-  const today = new Date();
+  const today = vnNow();
   const live = !snapshotProvision && S.isSuperAdmin(S.getSession()?.id)
     ? S.provisionSummary(S.getState().contracts, today) : null;
   const remote = remoteProvisions.get(report.year_month);

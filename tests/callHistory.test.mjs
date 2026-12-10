@@ -2,17 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { describeCallTime, formatPhoneDisplay } from '../js/lib/callHistory.js';
 
-const now = new Date(2026, 9, 24, 10, 0);
+const vn = (y, m, d, h = 0, min = 0) => new Date(Date.UTC(y, m, d, h - 7, min)); // thời điểm theo giờ Việt Nam
+
+const now = vn(2026, 9, 24, 10, 0);
 
 test('cuộc gọi hôm nay: giờ phút, ngày, thứ và "bao lâu trước"', () => {
-  const t = describeCallTime(new Date(2026, 9, 24, 9, 36).toISOString(), now);
+  const t = describeCallTime(vn(2026, 9, 24, 9, 36).toISOString(), now);
   assert.deepEqual(t, { time: '09:36', date: '24/10/2026', weekday: 'Thứ Bảy', rel: 'Hôm nay', ago: '24 phút trước', days: 0 });
-  assert.equal(describeCallTime(new Date(2026, 9, 24, 7, 5).toISOString(), now).ago, '2 giờ trước');
-  assert.equal(describeCallTime(new Date(2026, 9, 24, 10, 0).toISOString(), now).ago, 'Vừa xong');
+  assert.equal(describeCallTime(vn(2026, 9, 24, 7, 5).toISOString(), now).ago, '2 giờ trước');
+  assert.equal(describeCallTime(vn(2026, 9, 24, 10, 0).toISOString(), now).ago, 'Vừa xong');
 });
 
 test('cuộc gọi các ngày trước: nhãn Hôm qua / N ngày trước / N tháng trước, đúng thứ trong tuần', () => {
-  const at = (y, m, d, h = 22, min = 15) => describeCallTime(new Date(y, m - 1, d, h, min).toISOString(), now);
+  const at = (y, m, d, h = 22, min = 15) => describeCallTime(vn(y, m - 1, d, h, min).toISOString(), now);
   assert.equal(at(2026, 10, 23).rel, 'Hôm qua');
   assert.equal(at(2026, 10, 23).weekday, 'Thứ Sáu');
   assert.equal(at(2026, 10, 23).ago, '');
@@ -21,14 +23,14 @@ test('cuộc gọi các ngày trước: nhãn Hôm qua / N ngày trước / N th
   assert.equal(at(2026, 4, 1).rel, '6 tháng trước');
   assert.equal(at(2025, 9, 1).rel, '1 năm trước');
 
-  const early = new Date(2026, 9, 24, 0, 30);
-  assert.equal(describeCallTime(early.toISOString(), new Date(2026, 9, 24, 8, 0)).rel, 'Hôm nay');
-  assert.equal(describeCallTime(new Date(2026, 9, 23, 23, 59).toISOString(), new Date(2026, 9, 24, 8, 0)).rel, 'Hôm qua');
+  const early = vn(2026, 9, 24, 0, 30);
+  assert.equal(describeCallTime(early.toISOString(), vn(2026, 9, 24, 8, 0)).rel, 'Hôm nay');
+  assert.equal(describeCallTime(vn(2026, 9, 23, 23, 59).toISOString(), vn(2026, 9, 24, 8, 0)).rel, 'Hôm qua');
 });
 
 test('thời điểm lỗi hoặc ở tương lai (đồng hồ lệch) không làm hỏng giao diện', () => {
   assert.equal(describeCallTime('không phải ngày', now).time, '--:--');
-  const future = describeCallTime(new Date(2026, 9, 24, 10, 5).toISOString(), now);
+  const future = describeCallTime(vn(2026, 9, 24, 10, 5).toISOString(), now);
   assert.equal(future.rel, 'Hôm nay');
   assert.equal(future.ago, 'Vừa xong');
 });

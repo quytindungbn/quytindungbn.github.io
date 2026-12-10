@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow } from '../../lib/vnTime.js';
 import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
 import { openModal, confirmDialog } from '../../components/modal.js';
@@ -223,7 +224,7 @@ export function mountRateTable(root) {
     if (cal) {
       const native = card.querySelector(`[data-bk-native="${cal.dataset.bkCal}"]`);
       if (!native) return;
-      native.value = viToIso(bulk[cal.dataset.bkCal]) || toDateInputValue(new Date());
+      native.value = viToIso(bulk[cal.dataset.bkCal]) || toDateInputValue(vnNow());
       try { if (native.showPicker) native.showPicker(); else { native.focus(); native.click(); } } catch { native.focus(); }
       return;
     }
@@ -335,7 +336,7 @@ export function mountRateTable(root) {
     if (t.closest('[data-rt-cal]')) {
       const native = card.querySelector('[data-rt-native]');
       if (!native) return;
-      native.value = viToIso(draft?.from) || toDateInputValue(new Date());
+      native.value = viToIso(draft?.from) || toDateInputValue(vnNow());
       try { if (native.showPicker) native.showPicker(); else { native.focus(); native.click(); } } catch { native.focus(); }
       return;
     }

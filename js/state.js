@@ -1,4 +1,5 @@
 import { genId, mulberry32, randInt, addDays, daysBetween, detectDeviceKind } from './utils.js';
+import { vnNow, vnTodayIso } from './lib/vnTime.js';
 import { describeOrgPatch, describeSearch, clipLabel } from './lib/activityLabels.js';
 import { translateZaloError } from './lib/zaloErrors.js';
 import { heirNamesOf, heirOfContract, savedCoPeopleOf, samePerson, normPersonName, coPhoneOf, contractOa, customerOaSummary, hasOaPhone, phoneHolders } from './lib/coBorrower.js';
@@ -380,13 +381,13 @@ export function customerOutstandingTotal(customerId) {
     .reduce((s, c) => s + c.balance, 0);
 }
 
-export function effectiveContractStatus(contract, asOf = new Date()) {
+export function effectiveContractStatus(contract, asOf = vnNow()) {
   if ((contract.balance || 0) <= 0) return 'da_tat_toan';
   if (daysBetween(new Date(contract.dueDate), asOf) > 0) return 'qua_han';
   return 'dang_vay';
 }
 
-export function contractUrgency(contract, asOf = new Date()) {
+export function contractUrgency(contract, asOf = vnNow()) {
   const status = effectiveContractStatus(contract, asOf);
   if (status === 'qua_han') return 'qua_han';
   if (status === 'dang_vay') {
@@ -396,7 +397,7 @@ export function contractUrgency(contract, asOf = new Date()) {
   return null;
 }
 
-export function interestDaysAccrued(contract, asOf = new Date()) {
+export function interestDaysAccrued(contract, asOf = vnNow()) {
   return interestDaysBetween(contract, asOf);
 }
 
@@ -407,14 +408,14 @@ function contractOverdueInfo(contract, asOf) {
   return overdueInfoOf({ balance: contract.balance, mainDaysLeft: daysBetween(asOf, new Date(contract.dueDate)), installment: inst ? inst.next : null });
 }
 
-export function contractInterestSegments(contract, asOf = new Date()) { return interestSegments(contract, getRateConfig(), asOf); }
+export function contractInterestSegments(contract, asOf = vnNow()) { return interestSegments(contract, getRateConfig(), asOf); }
 
-export function contractInterestBreakdown(contract, asOf = new Date()) {
+export function contractInterestBreakdown(contract, asOf = vnNow()) {
   const info = contractOverdueInfo(contract, asOf);
   return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays, noOverdue: contract.noOverdueInterest === true, lateRate: rateLateFileRate(contract, getRateConfig(), rateIso(asOf)) });
 }
 
-export function accruedInterest(contract, asOf = new Date(), { overdue = true } = {}) {
+export function accruedInterest(contract, asOf = vnNow(), { overdue = true } = {}) {
   if (effectiveContractStatus(contract, asOf) === 'da_tat_toan') return 0;
   const plain = interestAmount(contract, getRateConfig(), asOf);
   if (!overdue) return plain;
@@ -422,11 +423,11 @@ export function accruedInterest(contract, asOf = new Date(), { overdue = true } 
   if (!(info.overdueDays > 0)) return plain;
   return interestBreakdown({ balance: contract.balance, goc: info.goc, segments: contractInterestSegments(contract, asOf), overdueDays: info.overdueDays, noOverdue: contract.noOverdueInterest === true, lateRate: rateLateFileRate(contract, getRateConfig(), rateIso(asOf)) }).interest;
 }
-export function contractLateRate(contract, asOf = new Date()) { return rateLateFileRate(contract, getRateConfig(), rateIso(asOf)); }
-export function contractRate(contract, asOf = new Date()) { return contractLateRate(contract, asOf) || currentRate(contract, getRateConfig(), asOf); }
-export function contractRateChip(contract, asOf = new Date()) { return rateChip(contract, getRateConfig(), asOf); }
+export function contractLateRate(contract, asOf = vnNow()) { return rateLateFileRate(contract, getRateConfig(), rateIso(asOf)); }
+export function contractRate(contract, asOf = vnNow()) { return contractLateRate(contract, asOf) || currentRate(contract, getRateConfig(), asOf); }
+export function contractRateChip(contract, asOf = vnNow()) { return rateChip(contract, getRateConfig(), asOf); }
 
-export function listUpcomingRateChanges(withinDays = 30, asOf = new Date()) {
+export function listUpcomingRateChanges(withinDays = 30, asOf = vnNow()) {
   const cfg = getRateConfig();
   if (!cfg || !state) return [];
   const today = rateIso(asOf);
@@ -454,7 +455,7 @@ function toLocalISODate(date) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export function computeInstallmentPlan(contract, asOf = new Date()) {
+export function computeInstallmentPlan(contract, asOf = vnNow()) {
   const schedule = contract.installmentSchedule;
   if (!schedule) return null;
   const stored = Object.entries(schedule)
@@ -501,7 +502,7 @@ export function computeInstallmentPlan(contract, asOf = new Date()) {
   });
 }
 
-export function nextInstallmentInfo(contract, asOf = new Date()) {
+export function nextInstallmentInfo(contract, asOf = vnNow()) {
   const plan = computeInstallmentPlan(contract, asOf);
   if (!plan) return null;
   const idx = plan.findIndex((p) => p.dueAmount > 0);
@@ -511,7 +512,7 @@ export function nextInstallmentInfo(contract, asOf = new Date()) {
   return { plan, idx, next, urgency };
 }
 
-export function daysOverdue(contract, asOf = new Date()) {
+export function daysOverdue(contract, asOf = vnNow()) {
   if ((Number(contract.balance) || 0) <= 0) return null;
   const mainOverdue = daysBetween(new Date(contract.dueDate), asOf);
   const inst = nextInstallmentInfo(contract, asOf);
@@ -519,7 +520,7 @@ export function daysOverdue(contract, asOf = new Date()) {
   return Math.max(0, mainOverdue, instOverdue);
 }
 
-export function debtGroup(contract, asOf = new Date()) {
+export function debtGroup(contract, asOf = vnNow()) {
   const d = daysOverdue(contract, asOf);
   if (d === null) return null;
   if (d < 10) return 1;
@@ -529,7 +530,7 @@ export function debtGroup(contract, asOf = new Date()) {
   return 5;
 }
 
-export function debtGroupSummary(contracts, asOf = new Date()) {
+export function debtGroupSummary(contracts, asOf = vnNow()) {
   const groupBalances = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   let totalBalance = 0;
   let interestReceivable = 0;
@@ -546,7 +547,7 @@ export function debtGroupSummary(contracts, asOf = new Date()) {
   return { groupBalances, totalBalance, interestReceivable, badDebtBalance, badDebtRatio };
 }
 
-export function provisionSummary(contracts, asOf = new Date()) {
+export function provisionSummary(contracts, asOf = vnNow()) {
   let generalBase = 0;
   let specificProvision = 0;
   for (const ct of contracts) {
@@ -561,7 +562,7 @@ export function provisionSummary(contracts, asOf = new Date()) {
   return { generalProvision: generalBase * GENERAL_PROVISION_RATE, specificProvision };
 }
 
-export function contractStatusInfo(contract, asOf = new Date()) {
+export function contractStatusInfo(contract, asOf = vnNow()) {
   if ((contract.balance || 0) <= 0) {
     return { status: 'da_tat_toan', badge: 'badge-green', label: 'Đã tất toán', days: 0, dueAmount: 0, source: null };
   }
@@ -589,7 +590,7 @@ export function contractStatusInfo(contract, asOf = new Date()) {
 
 export const WIDE_NEAR_DUE_DAYS = 45;
 
-export function contractAttentionInfo(contract, asOf = new Date()) {
+export function contractAttentionInfo(contract, asOf = vnNow()) {
   if ((Number(contract.balance) || 0) <= 0) {
     return { level: null, days: 0, dueAmount: 0, source: null };
   }
@@ -1372,7 +1373,7 @@ function parseImportLine(line) {
     } catch (e) {  }
   }
 
-  const disbursed = parseVNDate(disbursedDate) || new Date().toISOString().slice(0, 10);
+  const disbursed = parseVNDate(disbursedDate) || vnTodayIso();
   const row = {
       cccd, name, address, phone, code: code || null,
       agreementCode: agreementCode || null,

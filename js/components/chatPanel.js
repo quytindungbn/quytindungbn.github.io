@@ -1,4 +1,5 @@
 import { openModal } from './modal.js';
+import { vnNow, vnWall } from '../lib/vnTime.js';
 import * as S from '../state.js';
 import { icon } from '../icons.js';
 import { toast } from './toast.js';
@@ -14,13 +15,13 @@ function isNearBottom(el) {
 }
 
 function hhmm(d) {
-  const dt = d instanceof Date ? d : new Date(d);
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
   return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
 }
 
 function dateDividerLabel(d) {
-  const dt = d instanceof Date ? d : new Date(d);
-  const today = new Date();
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
+  const today = vnNow();
   const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diffDays = Math.round((startOf(today) - startOf(dt)) / 86400000);
   if (diffDays === 0) return 'Hôm nay';
@@ -29,7 +30,7 @@ function dateDividerLabel(d) {
 }
 
 function dayKey(d) {
-  const dt = d instanceof Date ? d : new Date(d);
+  const dt = vnWall(d instanceof Date ? d : new Date(d));
   return `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
 }
 

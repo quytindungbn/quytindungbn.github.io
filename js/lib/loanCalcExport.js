@@ -1,4 +1,5 @@
 import { formatDate, formatVND, escapeHtml } from '../utils.js';
+import { vnNow } from './vnTime.js';
 import { buildXlsx } from './xlsxWrite.js';
 
 export const METHOD_LABELS = {
@@ -57,12 +58,12 @@ export function summaryTiles(inputs, result) {
 
 export const TABLE_HEAD = ['Kỳ', 'Ngày trả', 'Số ngày', 'Dư nợ đầu kỳ', 'Trả gốc', 'Trả lãi', 'Phải trả', 'Còn nợ'];
 
-export function loanCalcFileName(date = new Date(), ext = 'xlsx') {
+export function loanCalcFileName(date = vnNow(), ext = 'xlsx') {
   const p = (n) => String(n).padStart(2, '0');
   return `Tinh-lai-vay_${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}.${ext}`;
 }
 
-export function printModel({ org, inputs, result, printedOn = new Date() }) {
+export function printModel({ org, inputs, result, printedOn = vnNow() }) {
   const T = result.totals;
   return {
     orgName: String(org?.name || 'Quỹ tín dụng nhân dân').toUpperCase(),
@@ -85,7 +86,7 @@ const XL_WIDTHS = [10, 14, 10, 19, 18, 17, 18, 19];
 const colLetter = (i) => String.fromCharCode(65 + i);
 const mergedWidth = (c1, c2) => XL_WIDTHS.slice(c1, c2 + 1).reduce((s, w) => s + w, 0);
 
-export function buildLoanCalcXlsx({ org, inputs, result, printedOn = new Date() }) {
+export function buildLoanCalcXlsx({ org, inputs, result, printedOn = vnNow() }) {
   const m = printModel({ org, inputs, result, printedOn });
   const W = XL_WIDTHS.length;
   const rows = [], merges = [], heights = {};
@@ -172,7 +173,7 @@ const h = (v) => escapeHtml(String(v ?? ''));
 const cssStr = (v) => `"${String(v ?? '').replace(/[\\"]/g, '\\$&').replace(/\n/g, ' ').replace(/</g, '\\3c ')}"`;
 const COLS_MM = [22, 30, 22, 40, 38, 38, 40, 39];
 
-export function buildLoanCalcPrintHtml({ org, inputs, result, printedOn = new Date() }) {
+export function buildLoanCalcPrintHtml({ org, inputs, result, printedOn = vnNow() }) {
   const m = printModel({ org, inputs, result, printedOn });
   const params = m.params.map(([l, v]) => `<div class="prow"><span>${h(l)}</span><b>${h(v)}</b></div>`).join('');
   const tiles = m.tiles.map((t) => `<div class="tile${t.hi ? ' hi' : ''}"><small>${h(t.label)}</small><strong>${h(t.value)}</strong><em>${h(t.sub)}</em></div>`).join('');

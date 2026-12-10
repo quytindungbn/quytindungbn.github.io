@@ -1,3 +1,4 @@
+import { vnNow } from './vnTime.js';
 export const NOTE_KINDS = ['none', 'after', 'date', 'monthly'];
 export const NOTE_MAX_LEN = 300;
 export const MONTHLY_MAX_DAY = 30;
@@ -9,7 +10,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isoOf(date) { return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`; }
-export function todayIso(now = new Date()) { return isoOf(now); }
+export function todayIso(now = vnNow()) { return isoOf(now); }
 function parseIso(iso) { const [y, m, d] = String(iso).split('-').map(Number); return new Date(y, m - 1, d); }
 
 export function isIsoDate(v) {

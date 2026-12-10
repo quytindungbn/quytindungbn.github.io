@@ -1,4 +1,5 @@
 import { icon } from '../icons.js';
+import { vnNow } from '../lib/vnTime.js';
 import { escapeHtml, initials, daysBetween } from '../utils.js';
 
 export const CW_ORN = '<div class="orn"><i></i></div>';
@@ -11,7 +12,7 @@ export function cwTermPercent(contract, settled = false) {
   if (settled) return 100;
   const total = daysBetween(new Date(contract.disbursedDate), new Date(contract.dueDate));
   if (total <= 0) return 100;
-  return Math.max(0, Math.min(100, Math.round((daysBetween(new Date(contract.disbursedDate), new Date()) / total) * 100)));
+  return Math.max(0, Math.min(100, Math.round((daysBetween(new Date(contract.disbursedDate), vnNow()) / total) * 100)));
 }
 
 export function cwTopHtml(org, customer) {

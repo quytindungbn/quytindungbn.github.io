@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow } from '../../lib/vnTime.js';
 import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
 import { escapeHtml } from '../../utils.js';
@@ -33,7 +34,7 @@ const SEG_MIN_DATE = 11; // % khoảng cách tối thiểu giữa hai ngày ghi 
 // (CSS ẩn các phần này). Hợp đồng chỉ có MỘT mức lãi suất cho cả kỳ hạn (không có mốc điều chỉnh, tắt điều chỉnh, sổ tiết kiệm...)
 // thì ghi mức đó chính giữa phía trên cả thanh; không có kỳ hạn hợp lệ thì trả về ''.
 export function termSegmentsHtml(contract) {
-  const today = rateIso(new Date());
+  const today = rateIso(vnNow());
   const periods = ratePeriods(contract, S.getRateConfig(), today);
   const start = rateIso(contract.disbursedDate);
   const end = rateIso(contract.dueDate);
@@ -97,7 +98,7 @@ function passedContext(contract, draft, cfg, today) {
 
 function panelHtml(contract, draft) {
   const cfg = S.getRateConfig();
-  const today = rateIso(new Date());
+  const today = rateIso(vnNow());
   const fixed = draft.off ? 0 : (draft.fixed || 0);
   const ctx = passedContext(contract, draft, cfg, today);
   const probe = ctx.base;

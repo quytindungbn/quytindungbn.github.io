@@ -41,6 +41,16 @@ function daysBetween(a: Date, b: Date): number {
   return Math.round((sb.getTime() - sa.getTime()) / 86400000);
 }
 
+// Giờ Việt Nam UTC+7 (docs mục 10.175): vnToday = 0h ngày Việt Nam dạng Date; vnDayStart = thời điểm 0h ngày Việt Nam.
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+function vnToday(at: Date): Date {
+  const v = new Date(at.getTime() + VN_OFFSET_MS);
+  return new Date(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate());
+}
+function vnDayStart(at: Date): Date {
+  const v = new Date(at.getTime() + VN_OFFSET_MS);
+  return new Date(Date.UTC(v.getUTCFullYear(), v.getUTCMonth(), v.getUTCDate()) - VN_OFFSET_MS);
+}
 function effectiveStatus(contract: any, asOf: Date): 'da_tat_toan' | 'qua_han' | 'dang_vay' {
   if ((contract.balance || 0) <= 0) return 'da_tat_toan';
   if (daysBetween(new Date(contract.due_date), asOf) > 0) return 'qua_han';
@@ -656,8 +666,10 @@ function formatVND(n: number): string {
   return Math.round(n).toLocaleString('vi-VN') + 'đ';
 }
 function formatDateVN(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(new Date(iso).getTime() + VN_OFFSET_MS);
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 }
 
 const BOLD_DIGITS = ['\u{1D7CE}', '\u{1D7CF}', '\u{1D7D0}', '\u{1D7D1}', '\u{1D7D2}', '\u{1D7D3}', '\u{1D7D4}', '\u{1D7D5}', '\u{1D7D6}', '\u{1D7D7}'];
@@ -836,8 +848,7 @@ async function readAllRows(table: string, columns: string, orderBy: string[], fi
 }
 
 async function dayAlreadyDone(now: Date): Promise<boolean> {
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
+  const dayStart = vnDayStart(now);
   const { data, error } = await admin.from('notification_log').select('sent_at')
     .eq('owner_id', 'system').eq('kind', RUN_DONE_KIND).gte('sent_at', dayStart.toISOString())
     .order('sent_at', { ascending: false }).limit(1);
@@ -1341,7 +1352,7 @@ function buildZaloTemplateData(ct: any, customer: { name: string; phone: string 
   const parts = zaloInterestParts({ balance: ct.balance, goc, segments: rateSegments(view, rateCfg, asOfIso), overdueDays: (picked.lateInterest || lateRate > 0) && !picked.note ? -picked.daysLeft : 0, lateRate });
   const interest = parts.interest;
   const total = goc + interest;
-  const dueDate = picked.note ? now.toISOString() : inst ? inst.next.dueDate : ct.due_date;
+  const dueDate = picked.note ? toLocalISODate(now) : inst ? inst.next.dueDate : ct.due_date;
   const nameNoDiacritics = stripDiacriticsUpper(customer.name || '');
   return {
     TEN_KHACH_HANG: customer.name || '',
@@ -1349,7 +1360,7 @@ function buildZaloTemplateData(ct: any, customer: { name: string; phone: string 
     GOC_PHAI_TRA: formatVNDZaloTemplate(goc),
     LAI_PHAI_TRA: formatVNDZaloTemplate(interest),
     SO_TIEN_CHUYEN_KHOAN: formatVNDZaloTemplate(total),
-    NGAY_KE_HOACH: formatDateVN(now.toISOString()),
+    NGAY_KE_HOACH: formatDateVN(toLocalISODate(now)),
     NOI_DUNG_CHUYEN_KHOAN: stripDiacriticsUpper(`${zaloPayVerb({ ...picked, partial: !!inst && goc < Number(ct.balance) })} HDTD ${ct.code} ${nameNoDiacritics}`),
     NGAY_DAO_HAN: formatDateVN(dueDate),
     ...zaloExtraData({
@@ -1379,6 +1390,7 @@ async function runReminders(purpose: string, force: boolean): Promise<RunOutcome
 }
 
 async function runPass(purpose: string, now: Date, finalChance: boolean): Promise<RunOutcome> {
+  const today = vnToday(now);
   noZaloCustomerIds.clear();
   for (const id of Object.keys(zaloLearnedByTemplate)) delete zaloLearnedByTemplate[id];
   rateCfg = await loadRateConfig();
@@ -1443,12 +1455,11 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
       .order('sent_at', { ascending: false }).limit(1);
     if (error) throw new RetryLater(`Không đọc được nhật ký thông báo: ${error.message}`);
     if (!data || !data.length) return true;
-    return daysBetween(new Date(data[0].sent_at), now) >= 1;
+    return daysBetween(vnToday(new Date(data[0].sent_at)), today) >= 1;
   }
 
   async function attemptedAutoZaloToday(contractId: string): Promise<boolean> {
-    const dayStart = new Date(now);
-    dayStart.setHours(0, 0, 0, 0);
+    const dayStart = vnDayStart(now);
     const { data, error } = await admin.from('zalo_send_log').select('error_message')
       .eq('contract_id', contractId).eq('triggered_by', 'auto').gte('sent_at', dayStart.toISOString()).limit(20);
     if (error) throw new RetryLater(`Không kiểm tra được lịch sử gửi tự động hôm nay: ${error.message}`);
@@ -1470,8 +1481,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
   }
 
   async function logZaloNote(ct: any, customer: ZaloCustomer, templateId: string | null, kind: string, message: string): Promise<void> {
-    const dayStart = new Date(now);
-    dayStart.setHours(0, 0, 0, 0);
+    const dayStart = vnDayStart(now);
     const { data: written } = await admin.from('zalo_send_log').select('id')
       .eq('contract_id', ct.id).eq('triggered_by', 'auto').eq('error_message', message)
       .gte('sent_at', dayStart.toISOString()).limit(1);
@@ -1488,7 +1498,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     const customer = customerMap.get(ct.customer_id);
     if (!customer || !contractRecipients(ct, customer).length || noZaloCustomerIds.has(ct.customer_id)) return;
     if (!await shouldSendAutoZalo(ct.id, logKind)) return;
-    const picked = pickZaloTemplate(ct, now, orgRow, notesByContract.get(ct.id));
+    const picked = pickZaloTemplate(ct, today, orgRow, notesByContract.get(ct.id));
     const kind = picked.logKind;
     if (!picked.templateId) {
       await logZaloNote(ct, customer, null, kind, `Chưa chọn mẫu tin Zalo "${picked.label}" trong Cài đặt nên chưa gửi được`);
@@ -1503,7 +1513,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     }
     const sent = await sendZaloToCustomer({
       accessToken: zaloAccessToken, customer, contract: ct, contractsOfCustomer: contractsByCustomer.get(ct.customer_id) || [ct], templateId: picked.templateId,
-      templateData: buildZaloTemplateData(ct, customer, now, picked, orgRow?.zalo_hdtd_max_len),
+      templateData: buildZaloTemplateData(ct, customer, today, picked, orgRow?.zalo_hdtd_max_len),
       contractId: ct.id, customerId: ct.customer_id, kind, finalChance,
     });
     if (sent.ok) { await logSent(ct.customer_id, ct.id, logKind); result.zaloBaoLai++; }
@@ -1511,16 +1521,16 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
   }
 
   async function handleContract(ct: any): Promise<void> {
-    const status = effectiveStatus(ct, now);
+    const status = effectiveStatus(ct, today);
     if (status === 'da_tat_toan') return;
 
-    if (isMonthlyReminderDay(interestAnchorDate(ct), now)) {
+    if (isMonthlyReminderDay(interestAnchorDate(ct), today)) {
       if (await shouldSend(ct.id, 'lai_hang_thang')) {
         const custName = customerMap.get(ct.customer_id)?.name || '';
         const tokens = {
           Ten_KH: custName, Ma_HD: ct.code,
           So_tien_goc: formatVNDBold(Number(ct.balance)),
-          So_tien_lai: formatVNDBold(accruedInterestDue(ct, now)),
+          So_tien_lai: formatVNDBold(accruedInterestDue(ct, today)),
           So_du: formatVNDBold(Number(ct.balance)),
           Ngay_dao_han: formatDateVNBold(ct.due_date),
           Ten_quy: shortName,
@@ -1535,17 +1545,17 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
     }
 
     const autoEntry = autoSendMap.get(ct.id);
-    if (autoEntry?.kind === 'lai_hang_thang_auto' && isMonthlyReminderDayOnce(interestAnchorDate(ct), now, autoEntry.intervalMonths)) {
+    if (autoEntry?.kind === 'lai_hang_thang_auto' && isMonthlyReminderDayOnce(interestAnchorDate(ct), today, autoEntry.intervalMonths)) {
       await autoZalo(ct, 'zalo_lai_hang_thang');
     }
     if (autoEntry?.kind === 'lai_hang_thang_custom_day' && autoEntry.customDay
-      && isCustomDayDue(autoEntry.customDay, interestAnchorDate(ct), now, autoEntry.intervalMonths)
-      && interestDaysAccrued(ct, now) > 20) {
+      && isCustomDayDue(autoEntry.customDay, interestAnchorDate(ct), today, autoEntry.intervalMonths)
+      && interestDaysAccrued(ct, today) > 20) {
       await autoZalo(ct, 'zalo_lai_ngay_cu_the');
     }
 
-    const inst = nextInstallmentInfo(ct, now);
-    const mainDaysToDue = daysBetween(now, new Date(ct.due_date));
+    const inst = nextInstallmentInfo(ct, today);
+    const mainDaysToDue = daysBetween(today, new Date(ct.due_date));
     const useInstallment = inst != null && inst.next.daysLeft < mainDaysToDue;
     const daysToDue = useInstallment ? inst!.next.daysLeft : mainDaysToDue;
     const goc = useInstallment ? inst!.next.dueAmount : Number(ct.balance);
@@ -1562,7 +1572,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
         const tokens = {
           Ten_KH: custName, Ma_HD: ct.code,
           So_tien_goc: formatVNDBold(goc),
-          So_tien_lai: formatVNDBold(accruedInterestDue(ct, now)),
+          So_tien_lai: formatVNDBold(accruedInterestDue(ct, today)),
           So_du: formatVNDBold(Number(ct.balance)),
           Ngay_dao_han: formatDateVNBold(dueDateForMsg),
           Ten_quy: shortName,
@@ -1576,7 +1586,7 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
   }
 
   if (purpose !== 'monthly-close') {
-    const openCount = (list: any[]) => list.filter((c) => effectiveStatus(c, now) !== 'da_tat_toan').length;
+    const openCount = (list: any[]) => list.filter((c) => effectiveStatus(c, today) !== 'da_tat_toan').length;
     const budgetOver = () => Date.now() - startedAt > RUN_BUDGET_MS;
     let left = 0;
     const notStarted = await runPool([...contractsByCustomer.values()], CONCURRENCY, async (list: any[]) => {

@@ -1,3 +1,4 @@
+import { vnNow } from './vnTime.js';
 export function compareBalance(current, base) {
   if (!Number.isFinite(current) || !Number.isFinite(base)) return null;
   const amount = current - base;
@@ -110,7 +111,7 @@ const monthKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).
 
 export const PROVISION_REMINDER_LAST_DAY = 15;
 
-export function provisionAlertTargets(reports, viewedMonth, today = new Date()) {
+export function provisionAlertTargets(reports, viewedMonth, today = vnNow()) {
   const own = reports.find((report) => report.year_month === viewedMonth) || null;
   const carried = viewedMonth === monthKey(today) && today.getDate() <= PROVISION_REMINDER_LAST_DAY
     ? previousMonthReport(reports, viewedMonth) : null;

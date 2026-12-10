@@ -1,6 +1,6 @@
 {
- "v": "1.0.84",
- "h": "3ccb7108e329",
+ "v": "1.0.85",
+ "h": "251bc06f053f",
  "files": [
   "css/styles.css",
   "index.html",
@@ -51,6 +51,7 @@
   "js/lib/transferContent.js",
   "js/lib/update.js",
   "js/lib/vietQrLocal.js",
+  "js/lib/vnTime.js",
   "js/lib/xlsLite.js",
   "js/lib/xlsxLite.js",
   "js/lib/xlsxWrite.js",

@@ -1,4 +1,5 @@
 import * as S from '../state.js';
+import { vnNow } from '../lib/vnTime.js';
 import { icon } from '../icons.js';
 import { pageHeader, bindHeaderActions } from '../components/shell.js';
 import { installmentNextBoxHtml, bindInstallmentNextBox } from '../components/ui.js';
@@ -32,7 +33,7 @@ export function render(contentEl, filterEl, params) {
     ? `${formatVND(contract.balance)} × (${segs.map((x) => `${x.days} ngày × ${x.rate}%`).join(' + ')}) ÷ 365 ngày`
     : `${formatVND(contract.balance)} × ${interestDays} ngày × ${rateNow}%/năm ÷ 365`;
   const breakdown = S.contractInterestBreakdown(contract);
-  const overdueFrom = isoAddDays(toDateInputValue(new Date()), 1 - breakdown.overdueDays);
+  const overdueFrom = isoAddDays(toDateInputValue(vnNow()), 1 - breakdown.overdueDays);
   const overdueNote = hasWaivedLine(breakdown) ? 'tính lãi suất trong hạn' : breakdown.lateApplied ? 'đã áp lãi suất quá hạn' : '150% lãi suất';
   const lineHtml = (line) => {
     const label = line.kind === 'overdue' ? `Lãi quá hạn (${breakdown.overdueDays} ngày từ ${formatDate(overdueFrom)}, ${overdueNote})` : 'Lãi trong hạn';

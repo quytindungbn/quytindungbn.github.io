@@ -1,4 +1,5 @@
 import { formatDate, formatVND, escapeHtml } from '../utils.js';
+import { vnNow } from './vnTime.js';
 import { asciiOnly, buildVietQrPayload, vietQrSvg } from './vietQrLocal.js';
 import { transferContent } from './transferContent.js';
 import { hasOverdueLine } from './interestBreakdown.js';
@@ -99,7 +100,7 @@ function paymentCardHtml(pay, org) {
   return `<aside class="pay">${qr}<div class="info"><h3>QUÉT MÃ ĐỂ THANH TOÁN</h3><dl>${rows}</dl></div></aside>`;
 }
 
-export function buildNoticeHtml({ type, contract, customer, org, interest, rate, asOf = new Date(), logoUrl = '', breakdown = null }) {
+export function buildNoticeHtml({ type, contract, customer, org, interest, rate, asOf = vnNow(), logoUrl = '', breakdown = null }) {
   if (!['interest', 'due'].includes(type) || !contract || !customer) throw new Error('Thiếu dữ liệu giấy báo');
   const name = h(customer.name || '');
   const address = h(customer.address || [customer.xom, customer.thon, customer.tinh].filter(Boolean).join(', ') || '........................................................');

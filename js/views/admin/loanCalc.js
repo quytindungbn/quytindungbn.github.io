@@ -1,4 +1,5 @@
 import * as S from '../../state.js';
+import { vnNow } from '../../lib/vnTime.js';
 import { pageHeader } from '../../components/shell.js';
 import { icon } from '../../icons.js';
 import { toast } from '../../components/toast.js';
@@ -14,7 +15,7 @@ const DEFAULTS = () => ({
   tab: 'term',
   principal: '',
   rate: '',
-  date: formatDate(new Date()),
+  date: formatDate(vnNow()),
   months: '',
   method: 'equalPrincipal',
   payment: '',
@@ -208,7 +209,7 @@ function pageHtml() {
 
 function exportData(calc = lastCalc) {
   if (!calc) return null;
-  return { org: S.getOrg(), inputs: calc.inputs, result: calc.result, printedOn: new Date() };
+  return { org: S.getOrg(), inputs: calc.inputs, result: calc.result, printedOn: vnNow() };
 }
 
 export function renderHeader(headerEl) {
@@ -223,7 +224,7 @@ let closeExportMenu = null;
 
 function downloadExcel() {
   const data = exportData(); if (!data) return;
-  downloadBlob(buildLoanCalcXlsx(data), loanCalcFileName(new Date(), 'xlsx'), XLSX_MIME);
+  downloadBlob(buildLoanCalcXlsx(data), loanCalcFileName(vnNow(), 'xlsx'), XLSX_MIME);
   S.logUiAction('loan-calc-export', 'Tải file **Excel** bảng tính lãi vay');
   toast('Đã tải file Excel', 'success');
 }
@@ -234,7 +235,7 @@ async function downloadPdf() {
   if (!job.ready) toast('Đang tạo file PDF…');
   try {
     const bytes = await job.promise;
-    downloadBlob(bytes, loanCalcFileName(new Date(), 'pdf'), PDF_MIME);
+    downloadBlob(bytes, loanCalcFileName(vnNow(), 'pdf'), PDF_MIME);
     S.logUiAction('loan-calc-export', 'Tải file **PDF** bảng tính lãi vay');
     toast('Đã tải file PDF', 'success');
   } catch (e) {
@@ -297,7 +298,7 @@ async function sharePdf(btn) {
   if (!job.ready) { btn.disabled = true; label.textContent = 'Đang tạo…'; }
   try {
     const bytes = await job.promise;
-    const result = await shareOrDownload(bytes, loanCalcFileName(new Date(), 'pdf'), 'Bảng tính lãi vay');
+    const result = await shareOrDownload(bytes, loanCalcFileName(vnNow(), 'pdf'), 'Bảng tính lãi vay');
     if (result !== 'need-tap') S.logUiAction('loan-calc-share', 'Chia sẻ bảng tính lãi vay (file PDF)');
     if (result === 'download') toast('Đã lưu file PDF', 'success');
     else if (result === 'need-tap') toast('File PDF đã sẵn sàng. Bấm Chia sẻ lần nữa để gửi.');
@@ -435,7 +436,7 @@ export function render(contentEl, opts) {
   const bindDatePicker = (dateEl, native, calBtn, key, after) => {
     if (!dateEl || !native || !calBtn) return;
     const openCalendar = () => {
-      const d = parseViDate(dateEl.value) || new Date();
+      const d = parseViDate(dateEl.value) || vnNow();
       native.value = toDateInputValue(d);
       if (typeof native.showPicker === 'function') { try { native.showPicker(); return; } catch {  } }
       native.focus(); native.click();

@@ -1,4 +1,5 @@
 import { addDays, daysBetween, startOfDay } from '../utils.js';
+import { vnNow } from './vnTime.js';
 
 export const MAX_INTEREST_DAYS = 3650;
 
@@ -7,7 +8,7 @@ export function interestBonusDays(contract) {
   return contract.disbursedDate && daysBetween(new Date(contract.disbursedDate), new Date(paidUntil)) === 1 ? 1 : 0;
 }
 
-export function interestDaysBetween(contract, asOf = new Date()) {
+export function interestDaysBetween(contract, asOf = vnNow()) {
   const paidUntil = contract.interestPaidUntil || contract.disbursedDate;
 
   return Math.max(0, daysBetween(new Date(paidUntil), asOf) + interestBonusDays(contract));

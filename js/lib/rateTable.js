@@ -1,4 +1,5 @@
 import { rateIso, rateDayNo, rateActive, rateScheduleDates, rateAfter } from './rateAdjust.js';
+import { vnNow } from './vnTime.js';
 import { escapeHtml, formatVND } from '../utils.js';
 
 export function parseRateText(text) {
@@ -66,7 +67,7 @@ export function rowsAfterDelete(rows, from) {
   return rows.filter((r) => r.from !== from);
 }
 
-export function todayIsoOf(date = new Date()) {
+export function todayIsoOf(date = vnNow()) {
   return rateIso(date);
 }
 
