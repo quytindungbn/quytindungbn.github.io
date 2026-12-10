@@ -4276,6 +4276,19 @@ Kiểm tra: `select jobid, jobname, schedule, active, left(command, 80) as lenh 
 - **Kiểm chứng**: `tests/noteOaPrincipal.test.mjs` (chạy thật `create-account`: nhân viên bị chặn với đúng câu cũ, quản trị toàn quyền gửi được cả gửi thường và chọn ngày tính lãi, nhật ký không ghi thêm dòng nào về giới hạn; kiểm tra đảo: trên mã cũ bài báo lỗi), `tests/noteOaWeb.test.mjs` (`canBypassOaCooldown` theo vai trò; `manualOaState` chặn nhân viên, không chặn quản trị mà vẫn còn số ngày để hiện cảnh báo; mã nguồn nút và cảnh báo đỏ).
 - **Việc cần làm**: deploy lại **`create-account`** (không cần SQL, không cần deploy `send-due-reminders`); tải lại trang web để lấy bản 1.0.87. Muốn mở cho cả nhân viên có quyền Quản lý OA thì báo em.
 
+### 10.177 Lịch sử OA: nội dung tin đã gửi hiện đúng theo 3 mẫu Zalo đã duyệt (chỉ web, bản 1.0.89 — KHÔNG cần SQL, KHÔNG cần deploy)
+
+Chủ quỹ gửi 3 ảnh mẫu đã duyệt (Gần đến hạn, Quá hạn, Báo lãi); cửa sổ "Nội dung tin đã gửi" (Quản lý OA › Lịch sử gửi) dựng lại tin đúng như mẫu, điền các ô dữ liệu đã lưu trong `template_data`.
+
+- **Chữ cố định, thứ tự dòng, dấu câu** nằm trong bảng `TEMPLATES` của `js/lib/zaloMessageView.js`. Báo lãi: tiền ghi "… đ". Gần đến hạn: mọi dòng tiền ghi "… đ.". Quá hạn: "Dư nợ gốc … đ", các dòng tiền còn lại "… đ.". Nút: Báo lãi và Quá hạn là "Thanh toán ngay" + "Liên hệ"; Gần đến hạn là "Thanh toán ngay" + "Liên hệ OA".
+- **Khung chuyển khoản**: Báo lãi có mã QR, số tiền không kèm "đ", ngân hàng in đậm. Gần đến hạn và Quá hạn là khung một dòng, số tiền kèm "đ", dòng "Tài khoản: … - …" và biểu tượng phiếu, không có QR.
+- **Ngân hàng** (`ZALO_BANK`: COOPBANK, 5200000000825012, QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN) là chữ cố định của mẫu Zalo, không lấy từ Cấu hình. Mã QR của Báo lãi do web dựng lại tại máy từ ngân hàng, số tiền và nội dung chuyển khoản của tin (Zalo tự dựng QR của họ, hai mã có thể khác kiểu chấm).
+- **Dữ liệu**: ô trống thì bỏ dòng; thiếu tên khách hoặc số hợp đồng ghi "—"; số tiền có hay không có dấu chấm đều hiện đúng; mọi chữ đều được escape. "Nội dung chuyển khoản" của tin hiện thành dòng chú thích dưới thẻ vì mẫu không hiện dòng này.
+- **Đầu mẫu**: `icons/logo-zns-header.png` cắt từ ảnh mẫu chủ quỹ gửi nên hơi mờ; có file ảnh gốc thì thay đúng tên này là nét hơn.
+- **Không đổi**: tin mẫu "Đến hạn" cũ và tin cũ chưa lưu nội dung giữ thẻ chung như trước.
+- **Kiểm chứng**: `tests/zaloMessageView.test.mjs` thêm 8 bài (chữ cố định từng mẫu, dấu câu, khung và QR, escape, nối vào `zaloOA.js`; kiểm tra đảo: tắt thẻ mẫu thì bài báo lỗi), chụp thật bằng trình duyệt ở 1180px và 390px, không tràn ngang.
+- **Việc cần làm**: tải lại trang web để lấy bản 1.0.89.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

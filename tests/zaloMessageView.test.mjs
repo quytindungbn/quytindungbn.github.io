@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, canStrip } from './helpers/reminderSim.mjs';
 import { createAccountSim } from './helpers/accountSim.mjs';
-import { zaloMoneyText, zaloMessageCard } from '../js/lib/zaloMessageView.js';
+import { zaloMoneyText, zaloNumberText, zaloMessageCard, ZALO_BANK } from '../js/lib/zaloMessageView.js';
+import { zaloTemplateCardHtml } from '../js/lib/zaloMessageHtml.js';
+import { buildVietQrPayload } from '../js/lib/vietQrLocal.js';
 
 const skip = canStrip ? false : 'Cần Node 22.13 trở lên (module.stripTypeScriptTypes)';
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
@@ -165,4 +167,105 @@ test('trang Lịch sử OA: số dư nợ gốc gửi sẵn có dấu chấm (3.
     const card = zaloMessageCard('lai_hang_thang', { TEN_KHACH_HANG: 'NGUYỄN NGA', SO_HDTD: '77/26', SO_DU: value, LAI_SUAT: '10.83% → 10.95%/năm', KY_TINH_LAI: '12/02/26 – 09/12/26 (300 ngày)', LAI_PHAI_TRA: '268000', SO_TIEN_CHUYEN_KHOAN: '268000' });
     assert.deepEqual(card.rows.map((r) => [r.label, r.value]), [['Số dư nợ gốc', '3.000.000 đ'], ['Lãi suất', '10.83% → 10.95%/năm'], ['Kỳ tính lãi', '12/02/26 – 09/12/26 (300 ngày)'], ['Lãi phải trả', '268.000 đ']], value);
   }
+});
+
+const T = {
+  TEN_KHACH_HANG: 'NGUYỄN THANH SƠN', SO_HDTD: '466/26 (khế ước số 1045/26)', NGAY_DAO_HAN: '10/12/2026', SO_NGAY: '0 ngày', SO_DU: '100000000', GOC_PHAI_TRA: '2000000',
+  KY_TINH_LAI: '26/10/2026 – 10/12/2026 (45 ngày)', LAI_PHAI_TRA: '1350000', LAI_TRONG_HAN: '1228000', LAI_QUA_HAN: '122000', SO_TIEN_CHUYEN_KHOAN: '3350000',
+  NOI_DUNG_CHUYEN_KHOAN: 'TRA GOC VA LAI HDTD 466 26 NGUYEN THANH SON', LAI_SUAT: '10.95%/năm',
+};
+const flat = (parts) => parts.map((p) => (p.v !== undefined ? p.v : p.t)).join('');
+const lines = (tpl) => [tpl.title, flat(tpl.intro), ...tpl.rows.map((r) => `${r.label} ${r.value}`), flat(tpl.outro), tpl.buttons.join(' | ')];
+const cardHtml = (kind, data = T) => zaloTemplateCardHtml(zaloMessageCard(kind, data).tpl);
+
+test('Lịch sử OA: mẫu Báo lãi hiện đúng chữ cố định, thứ tự dòng và dấu câu như mẫu Zalo đã duyệt', () => {
+  const tpl = zaloMessageCard('lai_hang_thang', T).tpl;
+  assert.deepEqual(lines(tpl), [
+    'QTDND Bình Nguyên thông báo:',
+    'Kính gửi Quý khách NGUYỄN THANH SƠN, xin thông báo lãi vay của hợp đồng tín dụng số 466/26 (khế ước số 1045/26) như sau:',
+    'Số dư nợ gốc: 100.000.000 đ', 'Lãi suất: 10.95%/năm', 'Kỳ tính lãi: 26/10/2026 – 10/12/2026 (45 ngày)', 'Lãi phải trả: 1.350.000 đ',
+    'Quý khách vui lòng thanh toán lãi đúng hạn. Nếu đã thanh toán, xin Quý khách bỏ qua thông báo này.',
+    'Thanh toán ngay | Liên hệ',
+  ]);
+  assert.deepEqual(tpl.intro.filter((p) => p.v !== undefined).map((p) => p.v), ['NGUYỄN THANH SƠN', '466/26 (khế ước số 1045/26)'], 'tên khách và số hợp đồng in đậm');
+});
+
+test('Lịch sử OA: mẫu Gần đến hạn hiện đúng chữ cố định; tiền kết thúc bằng "đ." và ngày đến hạn in đậm trong lời nhắc', () => {
+  const tpl = zaloMessageCard('gan_den_han', T).tpl;
+  assert.deepEqual(lines(tpl), [
+    'QTDND Bình Nguyên thông báo:',
+    'Kính gửi Quý khách NGUYỄN THANH SƠN, Hợp đồng tín dụng số 466/26 (khế ước số 1045/26) của Quý khách sắp đến hạn:',
+    'Ngày đến hạn: 10/12/2026', 'Thời gian còn lại: 0 ngày', 'Số dư nợ gốc: 100.000.000 đ.', 'Gốc phải trả: 2.000.000 đ.', 'Kỳ tính lãi: 26/10/2026 – 10/12/2026 (45 ngày)',
+    'Số tiền lãi: 1.350.000 đ.', 'Tổng cần thanh toán: 3.350.000 đ.',
+    'Quý khách vui lòng thanh toán gốc và lãi trước ngày 10/12/2026 để hợp đồng không bị chuyển sang nợ quá hạn và không phát sinh lãi quá hạn. Nếu đã thanh toán, xin bỏ qua thông báo này.',
+    'Thanh toán ngay | Liên hệ OA',
+  ]);
+  assert.ok(tpl.outro.some((p) => p.v === '10/12/2026'));
+});
+
+test('Lịch sử OA: mẫu Quá hạn hiện đúng chữ cố định; "Dư nợ gốc" kết thúc "đ", các dòng tiền còn lại "đ."', () => {
+  const tpl = zaloMessageCard('qua_han', T).tpl;
+  assert.deepEqual(lines(tpl), [
+    'QTDND Bình Nguyên thông báo:',
+    'Kính gửi Quý khách NGUYỄN THANH SƠN, Hợp đồng tín dụng số 466/26 (khế ước số 1045/26) hiện ĐÃ QUÁ HẠN thanh toán:',
+    'Ngày đến hạn: 10/12/2026', 'Số ngày quá hạn: 0 ngày', 'Dư nợ gốc: 100.000.000 đ', 'Gốc phải trả: 2.000.000 đ.', 'Kỳ tính lãi: 26/10/2026 – 10/12/2026 (45 ngày)',
+    'Lãi trong hạn: 1.228.000 đ.', 'Lãi quá hạn: 122.000 đ.', 'Tổng cần thanh toán: 3.350.000 đ.',
+    'Khoản vay đã chuyển sang NỢ QUÁ HẠN. Quý khách phải chịu lãi suất quá hạn (bằng 150% lãi suất trong hạn), các khoản phí phạt phát sinh và các biện pháp xử lý theo hợp đồng, điều lệ của Quỹ và quy định của pháp luật. Yêu cầu Quý khách thanh toán NGAY số tiền trên, hoặc liên hệ Quỹ trong hôm nay để được hướng dẫn.',
+    'Thanh toán ngay | Liên hệ',
+  ]);
+});
+
+test('thẻ mẫu: Báo lãi có khung chuyển khoản kèm mã QR (số tiền không "đ"); Gần đến hạn và Quá hạn có khung một dòng (số tiền "đ") và biểu tượng phiếu, không QR', () => {
+  const lai = cardHtml('lai_hang_thang');
+  assert.ok(lai.includes('zt-box is-qr') && lai.includes('class="zt-qr"') && lai.includes('<svg'));
+  assert.ok(lai.includes('<strong>3.350.000</strong>') && !lai.includes('3.350.000đ'));
+  for (const text of ['Số tiền chuyển khoản (VNĐ)', 'Ngân hàng Hợp tác xã Việt Nam (COOPBANK)', 'QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN', '5200000000825012']) assert.ok(lai.includes(text), text);
+  for (const kind of ['gan_den_han', 'qua_han']) {
+    const html = cardHtml(kind);
+    assert.ok(!html.includes('zt-qr') && !html.includes('is-qr'), `${kind}: không có mã QR`);
+    assert.ok(html.includes('<strong>3.350.000đ</strong>') && html.includes('zt-ticket'), kind);
+    assert.ok(html.includes('Tài khoản: 5200000000825012 - QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN') && html.includes('Số tiền chuyển khoản (VNĐ)'), kind);
+  }
+  assert.ok(cardHtml('gan_den_han').includes('>Liên hệ OA<') && cardHtml('qua_han').includes('>Liên hệ<') && !cardHtml('qua_han').includes('Liên hệ OA'));
+  assert.equal((cardHtml('qua_han').match(/zt-btn/g) || []).length, 3, 'hai nút: Thanh toán ngay (chính) và Liên hệ');
+});
+
+test('thẻ mẫu: mã QR dựng cùng ngân hàng, số tài khoản, số tiền và nội dung chuyển khoản của tin', () => {
+  const qr = zaloMessageCard('lai_hang_thang', T).tpl.box.qr;
+  assert.deepEqual(qr, { bin: '970446', accountNo: '5200000000825012', amount: 3350000, content: T.NOI_DUNG_CHUYEN_KHOAN });
+  const payload = buildVietQrPayload(qr);
+  for (const part of ['970446', '5200000000825012', '3350000', 'TRA GOC VA LAI HDTD 466 26 NGUYEN THANH SON']) assert.ok(payload.includes(part), part);
+  assert.deepEqual([ZALO_BANK.name, ZALO_BANK.account, ZALO_BANK.holder], ['Ngân hàng Hợp tác xã Việt Nam (COOPBANK)', '5200000000825012', 'QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN']);
+  assert.equal(zaloMessageCard('qua_han', T).tpl.box.qr, null);
+});
+
+test('thẻ mẫu: ký tự lạ trong tên khách bị escape; thiếu số tiền chuyển khoản thì bỏ khung; ô trống thì bỏ dòng; thiếu tên thì ghi "—"', () => {
+  const evil = cardHtml('lai_hang_thang', { ...T, TEN_KHACH_HANG: '<img src=x onerror=alert(1)>', KY_TINH_LAI: '"><b>' });
+  assert.ok(evil.includes('&lt;img src=x') && !evil.includes('<img src=x') && !evil.includes('"><b>'));
+  const none = cardHtml('qua_han', { ...T, SO_TIEN_CHUYEN_KHOAN: '', LAI_QUA_HAN: '' });
+  assert.ok(!none.includes('zt-box') && !none.includes('Lãi quá hạn') && none.includes('Thanh toán ngay'));
+  assert.ok(cardHtml('gan_den_han', { ...T, TEN_KHACH_HANG: '' }).includes('<b>—</b>'));
+});
+
+test('thẻ mẫu: số tiền kiểu "3.000.000" hay "3000000" đều ra "3.000.000"; mẫu cũ (Đến hạn) và loại lạ không có thẻ mẫu, giữ thẻ chung', () => {
+  assert.equal(zaloNumberText('3000000'), '3.000.000');
+  assert.equal(zaloNumberText('3.000.000'), '3.000.000');
+  assert.equal(zaloNumberText(''), '');
+  for (const value of ['3000000', '3.000.000']) assert.equal(zaloMessageCard('lai_hang_thang', { ...T, SO_DU: value }).tpl.rows[0].value, '3.000.000 đ');
+  assert.equal(zaloMessageCard('den_han', T).tpl, null);
+  assert.equal(zaloMessageCard('khac', T).tpl, null);
+  assert.ok(zaloMessageCard('den_han', T).rows.length > 0, 'thẻ chung vẫn có dòng');
+});
+
+test('web: cửa sổ nội dung tin dùng thẻ mẫu khi có (kèm nội dung chuyển khoản), còn lại dùng thẻ chung; ảnh đầu mẫu và CSS có đủ', () => {
+  const view = read('../js/views/admin/zaloOA.js');
+  assert.ok(view.includes("import { zaloTemplateCardHtml } from '../../lib/zaloMessageHtml.js'"));
+  assert.ok(view.includes('if (card.tpl) return `<div class="zm-phone">${zaloTemplateCardHtml(card.tpl)}</div>'));
+  assert.ok(view.includes('Nội dung chuyển khoản: <b>${escapeHtml(card.pay.content)}</b>'));
+  assert.ok(view.includes('class="zm-card"'), 'thẻ chung cho tin cũ vẫn còn');
+  const logo = readFileSync(new URL('../icons/logo-zns-header.png', import.meta.url));
+  assert.deepEqual([...logo.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'ảnh đầu mẫu là PNG');
+  assert.ok(read('../js/lib/zaloMessageHtml.js').includes("logoSrc = 'icons/logo-zns-header.png'"));
+  const css = read('../css/styles.css');
+  for (const rule of ['.zt {', '.zt-row {', '.zt-box {', '.zt-qr {', '.zt-btn.is-main {', '.zt-logo {']) assert.ok(css.includes(rule), rule);
 });

@@ -12,6 +12,7 @@ import { formatPhoneDisplay } from '../../lib/callHistory.js';
 import { groupSendLogs } from '../../lib/sendLogGroups.js';
 import { logTemplateKind, logKindChip } from '../../lib/zaloLogTemplate.js';
 import { zaloMessageCard } from '../../lib/zaloMessageView.js';
+import { zaloTemplateCardHtml } from '../../lib/zaloMessageHtml.js';
 import { zaloTemplateStatus, joinVi, ZALO_TEMPLATE_PARAMS } from '../../lib/zaloTemplates.js';
 import { describeThonXom, describeDateRange, trailText } from '../../lib/activityLabels.js';
 import { sendDayDecision } from '../../lib/sendDay.js';
@@ -962,6 +963,7 @@ function logRowHtml(it) {
 }
 
 function logMessageCardHtml(card) {
+  if (card.tpl) return `<div class="zm-phone">${zaloTemplateCardHtml(card.tpl)}</div>${card.pay && card.pay.content ? `<p class="zm-note">Nội dung chuyển khoản: <b>${escapeHtml(card.pay.content)}</b></p>` : ''}`;
   const rows = [['Khách hàng', card.name], ['Hợp đồng', card.contract]].filter(([, v]) => v).concat(card.rows.map((r) => [r.label, r.value]));
   return `<div class="zm-phone"><div class="zm-card">
     <img class="zm-logo" src="icons/logo-pcf.png" alt="">
@@ -989,7 +991,7 @@ function logMessageBodyHtml(it) {
       </div>
       ${logErrHtml(recips)}
       ${card
-        ? `${it.allOk ? '' : `<p class="zm-note is-warn">${it.partial ? 'Có người chưa nhận được tin này.' : 'Tin chưa gửi được.'} Nội dung dưới đây là nội dung hệ thống đã định gửi.</p>`}${logMessageCardHtml(card)}<p class="zm-note">Hiển thị theo các ô dữ liệu đã gửi cho Zalo. Lời chào, lời nhắc và nút bấm do mẫu trên Zalo quy định nên không lưu lại.</p>`
+        ? `${it.allOk ? '' : `<p class="zm-note is-warn">${it.partial ? 'Có người chưa nhận được tin này.' : 'Tin chưa gửi được.'} Nội dung dưới đây là nội dung hệ thống đã định gửi.</p>`}${logMessageCardHtml(card)}<p class="zm-note">${card.tpl ? 'Hiển thị đúng mẫu Zalo đã duyệt, điền các ô dữ liệu đã gửi cho Zalo.' : 'Hiển thị theo các ô dữ liệu đã gửi cho Zalo. Lời chào, lời nhắc và nút bấm do mẫu trên Zalo quy định nên không lưu lại.'}</p>`
         : `<div class="zm-none">${icon('info', 'icon-sm')}<span>${first.templateId ? 'Tin này gửi trước khi hệ thống lưu nội dung nên chưa xem lại được. Các tin gửi từ nay về sau sẽ xem lại được đầy đủ.' : 'Hệ thống chưa soạn và gửi tin này (chưa có mẫu tin Zalo) nên không có nội dung.'}</span></div>`}
     </div>`;
 }
