@@ -4289,6 +4289,16 @@ Chủ quỹ gửi 3 ảnh mẫu đã duyệt (Gần đến hạn, Quá hạn, B�
 - **Kiểm chứng**: `tests/zaloMessageView.test.mjs` thêm 8 bài (chữ cố định từng mẫu, dấu câu, khung và QR, escape, nối vào `zaloOA.js`; kiểm tra đảo: tắt thẻ mẫu thì bài báo lỗi), chụp thật bằng trình duyệt ở 1180px và 390px, không tràn ngang.
 - **Việc cần làm**: tải lại trang web để lấy bản 1.0.89.
 
+### 10.178 Thẻ nội dung tin trong Lịch sử OA gọn hơn (chỉ web, bản 1.0.90 — KHÔNG cần SQL, KHÔNG cần deploy)
+
+Chủ quỹ báo thẻ ở mục 10.177 còn to. Thu nhỏ để vừa cửa sổ, vẫn đúng chữ cố định và thứ tự dòng của mẫu.
+
+- **Thẻ**: rộng 296px (trước 340px), chữ 12px (trước 13.5px), khoảng cách dòng, khung chuyển khoản, mã QR và nút nhỏ lại. Với HĐ 466/26 mẫu: Gần đến hạn cao 594px (trước 786px), Quá hạn 664px (trước 876px), Báo lãi 502px (trước 661px).
+- **Khung xám ôm sát thẻ** (`.zm-phone.is-tpl`) thay vì trải hết chiều ngang cửa sổ; cửa sổ "Nội dung tin đã gửi" hẹp lại 400px trên máy tính (trước 480px), điện thoại giữ nguyên toàn chiều ngang.
+- **Hành vi giữ nguyên**: bấm một dòng trong Lịch sử gửi vẫn mở cửa sổ nội dung tin (có nút Xem hợp đồng). Chủ quỹ đã chọn không làm phần rê chuột hiện lịch sử.
+- **Kiểm chứng**: chụp thật cửa sổ bằng trình duyệt ở 1366×768 và 390×844, không tràn ngang; `tests/zaloMessageView.test.mjs` kiểm tra lớp `is-tpl` và các luật CSS.
+- **Việc cần làm**: tải lại trang web để lấy bản 1.0.90.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

@@ -260,12 +260,12 @@ test('thẻ mẫu: số tiền kiểu "3.000.000" hay "3000000" đều ra "3.000
 test('web: cửa sổ nội dung tin dùng thẻ mẫu khi có (kèm nội dung chuyển khoản), còn lại dùng thẻ chung; ảnh đầu mẫu và CSS có đủ', () => {
   const view = read('../js/views/admin/zaloOA.js');
   assert.ok(view.includes("import { zaloTemplateCardHtml } from '../../lib/zaloMessageHtml.js'"));
-  assert.ok(view.includes('if (card.tpl) return `<div class="zm-phone">${zaloTemplateCardHtml(card.tpl)}</div>'));
+  assert.ok(view.includes('if (card.tpl) return `<div class="zm-phone is-tpl">${zaloTemplateCardHtml(card.tpl)}</div>'));
   assert.ok(view.includes('Nội dung chuyển khoản: <b>${escapeHtml(card.pay.content)}</b>'));
   assert.ok(view.includes('class="zm-card"'), 'thẻ chung cho tin cũ vẫn còn');
   const logo = readFileSync(new URL('../icons/logo-zns-header.png', import.meta.url));
   assert.deepEqual([...logo.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'ảnh đầu mẫu là PNG');
   assert.ok(read('../js/lib/zaloMessageHtml.js').includes("logoSrc = 'icons/logo-zns-header.png'"));
   const css = read('../css/styles.css');
-  for (const rule of ['.zt {', '.zt-row {', '.zt-box {', '.zt-qr {', '.zt-btn.is-main {', '.zt-logo {']) assert.ok(css.includes(rule), rule);
+  for (const rule of ['.zt {', '.zt-row {', '.zt-box {', '.zt-qr {', '.zt-btn.is-main {', '.zt-logo {', '.zm-phone.is-tpl {', '.modal-sheet.sheet-zm {']) assert.ok(css.includes(rule), rule);
 });

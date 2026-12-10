@@ -963,7 +963,7 @@ function logRowHtml(it) {
 }
 
 function logMessageCardHtml(card) {
-  if (card.tpl) return `<div class="zm-phone">${zaloTemplateCardHtml(card.tpl)}</div>${card.pay && card.pay.content ? `<p class="zm-note">Nội dung chuyển khoản: <b>${escapeHtml(card.pay.content)}</b></p>` : ''}`;
+  if (card.tpl) return `<div class="zm-phone is-tpl">${zaloTemplateCardHtml(card.tpl)}</div>${card.pay && card.pay.content ? `<p class="zm-note">Nội dung chuyển khoản: <b>${escapeHtml(card.pay.content)}</b></p>` : ''}`;
   const rows = [['Khách hàng', card.name], ['Hợp đồng', card.contract]].filter(([, v]) => v).concat(card.rows.map((r) => [r.label, r.value]));
   return `<div class="zm-phone"><div class="zm-card">
     <img class="zm-logo" src="icons/logo-pcf.png" alt="">
