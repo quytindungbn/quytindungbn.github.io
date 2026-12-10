@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { escapeHtml, formatVND } from '../js/utils.js';
-import { repeatLabel, noteOaEligible, noteState, pillLabel, formatVnDate, dayMonthTile } from '../js/lib/customerNotes.js';
+import { repeatLabel, noteOaEligible, noteState, pillLabel, formatVnDate, dayMonthTile, isoOf } from '../js/lib/customerNotes.js';
+import { vnWall } from '../js/lib/vnTime.js';
 import { colorFor, initials } from '../js/utils.js';
 
 // state.js nạp thư viện Supabase từ trình duyệt: giả lập, ghi lại mọi lệnh ghi vào bảng customer_notes
@@ -128,8 +129,8 @@ const { oaBlockHtml } = new Function('ic', 'noteOaEligible', 'formatVND', `${sli
 const { chipsHtml } = new Function('ic', 'repeatLabel', 'escapeHtml', 'contractCodeOf', 'noteOaEligible', `${slice('function oaChipHtml', 'function amountHtml')}\nreturn { chipsHtml };`)(ic, repeatLabel, escapeHtml, () => '465/26', noteOaEligible);
 // danh sách "Nhắc việc đến hạn" (ngoài trang chủ): chạy mã thật của dueRowHtml với hàm thật của thư viện
 const tileHtml = (note) => { const t = note.remindOn ? dayMonthTile(note.remindOn) : null; return t ? `<div class="nt-date"><span>${t.month}</span><b>${t.day}</b></div>` : ''; };
-const { dueRowHtml } = new Function('ic', 'repeatLabel', 'escapeHtml', 'contractCodeOf', 'noteOaEligible', 'noteState', 'tileHtml', 'pillLabel', 'formatVND', 'colorFor', 'initials', 'formatVnDate', 'actionsHtml',
-  `${slice('function oaChipHtml', 'function amountHtml')}\n${slice('function dueRowHtml', 'function dueBodyHtml')}\nreturn { dueRowHtml };`)(ic, repeatLabel, escapeHtml, () => '466/26', noteOaEligible, noteState, tileHtml, pillLabel, formatVND, colorFor, initials, formatVnDate, () => '');
+const { dueRowHtml } = new Function('ic', 'repeatLabel', 'escapeHtml', 'contractCodeOf', 'noteOaEligible', 'noteState', 'tileHtml', 'pillLabel', 'formatVND', 'colorFor', 'initials', 'formatVnDate', 'actionsHtml', 'isoOf', 'vnWall',
+  `${slice('function oaChipHtml', 'function amountHtml')}\n${slice('function dueRowHtml', 'function dueBodyHtml')}\nreturn { dueRowHtml };`)(ic, repeatLabel, escapeHtml, () => '466/26', noteOaEligible, noteState, tileHtml, pillLabel, formatVND, colorFor, initials, formatVnDate, () => '', isoOf, vnWall);
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('ô tích: tiêu đề "Gửi Zalo OA kèm số gốc cần thu" và trong ô chỉ ghi "Gốc phải trả: <số tiền> + Số tiền lãi" (đã bỏ câu "Khi hệ thống tự gửi…")', () => {

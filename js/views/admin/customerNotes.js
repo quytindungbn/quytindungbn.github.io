@@ -108,7 +108,7 @@ function noteRowHtml(note, today, ui) {
   const code = contractCodeOf(note);
   const sub = [code && `HĐ ${code}`, note.amount ? formatCompact(note.amount) : ''].filter(Boolean).join(' · ');
   const detail = open
-    ? `<div class="nq-x">${chipsHtml(note)}${amountHtml(note)}${byHtml(note.createdByName, `${note.createdByName || 'Quản trị viên'} · tạo ${formatVnDate(String(note.createdAt || '').slice(0, 10))}`)}${actionsHtml(note, ui)}</div>`
+    ? `<div class="nq-x">${chipsHtml(note)}${amountHtml(note)}${byHtml(note.createdByName, `${note.createdByName || 'Quản trị viên'} · tạo ${formatVnDate(isoOf(vnWall(note.createdAt)))}`)}${actionsHtml(note, ui)}</div>`
     : '';
   return `<div class="nq-r is-${st}${open ? ' is-open' : ''}" data-nt-row="${note.id}" role="button" tabindex="0" aria-expanded="${open}">
     ${tileHtml(note)}
@@ -260,7 +260,7 @@ function dueRowHtml(note, today, ui) {
     ${tileHtml(note)}
     <div class="nv-m"><div class="nv-n">${escapeHtml(note.text)}<span class="nt-pill">${pillLabel(note, today)}</span></div>${chips}</div>
     <div class="nv-a">${note.amount ? `<b>${formatVND(note.amount)}</b><span>${note.kind === 'monthly' ? 'Cần thu' : 'Hẹn trả'}</span>` : ''}</div>
-    <div class="nv-b"><div class="nv-w"><i style="background:${colorFor(note.createdByName || '?')}">${escapeHtml(initials(note.createdByName))}</i><div>${escapeHtml(note.createdByName || 'Quản trị viên')}<small>tạo ${formatVnDate(String(note.createdAt || '').slice(0, 10))}</small></div></div>${actionsHtml(note, ui)}</div>
+    <div class="nv-b"><div class="nv-w"><i style="background:${colorFor(note.createdByName || '?')}">${escapeHtml(initials(note.createdByName))}</i><div>${escapeHtml(note.createdByName || 'Quản trị viên')}<small>tạo ${formatVnDate(isoOf(vnWall(note.createdAt)))}</small></div></div>${actionsHtml(note, ui)}</div>
   </div>`;
 }
 

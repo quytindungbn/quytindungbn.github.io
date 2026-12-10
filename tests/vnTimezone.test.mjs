@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSim, canStrip } from './helpers/reminderSim.mjs';
 import { createAccountSim } from './helpers/accountSim.mjs';
+import { vnWall, vnNow, vnTodayIso } from '../js/lib/vnTime.js';
+import { formatDateTime } from '../js/utils.js';
 
 const skip = canStrip ? false : 'Cần Node 22.13 trở lên (module.stripTypeScriptTypes)';
 const ORG = { zalo_template_interest_id: 'T_LAI', zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA', zalo_template_due_id: null, zalo_near_due_days: 15 };
@@ -98,4 +100,30 @@ test('mã nguồn: hai hàm không còn lấy ngày từ đồng hồ máy chủ
   assert.match(reminders, /function vnDayStart\(at: Date\): Date \{\s*const v = new Date\(at\.getTime\(\) \+ VN_OFFSET_MS\);\s*return new Date\(Date\.UTC\(v\.getUTCFullYear\(\), v\.getUTCMonth\(\), v\.getUTCDate\(\)\) - VN_OFFSET_MS\);\s*\}/);
   assert.ok(reminders.includes('const today = vnToday(now);'));
   assert.ok(account.includes('const now = vnToday(new Date());'));
+});
+
+// ───────── web ─────────
+test('web: vnWall / vnNow / formatDateTime ra giờ Việt Nam ở mọi múi giờ của máy (06:43 ngày 10/12 giờ Việt Nam = 23:43 ngày 09/12 UTC)', () => {
+  const tz0 = process.env.TZ;
+  try {
+    for (const tz of ['Asia/Ho_Chi_Minh', 'America/New_York', 'Asia/Tokyo', 'UTC', 'Pacific/Auckland']) {
+      process.env.TZ = tz;
+      const w = vnWall('2026-12-09T23:43:00Z');
+      assert.deepEqual([w.getFullYear(), w.getMonth() + 1, w.getDate(), w.getHours(), w.getMinutes()], [2026, 12, 10, 6, 43], tz);
+      assert.equal(formatDateTime('2026-12-09T23:43:00Z'), '06:43 10/12/2026', tz);
+      mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-09T23:43:00Z') });
+      try {
+        const n = vnNow();
+        assert.deepEqual([vnTodayIso(), n.getDate(), n.getHours()], ['2026-12-10', 10, 6], tz);
+      } finally { mock.timers.reset(); }
+    }
+  } finally { process.env.TZ = tz0; }
+});
+
+test('mã nguồn web: ngày "tạo" của ghi chú và "Đã gửi Zalo … gần nhất ngày" đổi thời điểm sang ngày Việt Nam (không cắt chuỗi UTC)', () => {
+  const notes = readFileSync(new URL('../js/views/admin/customerNotes.js', import.meta.url), 'utf8');
+  const customers = readFileSync(new URL('../js/views/admin/customers.js', import.meta.url), 'utf8');
+  assert.equal((notes.match(/formatVnDate\(isoOf\(vnWall\(note\.createdAt\)\)\)/g) || []).length, 2);
+  assert.ok(!/createdAt \|\| ''\)\.slice\(0, 10\)/.test(notes));
+  assert.ok(customers.includes('gần nhất ngày <strong>${formatDate(vnWall(lastZaloSend.sentAt))}</strong>'));
 });
