@@ -6,7 +6,8 @@ import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { escapeHtml, formatVND } from '../js/utils.js';
 import { repeatLabel, noteOaEligible, noteState, pillLabel, formatVnDate, dayMonthTile, isoOf } from '../js/lib/customerNotes.js';
-import { vnWall } from '../js/lib/vnTime.js';
+import { vnWall, vnNow } from '../js/lib/vnTime.js';
+import { daysBetween } from '../js/utils.js';
 import { colorFor, initials } from '../js/utils.js';
 
 // state.js nạp thư viện Supabase từ trình duyệt: giả lập, ghi lại mọi lệnh ghi vào bảng customer_notes
@@ -237,4 +238,40 @@ test('ghi chú hàng tháng đã lưu với ngày bị cách cũ đẩy sang th�
   keep({ kind: 'date', monthlyDay: null, remindOn: '2027-01-10' });
   res = await S.saveNote({ ...DRAFT, kind: 'date', date: '2027-01-10' }, 'n1');
   assert.equal(last().payload.remind_on, '2027-01-10', 'ngày cụ thể giữ nguyên');
+});
+
+// ───────── giới hạn 5 ngày gửi Zalo OA tay: chỉ quản trị toàn quyền được bỏ qua (docs mục 10.176) ─────────
+const customersSrc = readFileSync(new URL('../js/views/admin/customers.js', import.meta.url), 'utf8');
+const oaStateOf = (bypass, sentAt) => new Function('S', 'manualOaSentAt', 'daysBetween', 'vnWall', 'vnNow',
+  `${customersSrc.slice(customersSrc.indexOf('function manualOaState'), customersSrc.indexOf('async function sendManualOa'))}\nreturn manualOaState;`)(
+  { isZaloCustomer: () => true, lastSuccessfulZaloSend: () => (sentAt ? { sentAt, triggeredBy: 'manual' } : null), canBypassOaCooldown: () => bypass }, new Map(), daysBetween, vnWall, vnNow);
+
+test('canBypassOaCooldown: chỉ tài khoản quản trị toàn quyền; nhân viên và khách thì không', () => {
+  const st = S.getState();
+  const [admins0, session0] = [st.admins, st.session];
+  try {
+    assert.equal(S.canBypassOaCooldown(), true);
+    st.admins = [{ id: 'a1', name: 'Nhân viên', role: 'staff', allowedThon: ['Thôn 1'], allowedXom: [] }];
+    assert.equal(S.canBypassOaCooldown(), false);
+    st.admins = admins0; st.session = { id: 'c1', role: 'customer' };
+    assert.equal(S.canBypassOaCooldown(), false);
+  } finally { st.admins = admins0; st.session = session0; }
+});
+
+test('màn hình hợp đồng: còn 5 ngày giới hạn thì nhân viên bị chặn (blocked), quản trị toàn quyền không bị chặn nhưng vẫn có số ngày còn lại để hiện cảnh báo đỏ', (t) => {
+  mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T01:00:00Z') }); // 8h sáng 10/12 giờ Việt Nam
+  t.after(() => mock.timers.reset());
+  const sent = '2026-12-09T23:43:00Z'; // 06:43 ngày 10/12 giờ Việt Nam
+  assert.deepEqual([oaStateOf(false, sent)({ id: 'k', customerId: 'c1' })].map((x) => [x.cooldownDaysLeft, x.blocked]), [[5, true]]);
+  assert.deepEqual([oaStateOf(true, sent)({ id: 'k', customerId: 'c1' })].map((x) => [x.cooldownDaysLeft, x.blocked]), [[5, false]]);
+  assert.deepEqual([oaStateOf(false, '2026-12-05T01:00:00Z')({ id: 'k', customerId: 'c1' })].map((x) => [x.cooldownDaysLeft, x.blocked]), [[0, false]], 'đủ 5 ngày');
+  assert.deepEqual([oaStateOf(false, null)({ id: 'k', customerId: 'c1' })].map((x) => [x.cooldownDaysLeft, x.blocked]), [[0, false]], 'chưa gửi lần nào');
+});
+
+test('mã nguồn màn hình hợp đồng: nút gửi chỉ tắt khi bị chặn (blocked); dòng cảnh báo đỏ vẫn hiện theo số ngày còn lại', () => {
+  assert.ok(customersSrc.includes("id=\"btn-zalo-manual-ct\" ${!inZaloList || zaloBlocked ? 'disabled' : ''}"));
+  assert.ok(customersSrc.includes("${!oa.inZaloList || oa.blocked || manualOaSending.has(ct.id) ? 'disabled' : ''}"));
+  assert.equal((customersSrc.match(/!st\.inZaloList \|\| st\.blocked/g) || []).length, 2);
+  assert.ok(!/cooldownDaysLeft > 0 \? 'disabled'|CooldownDaysLeft > 0 \? 'disabled'|\|\| st\.cooldownDaysLeft > 0/.test(customersSrc), 'không còn tắt nút theo số ngày còn lại');
+  assert.match(customersSrc, /if \(zaloCooldownDaysLeft > 0\) \{\s*return `<div class="field-hint text-danger">/, 'cảnh báo đỏ giữ nguyên');
 });

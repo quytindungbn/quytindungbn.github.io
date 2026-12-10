@@ -214,6 +214,12 @@ export function canEditRates() {
   return !!session && session.role === 'admin' && isSuperAdmin(session.id);
 }
 
+// Gửi Zalo OA bằng tay khi chưa đủ 5 ngày: chỉ quản trị toàn quyền (vẫn hiện cảnh báo đỏ, docs mục 10.176).
+export function canBypassOaCooldown() {
+  const session = state && state.session;
+  return !!session && session.role === 'admin' && isSuperAdmin(session.id);
+}
+
 // Ô tích "Không tính quá hạn": mọi tài khoản quản trị (toàn quyền và nhân viên) bấm được; khách hàng thì không.
 export function canToggleNoOverdue() {
   const session = state && state.session;

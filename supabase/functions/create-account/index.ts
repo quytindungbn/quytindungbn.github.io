@@ -2492,10 +2492,14 @@ Deno.serve(async (req) => {
       }
 
       const lastLog = lastLogRes.data;
+      let bypassNote = '';
       if (lastLog?.sent_at) {
         const daysSinceLast = daysBetweenZalo(vnToday(new Date(lastLog.sent_at)), today);
         if (daysSinceLast < 5) {
-          return json({ ok: false, reason: `Hợp đồng này đã gửi Zalo gần nhất vào ngày ${formatDateVNZalo(lastLog.sent_at)} — phải đợi đủ 5 ngày mới gửi lại được (còn ${5 - daysSinceLast} ngày nữa).` });
+          if (caller.role !== 'super') {
+            return json({ ok: false, reason: `Hợp đồng này đã gửi Zalo gần nhất vào ngày ${formatDateVNZalo(lastLog.sent_at)} — phải đợi đủ 5 ngày mới gửi lại được (còn ${5 - daysSinceLast} ngày nữa).` });
+          }
+          bypassNote = `, gửi lại khi chưa đủ 5 ngày (quản trị toàn quyền; lần gửi trước ngày ${formatDateVNZalo(lastLog.sent_at)})`;
         }
       }
 
@@ -2561,7 +2565,7 @@ Deno.serve(async (req) => {
       if (result.ok) {
         const sentWho = recipients.filter((_, i) => results[i].ok).map((r) => (r.who === 'co' ? 'người cùng vay' : 'người vay'));
         logActivity(caller.id, caller.name || caller.username, caller.username, 'send-zalo-manual',
-          `Gửi tay Zalo OA (mẫu **${picked.label}**${picked.note ? ', gốc theo ghi chú' : ''}) cho khách hàng "**${customer.name || contractId}**"${recipients.length > 1 || recipients[0].who === 'co' ? ` — tới ${sentWho.join(' và ')}` : ''}${asOfText ? `, tính lãi đến **${formatDateVNZalo(asOfText)}**` : ''}`)
+          `Gửi tay Zalo OA (mẫu **${picked.label}**${picked.note ? ', gốc theo ghi chú' : ''}) cho khách hàng "**${customer.name || contractId}**"${recipients.length > 1 || recipients[0].who === 'co' ? ` — tới ${sentWho.join(' và ')}` : ''}${asOfText ? `, tính lãi đến **${formatDateVNZalo(asOfText)}**` : ''}${bypassNote}`)
           .catch((e) => console.error('Lỗi ghi activity_log (send-zalo-manual):', e));
       }
       if (!result.ok) return json({ ok: false, reason: result.reason });

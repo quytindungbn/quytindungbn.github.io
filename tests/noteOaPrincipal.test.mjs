@@ -184,7 +184,7 @@ test('gửi tự động: ô Kỳ tính lãi quá ngắn vẫn tự rút gọn n
 });
 
 // ───────── gửi tay (create-account) giống gửi tự động ─────────
-async function manualRun(t, { notes = [NOTE], contract = {}, org = {}, fail = null, asOf = null, now = NOW, prior = null } = {}) {
+async function manualRun(t, { notes = [NOTE], contract = {}, org = {}, fail = null, asOf = null, now = NOW, prior = null, adminId = 'a_super' } = {}) {
   mock.timers.reset();
   mock.timers.enable({ apis: ['Date'], now: new Date(now) });
   const sim = await createAccountSim({ env: { ZALO_APP_ID: 'app', ZALO_SECRET_KEY: 'sec' } });
@@ -200,14 +200,15 @@ async function manualRun(t, { notes = [NOTE], contract = {}, org = {}, fail = nu
   };
   t.after(() => { globalThis.fetch = realFetch; sim.teardown(); mock.timers.reset(); });
   Object.assign(sim.tables.orgs[0], ORG, org);
+  sim.tables.admins.find((a) => a.id === 'a_staff').can_manage_zalo_oa = true;
   sim.tables.zalo_oa_tokens = [{ id: 'default', access_token: 'AT', refresh_token: 'RT', updated_at: new Date().toISOString() }];
-  sim.addCustomer({ id: 'c1', name: 'Nguyễn Văn A', phone: '0910000001' });
+  sim.addCustomer({ id: 'c1', name: 'Nguyễn Văn A', phone: '0910000001', thon: 'Thôn 1' });
   sim.tables.zalo_customers.push({ customer_id: 'c1' });
   sim.addContract({ ...CONTRACT, ...contract });
   for (const n of notes) sim.tables.customer_notes.push({ ...n });
   if (prior) sim.tables.zalo_send_log.push({ ...prior });
   if (fail) sim.failure = fail;
-  const res = await sim.call(asOf ? { type: 'send-zalo-manual-asof', contractId: CONTRACT.id, asOf } : { type: 'send-zalo-manual', contractId: CONTRACT.id });
+  const res = await sim.call(asOf ? { type: 'send-zalo-manual-asof', contractId: CONTRACT.id, asOf } : { type: 'send-zalo-manual', contractId: CONTRACT.id }, adminId);
   return { sim, res, calls, log: sim.tables.zalo_send_log, activity: sim.tables.activity_log };
 }
 
@@ -296,13 +297,30 @@ test('gửi tay: hợp đồng thường (không ghi chú) lúc 6h43 sáng giờ
 
 test('gửi tay: giới hạn 5 ngày giữa hai lần gửi và ngày ghi trong thông báo tính theo ngày Việt Nam (gửi 6h43 ngày 10/12 giờ Việt Nam, lưu 23:43 UTC ngày 09/12)', { skip }, async (t) => {
   const prior = { contract_id: 'k465', status: 'success', sent_at: '2026-12-09T23:43:00Z', triggered_by: 'manual', kind: 'gan_den_han' };
-  const tooSoon = await manualRun(t, { now: '2026-12-14T01:00:00Z', prior }); // 8h sáng 14/12: mới 4 ngày kể từ 10/12
+  const tooSoon = await manualRun(t, { now: '2026-12-14T01:00:00Z', prior, adminId: 'a_staff' }); // 8h sáng 14/12: mới 4 ngày kể từ 10/12 (nhân viên bị chặn)
   assert.equal(tooSoon.res.body.ok, false);
   assert.match(tooSoon.res.body.reason, /vào ngày 10\/12\/2026/);
   assert.match(tooSoon.res.body.reason, /còn 1 ngày nữa/);
   assert.equal(tooSoon.calls.length, 0);
   const enough = await manualRun(t, { now: '2026-12-15T01:00:00Z', prior }); // 8h sáng 15/12: đủ 5 ngày
   assert.equal(enough.res.body.ok, true, JSON.stringify(enough.res.body));
+});
+
+test('gửi tay khi chưa đủ 5 ngày: quản trị toàn quyền vẫn gửi được và nhật ký ghi rõ; nhân viên bị chặn như cũ; đủ 5 ngày thì nhật ký không ghi thêm', { skip }, async (t) => {
+  const prior = { contract_id: 'k465', status: 'success', sent_at: '2026-12-08T03:00:00Z', triggered_by: 'manual', kind: 'gan_den_han' }; // 08/12, hôm nay 09/12
+  const staff = await manualRun(t, { prior, adminId: 'a_staff' });
+  assert.equal(staff.res.body.ok, false);
+  assert.match(staff.res.body.reason, /vào ngày 08\/12\/2026 — phải đợi đủ 5 ngày mới gửi lại được \(còn 4 ngày nữa\)/);
+  assert.equal(staff.calls.length, 0);
+  const admin = await manualRun(t, { prior });
+  assert.equal(admin.res.body.ok, true, JSON.stringify(admin.res.body));
+  assert.equal(admin.calls.length, 1);
+  assert.match(admin.activity.at(-1).description, /gửi lại khi chưa đủ 5 ngày \(quản trị toàn quyền; lần gửi trước ngày 08\/12\/2026\)/);
+  const asOf = await manualRun(t, { prior, asOf: '2026-12-12' });
+  assert.equal(asOf.res.body.ok, true, 'chọn ngày tính lãi cũng được');
+  const enough = await manualRun(t, { prior: { ...prior, sent_at: '2026-12-03T03:00:00Z' } });
+  assert.equal(enough.res.body.ok, true);
+  assert.ok(!/gửi lại khi chưa đủ 5 ngày/.test(enough.activity.at(-1).description));
 });
 
 test('mã nguồn: toàn bộ khối gửi tay lấy "hôm nay" từ vnToday(now); không còn tính ngày từ đồng hồ máy chủ; định dạng ngày đổi thời điểm sang ngày Việt Nam', () => {

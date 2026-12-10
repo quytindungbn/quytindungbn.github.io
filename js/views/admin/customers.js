@@ -1458,7 +1458,7 @@ function contractLedgerRow(ct, canManageZalo) {
       ? statusBadge({ badge: 'badge-yellow', label: `Gần đến hạn ${info.days} ngày` })
       : statusBadge({ badge: 'badge-green', label: 'Trong hạn' });
   const oa = canManageZalo ? manualOaState(ct) : null;
-  const oaReason = oa && (!oa.inZaloList ? 'Khách chưa có trong Danh sách OA' : oa.cooldownDaysLeft > 0 ? `Còn ${oa.cooldownDaysLeft} ngày nữa mới gửi lại được` : manualOaSending.has(ct.id) ? 'Đang gửi OA' : 'Gửi OA cho hợp đồng này');
+  const oaReason = oa && (!oa.inZaloList ? 'Khách chưa có trong Danh sách OA' : oa.cooldownDaysLeft > 0 ? (oa.blocked ? `Còn ${oa.cooldownDaysLeft} ngày nữa mới gửi lại được` : `Đã gửi gần đây (còn ${oa.cooldownDaysLeft} ngày trong giới hạn 5 ngày), quản trị vẫn gửi được`) : manualOaSending.has(ct.id) ? 'Đang gửi OA' : 'Gửi OA cho hợp đồng này');
   return `
     <div class="customer-ledger-contract ${info.level === 'qua_han' ? 'is-overdue' : info.level === 'gan_den_han' ? 'is-near' : ''}">
       <button type="button" class="customer-ledger-contract-main" data-view-contract="${ct.id}" data-customer-id="${ct.customerId}" aria-label="Xem hợp đồng ${escapeHtml(ct.code)}">
@@ -1470,7 +1470,7 @@ function contractLedgerRow(ct, canManageZalo) {
         <span class="customer-ledger-days"><strong>${interestDays}</strong> ngày</span>
         <span class="customer-ledger-interest">${formatVND(interest)}</span>
       </button>
-      ${oa && ct.oaEnabled === false ? '<span class="customer-ledger-oa customer-ledger-oa-gap" aria-hidden="true"></span>' : oa ? `<button type="button" class="btn btn-outline btn-sm customer-ledger-oa" data-send-oa="${ct.id}" title="${escapeHtml(oaReason)}" aria-label="Gửi OA cho hợp đồng ${escapeHtml(ct.code)}" ${!oa.inZaloList || oa.cooldownDaysLeft > 0 || manualOaSending.has(ct.id) ? 'disabled' : ''}>${icon('send', 'icon-sm')}<span>Gửi OA</span></button>` : ''}
+      ${oa && ct.oaEnabled === false ? '<span class="customer-ledger-oa customer-ledger-oa-gap" aria-hidden="true"></span>' : oa ? `<button type="button" class="btn btn-outline btn-sm customer-ledger-oa" data-send-oa="${ct.id}" title="${escapeHtml(oaReason)}" aria-label="Gửi OA cho hợp đồng ${escapeHtml(ct.code)}" ${!oa.inZaloList || oa.blocked || manualOaSending.has(ct.id) ? 'disabled' : ''}>${icon('send', 'icon-sm')}<span>Gửi OA</span></button>` : ''}
     </div>`;
 }
 
@@ -1530,7 +1530,8 @@ function manualOaState(contract) {
   const lastZaloSend = recentSentAt && (!lastServerSend || new Date(recentSentAt) > new Date(lastServerSend.sentAt))
     ? { sentAt: recentSentAt, triggeredBy: 'manual' } : lastServerSend;
   const daysSince = lastZaloSend ? daysBetween(vnWall(lastZaloSend.sentAt), vnNow()) : null;
-  return { inZaloList, lastZaloSend, cooldownDaysLeft: daysSince === null ? 0 : Math.max(0, 5 - daysSince) };
+  const cooldownDaysLeft = daysSince === null ? 0 : Math.max(0, 5 - daysSince);
+  return { inZaloList, lastZaloSend, cooldownDaysLeft, blocked: cooldownDaysLeft > 0 && !S.canBypassOaCooldown() };
 }
 
 async function sendManualOa(contractId, button, onSuccess, asOf = null) {
@@ -1659,7 +1660,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
   const session = S.getSession();
   const canManageZalo = S.canManageZaloOA(session.id);
 
-  const { inZaloList, lastZaloSend, cooldownDaysLeft: zaloCooldownDaysLeft } = manualOaState(contract);
+  const { inZaloList, lastZaloSend, cooldownDaysLeft: zaloCooldownDaysLeft, blocked: zaloBlocked } = manualOaState(contract);
 
   const org = S.getOrg();
   const hasBank = canPay && org.bankBin && org.bankAccountNo;
@@ -1698,7 +1699,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
   const actBtns = [
     customer && customer.phone && canPay ? `<a href="${buildSmsLink(customer, contract)}" id="btn-sms-ct" class="cv-act">${icon('message')}<span>Nhắn SMS cho khách</span></a>` : '',
     customer && canPay ? `<button type="button" class="cv-act" id="btn-noti-app-ct">${icon('bell')}<span>Thông báo qua ứng dụng</span></button>` : '',
-    zaloShown ? `<button type="button" class="cv-act" id="btn-zalo-manual-ct" ${!inZaloList || zaloCooldownDaysLeft > 0 ? 'disabled' : ''}>${icon('send')}<span>Gửi tin Zalo OA ngay</span></button>` : '',
+    zaloShown ? `<button type="button" class="cv-act" id="btn-zalo-manual-ct" ${!inZaloList || zaloBlocked ? 'disabled' : ''}>${icon('send')}<span>Gửi tin Zalo OA ngay</span></button>` : '',
   ].filter(Boolean);
   const oaPickHtml = canManageZalo && canPay && contract.oaEnabled !== false ? contractOaPickHtml(contract) : '';
   const autoQuick = canPay ? S.peekZaloAutoSendStatus(contract.id) : null;
@@ -2123,7 +2124,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
         oaSlot.innerHTML = contractOaBtnHtml(S.isZaloCustomer(customerId), S.oaAddBlockReason(customerId));
         const st = manualOaState(contract);
         if (zaloHintWrap) zaloHintWrap.innerHTML = zaloHintHtml(st.inZaloList, st.cooldownDaysLeft, st.lastZaloSend);
-        if (zaloManualBtn && !manualOaSending.has(contract.id)) zaloManualBtn.disabled = !st.inZaloList || st.cooldownDaysLeft > 0;
+        if (zaloManualBtn && !manualOaSending.has(contract.id)) zaloManualBtn.disabled = !st.inZaloList || st.blocked;
         const autoEl = sheet.querySelector('#zalo-auto-status-ct');
         if (autoEl) autoEl.innerHTML = zaloAutoStatusHtml({ enabled: false, intervalMonths: null });
         bindOaSlot();
@@ -2147,7 +2148,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
         const st = manualOaState(contract);
         zaloHintWrap.innerHTML = zaloHintHtml(st.inZaloList, st.cooldownDaysLeft, st.lastZaloSend);
         const btn = sheet.querySelector('#btn-zalo-manual-ct');
-        if (btn && !manualOaSending.has(contract.id)) btn.disabled = !st.inZaloList || st.cooldownDaysLeft > 0;
+        if (btn && !manualOaSending.has(contract.id)) btn.disabled = !st.inZaloList || st.blocked;
       });
 
       if (zaloManualBtn) zaloManualBtn.addEventListener('click', () => sendManualOa(contract.id, zaloManualBtn, (sentAt) => {
