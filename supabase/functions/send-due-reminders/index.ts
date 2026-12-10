@@ -1069,6 +1069,7 @@ function formatVNDZaloTemplate(n: number): string {
 const ZALO_DEFAULT_NEAR_DAYS = 15;
 const ZALO_DEFAULT_HDTD_MAX = 30;
 const ZALO_PERIOD_MAX = 100;
+const ZALO_PERIOD_MAX_INTEREST = 200;
 const ZALO_OVERDUE_FACTOR = 1.5;
 
 function zaloText(value: unknown): string {
@@ -1095,18 +1096,34 @@ function zaloViDate(iso: string): string {
   return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 }
 
-function zaloRateText(segments: { days: number; rate: number }[], rateNow: unknown): string {
-  const rates = segments.length ? segments.map((s) => zaloRateNumber(s.rate)) : [zaloRateNumber(rateNow)];
-  return `${rates.join('% → ')}%/năm`;
+function zaloAddDays(iso: string, days: number): string {
+  const time = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isFinite(time) ? new Date(time + days * 86400000).toISOString().slice(0, 10) : '';
 }
 
-function zaloPeriodText(paidUntilIso: string, asOfIso: string, segments: { days: number; rate: number }[]): string {
+// Đổi lãi trong kỳ: ghi các mức theo thứ tự, mức mới kèm "(từ ngày …)" là ngày đầu tiên áp mức đó (hôm sau mốc điều chỉnh).
+function zaloRateText(segments: { days: number; rate: number }[], rateNow: unknown, paidUntilIso = ''): string {
+  if (!segments.length) return `${zaloRateNumber(rateNow)}%/năm`;
+  const steps: { rate: string; before: number }[] = [];
+  let before = 0;
+  for (const s of segments) {
+    const rate = zaloRateNumber(s.rate);
+    if (!steps.length || steps[steps.length - 1].rate !== rate) steps.push({ rate, before });
+    before += s.days;
+  }
+  return steps.map((step, i) => {
+    const from = i > 0 && /^\d{4}-\d{2}-\d{2}$/.test(paidUntilIso) ? zaloAddDays(paidUntilIso, step.before + 1) : '';
+    return `${step.rate}%${i === steps.length - 1 ? '/năm' : ''}${from ? ` (từ ${zaloViDate(from)})` : ''}`;
+  }).join(' → ');
+}
+
+function zaloPeriodText(paidUntilIso: string, asOfIso: string, segments: { days: number; rate: number }[], max = ZALO_PERIOD_MAX): string {
   const days = segments.reduce((sum, s) => sum + s.days, 0);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paidUntilIso) || !/^\d{4}-\d{2}-\d{2}$/.test(asOfIso)) return `${days} ngày`;
   const base = `${zaloViDate(paidUntilIso)} – ${zaloViDate(asOfIso)} (${days} ngày)`;
   if (segments.length < 2) return base;
   const text = `${base}: ${segments.map((s) => `${s.days} ngày × ${zaloRateNumber(s.rate)}%`).join(' + ')}`;
-  return text.length <= ZALO_PERIOD_MAX ? text : base;
+  return text.length <= max ? text : base;
 }
 
 function zaloPickTemplate(daysLeft: number, org: any): { kind: string; logKind: string; templateId: string | null; label: string; due: boolean; lateInterest: boolean } {
@@ -1197,8 +1214,8 @@ function zaloExtraData(input: {
   const data: Record<string, string> = {
     SO_HDTD: zaloContractNumber(input.code, input.agreementCode, max),
     SO_KHE_UOC: zaloText(input.agreementCode) || zaloText(input.code),
-    LAI_SUAT: zaloRateText(input.parts.segments, input.rateNow),
-    KY_TINH_LAI: zaloPeriodText(input.paidUntilIso, input.asOfIso, input.parts.segments),
+    LAI_SUAT: zaloRateText(input.parts.segments, input.rateNow, input.paidUntilIso),
+    KY_TINH_LAI: zaloPeriodText(input.paidUntilIso, input.asOfIso, input.parts.segments, input.due ? ZALO_PERIOD_MAX : ZALO_PERIOD_MAX_INTEREST),
     LAI_TRONG_HAN: String(Math.round(input.parts.inTermInterest)),
     LAI_QUA_HAN: String(Math.round(input.parts.overdueInterest)),
   };
@@ -1218,6 +1235,7 @@ const ZALO_SHRINK_STEPS: Record<string, ((value: string) => string)[]> = {
     (v) => { const i = v.indexOf(' (khế ước số'); return i > 0 ? v.slice(0, i) : v; },
   ],
   LAI_SUAT: [
+    (v) => v.replace(/ \(từ \d{2}\/\d{2}\/\d{4}\)/g, ''),
     (v) => { const i = v.lastIndexOf('→'); return i >= 0 ? v.slice(i + 1).trim() : v; },
   ],
 };
@@ -1232,8 +1250,8 @@ function zaloFitValue(name: string, value: unknown, level: number): string {
 // Ô số dư nợ gốc gửi sẵn dạng 3.000.000: ô loại chữ của Zalo hiện đúng như gửi. Ô loại số/tiền của Zalo tự chấm nghìn và chỉ nhận chữ số
 // nên sẽ từ chối: khi đó gửi lại chữ số thuần (bậc 1) và nhớ bậc đó cho mẫu này, nhưng chỉ nhớ khi gửi lại được.
 const ZALO_DOTTED_KEYS = ['SO_DU'];
-// Chỉ mẫu Báo lãi gửi sẵn dạng 3.000.000. Mẫu Gần đến hạn / Quá hạn / Đến hạn (kể cả tin kèm ghi chú thu gốc) đã hiện đúng nên giữ chữ số thuần như trước.
-const ZALO_DOTTED_KINDS = ['lai_hang_thang'];
+// Mẫu Báo lãi mới dùng ô số nên chưa mẫu nào gửi sẵn dạng 3.000.000 (mọi mẫu gửi chữ số thuần); muốn bật lại thì thêm tên mẫu vào danh sách này.
+const ZALO_DOTTED_KINDS: string[] = [];
 const ZALO_NOT_FORMAT = /token|expire|quota|rate.?limit|too\s+many|balance|insufficient|permission|unauthori[sz]ed|forbidden|not\s+approved|blocked|refus|consent|interact|follow/i;
 
 function zaloDotted(value: string): string {

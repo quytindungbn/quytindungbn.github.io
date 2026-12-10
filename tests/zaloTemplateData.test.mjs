@@ -56,6 +56,31 @@ test('Lãi suất: một mức thì ghi một mức; đổi lãi trong kỳ ghi 
   assert.equal(zaloRateText([], 10), '10%/năm', 'chưa có ngày nào tính lãi thì lấy mức đang áp dụng');
 });
 
+test('Lãi suất đổi trong kỳ: mức mới kèm "(từ ngày …)" là ngày đầu tiên áp mức đó; ghi từng mức theo thứ tự; mức trùng liền nhau gộp một; thiếu ngày hợp lệ thì không ghi ngày', () => {
+  assert.equal(zaloRateText([{ days: 56, rate: 10.34 }], 10.34, '2026-10-12'), '10.34%/năm', 'một mức thì không có ngày');
+  assert.equal(zaloRateText([{ days: 44, rate: 6.69 }, { days: 12, rate: 10.34 }], 10.34, '2026-10-12'), '6.69% → 10.34%/năm (từ 26/11/2026)');
+  assert.equal(zaloRateText([{ days: 48, rate: 10.83 }, { days: 184, rate: 10.95 }, { days: 19, rate: 16.425 }], 16.425, '2026-04-02'), '10.83% → 10.95% (từ 21/05/2026) → 16.425%/năm (từ 21/11/2026)');
+  assert.equal(zaloRateText([{ days: 10, rate: 9 }, { days: 5, rate: 9 }, { days: 5, rate: 10 }], 10, '2026-01-01'), '9% → 10%/năm (từ 17/01/2026)', 'hai đoạn liền cùng mức gộp một; ngày tính theo tổng số ngày đã qua');
+  assert.equal(zaloRateText([{ days: 44, rate: 6.69 }, { days: 12, rate: 10.34 }], 10.34, ''), '6.69% → 10.34%/năm');
+  assert.equal(zaloRateText([{ days: 44, rate: 6.69 }, { days: 12, rate: 10.34 }], 10.34, '2026-13-45'), '6.69% → 10.34%/năm', 'ngày không hợp lệ thì không ghi ngày, không báo lỗi');
+  assert.equal(zaloRateText([{ days: 1, rate: 6 }, { days: 1, rate: 9 }], 9, '2026-12-31'), '6% → 9%/năm (từ 02/01/2027)', 'qua năm mới');
+});
+
+test('Kỳ tính lãi của mẫu Báo lãi chứa tới 200 ký tự (mẫu Gần đến hạn / Quá hạn giữ 100): đổi lãi nhiều lần vẫn ghi đủ cách tính', () => {
+  const segments = [{ days: 30, rate: 6.69 }, { days: 30, rate: 7.5 }, { days: 30, rate: 8.25 }, { days: 30, rate: 9.5 }, { days: 30, rate: 10.95 }];
+  const parts = { inTermInterest: 1, overdueInterest: 0, segments };
+  const input = { code: '1/26', agreementCode: '', paidUntilIso: '2026-10-12', asOfIso: '2027-03-11', parts, rateNow: 10.95, daysLeft: 100, hdtdMax: 30 };
+  const full = '12/10/2026 – 11/03/2027 (150 ngày): 30 ngày × 6.69% + 30 ngày × 7.5% + 30 ngày × 8.25% + 30 ngày × 9.5% + 30 ngày × 10.95%';
+  assert.ok(full.length > 100 && full.length <= 200, `độ dài ${full.length}`);
+  const lai = zaloExtraData({ ...input, due: false });
+  assert.equal(lai.KY_TINH_LAI, full, 'Báo lãi: đủ cách tính');
+  assert.equal(zaloExtraData({ ...input, due: true }).KY_TINH_LAI, '12/10/2026 – 11/03/2027 (150 ngày)', 'Gần đến hạn / Quá hạn: quá 100 ký tự thì bỏ cách tính');
+  assert.equal(lai.LAI_SUAT, '6.69% → 7.5% (từ 12/11/2026) → 8.25% (từ 12/12/2026) → 9.5% (từ 11/01/2027) → 10.95%/năm (từ 10/02/2027)');
+  const huge = Array.from({ length: 12 }, (_, i) => ({ days: 10, rate: 6 + i }));
+  assert.equal(zaloExtraData({ ...input, parts: { ...parts, segments: huge }, due: false }).KY_TINH_LAI, '12/10/2026 – 11/03/2027 (120 ngày)', 'dài quá 200 ký tự thì vẫn bỏ cách tính');
+  assert.equal(zaloPeriodText('2025-01-01', '2026-05-15', Array.from({ length: 5 }, () => ({ days: 100, rate: 10.34 })), 200).includes(': 100 ngày × 10.34%'), true);
+});
+
 test('Kỳ tính lãi: ngày đầu – ngày cuối (số ngày); đổi lãi thì thêm cách tính ngay trong ô; quá dài thì bỏ phần cách tính', () => {
   assert.equal(zaloPeriodText('2026-10-12', '2026-12-07', [{ days: 56, rate: 10.34 }]), '12/10/2026 – 07/12/2026 (56 ngày)');
   assert.equal(zaloPeriodText('2026-10-12', '2026-12-07', [{ days: 48, rate: 6.69 }, { days: 8, rate: 10.34 }]),
@@ -164,7 +189,7 @@ test('dữ liệu thêm cho mẫu Quá hạn: LAI_TRONG_HAN, LAI_QUA_HAN chỉ c
   const parts = zaloInterestParts({ balance: 80e6, goc: 80e6, segments: [{ days: 56, rate: 10.34 }], overdueDays: 12 });
   const data = zaloExtraData({ code: '243/26', agreementCode: '', paidUntilIso: '2026-10-12', asOfIso: '2026-12-07', parts, rateNow: 10.34, due: true, daysLeft: -12, hdtdMax: 30 });
   assert.deepEqual(data, {
-    SO_HDTD: '243/26', SO_KHE_UOC: '243/26', LAI_SUAT: '10.34% → 15.51%/năm',
+    SO_HDTD: '243/26', SO_KHE_UOC: '243/26', LAI_SUAT: '10.34% → 15.51%/năm (từ 26/11/2026)',
     KY_TINH_LAI: '12/10/2026 – 07/12/2026 (56 ngày): 44 ngày × 10.34% + 12 ngày × 15.51%',
     LAI_TRONG_HAN: '997000', LAI_QUA_HAN: '408000', SO_NGAY: '12 ngày',
   });
@@ -272,7 +297,7 @@ test('gửi tự động: Lãi suất và Kỳ tính lãi — một mức thì m
   changed.addDue(1, { disbursed_date: '2026-05-04', interest_paid_until: '2026-09-04', interest_rate: 6.6, rate_adjust_months: 5 });
   await send(changed);
   const data = changed.zalo.calls[0].data;
-  assert.equal(data.LAI_SUAT, '6.6% → 10.34%/năm');
+  assert.equal(data.LAI_SUAT, '6.6% → 10.34%/năm (từ 05/10/2026)');
   assert.equal(data.KY_TINH_LAI, '04/09/2026 – 04/11/2026 (61 ngày): 30 ngày × 6.6% + 31 ngày × 10.34%');
   assert.equal(data.LAI_PHAI_TRA, '710000', 'số tiền vẫn tính đúng theo từng mức như trước');
 });
@@ -286,7 +311,7 @@ test('gửi tự động mẫu Quá hạn: tách lãi trong hạn và lãi quá 
   assert.deepEqual([d.SO_DU, d.GOC_PHAI_TRA, d.LAI_TRONG_HAN, d.LAI_QUA_HAN, d.LAI_PHAI_TRA, d.SO_TIEN_CHUYEN_KHOAN], ['50000000', '50000000', '615000', '450000', '1065000', '51065000']);
   assert.equal(d.SO_NGAY, '20 ngày');
   assert.equal(d.NGAY_DAO_HAN, '15/10/2026');
-  assert.equal(d.LAI_SUAT, '10.95% → 16.425%/năm');
+  assert.equal(d.LAI_SUAT, '10.95% → 16.425%/năm (từ 16/10/2026)');
   assert.equal(d.KY_TINH_LAI, '04/09/2026 – 04/11/2026 (61 ngày): 41 ngày × 10.95% + 20 ngày × 16.425%');
   assert.ok(Object.values(d).every((v) => typeof v === 'string'));
   assert.ok(['SO_DU', 'GOC_PHAI_TRA', 'LAI_TRONG_HAN', 'LAI_QUA_HAN', 'LAI_PHAI_TRA', 'SO_TIEN_CHUYEN_KHOAN'].every((k) => /^\d+$/.test(d[k])), 'mẫu Quá hạn: mọi ô tiền chỉ gồm chữ số như trước');
@@ -496,8 +521,11 @@ test('rút gọn ô khi Zalo báo vượt độ dài: Kỳ tính lãi bỏ cách
   assert.equal(zaloFitValue('KY_TINH_LAI', '01/01/2025 – 15/05/2026 (500 ngày)', 2), '01/01/25 – 15/05/26 (500 ngày)');
   assert.equal(zaloFitValue('SO_HDTD', '243/26 (khế ước số 1045/26)', 1), '243/26');
   assert.equal(zaloFitValue('SO_HDTD', '243/26', 1), '243/26');
-  assert.equal(zaloFitValue('LAI_SUAT', '6.69% → 10.34% → 12%/năm', 1), '12%/năm');
-  assert.equal(zaloFitValue('LAI_SUAT', '10.34%/năm', 1), '10.34%/năm');
+  assert.equal(zaloFitValue('LAI_SUAT', '6.69% → 10.34% → 12%/năm', 1), '6.69% → 10.34% → 12%/năm', 'bậc 1 chỉ bỏ ngày đổi lãi: chuỗi không có ngày thì giữ nguyên');
+  assert.equal(zaloFitValue('LAI_SUAT', '6.69% → 10.34% → 12%/năm', 2), '12%/năm');
+  const dated = '6.69% → 10.34% (từ 20/09/2026) → 12%/năm (từ 20/12/2026)';
+  assert.deepEqual([1, 2].map((level) => zaloFitValue('LAI_SUAT', dated, level)), ['6.69% → 10.34% → 12%/năm', '12%/năm'], 'bỏ ngày đổi lãi rồi chỉ giữ mức đang tính');
+  assert.equal(zaloFitValue('LAI_SUAT', '10.34%/năm', 2), '10.34%/năm');
   assert.equal(zaloFitValue('TEN_KHACH_HANG', 'Nguyễn Văn A', 3), 'Nguyễn Văn A', 'ô không tự ghép thì không đụng tới');
   const data = { KY_TINH_LAI: LONG_PERIOD, SO_HDTD: '243/26 (khế ước số 1045/26)', TEN_KHACH_HANG: 'Nguyễn Văn A' };
   const fit = zaloFitData(data, { KY_TINH_LAI: 1, SO_HDTD: 1, KHAC: 2 });
@@ -520,7 +548,8 @@ test('nhận ra lỗi vượt độ dài của Zalo và chọn bậc rút gọn 
   assert.deepEqual(seen, [1, 2, 3], 'ba bậc rồi hết');
   assert.equal(zaloShrinkNext(data, levels, msg), null);
   assert.deepEqual(zaloShrinkNext(data, {}, 'SO_HDTD data breaks max length'), { SO_HDTD: 1 });
-  assert.deepEqual(zaloShrinkNext(data, { KY_TINH_LAI: 1 }, 'LAI_SUAT data breaks max length'), { KY_TINH_LAI: 1, LAI_SUAT: 1 }, 'giữ bậc của ô khác');
+  assert.deepEqual(zaloShrinkNext(data, { KY_TINH_LAI: 1 }, 'LAI_SUAT data breaks max length'), { KY_TINH_LAI: 1, LAI_SUAT: 2 }, 'giữ bậc của ô khác; chuỗi chưa có ngày thì bỏ qua bậc bỏ ngày');
+  assert.deepEqual(zaloShrinkNext({ LAI_SUAT: '6.69% → 10.34%/năm (từ 26/11/2026)' }, {}, 'LAI_SUAT data breaks max length'), { LAI_SUAT: 1 }, 'có ngày đổi lãi thì bậc đầu bỏ ngày');
   assert.equal(zaloShrinkNext(data, {}, 'TEN_KHACH_HANG data breaks max length'), null, 'tên khách không tự rút');
   assert.equal(zaloShrinkNext(data, {}, 'Access token invalid'), null);
   assert.equal(zaloShrinkNext(data, {}, 'KY_TINH_LAI invalid'), null, 'có tên ô nhưng không phải lỗi độ dài');
@@ -561,7 +590,7 @@ test('gửi tự động: Zalo báo Kỳ tính lãi quá dài → rút gọn b�
   const rows = sim.logsOf('k1');
   assert.deepEqual(rows.map((r) => [r.recipient_who, r.status, r.error_message]).sort(), [['co', 'success', null], ['main', 'success', null]]);
   assert.ok(rows.every((r) => r.template_data.KY_TINH_LAI === BASE_PERIOD), 'nhật ký lưu đúng nội dung đã gửi được');
-  assert.ok(rows.every((r) => r.template_data.LAI_SUAT === '6.6% → 10.34%/năm' && r.template_data.LAI_PHAI_TRA === '710000'), 'ô khác và số tiền không đổi');
+  assert.ok(rows.every((r) => r.template_data.LAI_SUAT === '6.6% → 10.34%/năm (từ 05/10/2026)' && r.template_data.LAI_PHAI_TRA === '710000'), 'ô khác và số tiền không đổi');
 });
 
 test('gửi tự động: ô giới hạn chặt hơn thì rút gọn thêm bậc (29 ký tự rồi chỉ số ngày); hết bậc vẫn bị từ chối thì ghi lỗi gốc, không gửi lặp mãi', { skip }, async (t) => {
@@ -663,7 +692,7 @@ test('gửi tay mẫu Quá hạn HĐTD 525/25 (đổi lãi 10,83% → 10,95% ở
   };
   const full = await run([['2025-06-01', 10.83], ['2026-05-01', 10.95]]);
   assert.equal(full.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 48 ngày × 10.83% + 184 ngày × 10.95% + 19 ngày × 16.425%');
-  assert.equal(full.LAI_SUAT, '10.83% → 10.95% → 16.425%/năm');
+  assert.equal(full.LAI_SUAT, '10.83% → 10.95% (từ 21/05/2026) → 16.425%/năm (từ 21/11/2026)');
   assert.deepEqual([full.LAI_TRONG_HAN, full.LAI_QUA_HAN, full.LAI_PHAI_TRA, full.SO_TIEN_CHUYEN_KHOAN, full.SO_NGAY], ['1528000', '188000', '1716000', '23716000', '19 ngày']);
 
   const missing = await run([['2026-05-01', 10.95]]);
@@ -672,8 +701,8 @@ test('gửi tay mẫu Quá hạn HĐTD 525/25 (đổi lãi 10,83% → 10,95% ở
 });
 
 // Tin THẬT chủ quỹ chụp (HĐ 77/26: vay 12/02/2026, dư nợ 3.000.000, lãi 10,83% → 10,95%, gửi 09/12/2026): ô Kỳ tính lãi của mẫu Báo lãi chỉ chứa 30 ký tự
-// nên tin ra "12/02/26 – 09/12/26 (300 ngày)". Ô Số dư nợ gốc trước đây hiện "3000000 đ" (gửi chữ số thuần, Zalo chỉ chấm nghìn ở ô loại tiền) nên nay gửi sẵn "3.000.000".
-test('HĐ 77/26 đổi lãi: ô 100 ký tự nhận đủ cách tính; ô 30 ký tự rút đúng như tin Zalo thật (12/02/26 – 09/12/26 (300 ngày)); số dư nợ gốc gửi sẵn có dấu chấm, các ô tiền khác chữ số thuần', { skip }, async (t) => {
+// nên tin ra "12/02/26 – 09/12/26 (300 ngày)". Mẫu Báo lãi mới dùng ô số cho Số dư nợ gốc nên số dư gửi chữ số thuần như các mẫu khác (docs mục 10.179).
+test('HĐ 77/26 đổi lãi: ô 100 ký tự nhận đủ cách tính; ô 30 ký tự rút đúng như tin Zalo thật (12/02/26 – 09/12/26 (300 ngày)); số dư nợ gốc và các ô tiền đều chữ số thuần; Lãi suất ghi ngày đổi lãi', { skip }, async (t) => {
   const run = async (limit) => {
     const sim = await createSim({ now: '2026-12-09T01:00:00Z' });
     t.after(() => sim.teardown());
@@ -693,13 +722,13 @@ test('HĐ 77/26 đổi lãi: ô 100 ký tự nhận đủ cách tính; ô 30 ký
   const tight = await run(30);
   assert.deepEqual(tight.map((d) => d.KY_TINH_LAI), [FULL, '12/02/2026 – 09/12/2026 (300 ngày)', '12/02/26 – 09/12/26 (300 ngày)'], 'ô 30 ký tự: bỏ cách tính rồi năm hai chữ số');
   const sent = tight[tight.length - 1];
-  assert.deepEqual([sent.LAI_SUAT, sent.SO_DU, sent.LAI_PHAI_TRA, sent.SO_TIEN_CHUYEN_KHOAN], ['10.83% → 10.95%/năm', '3.000.000', '268000', '268000'], 'số dư gốc 3.000.000, các ô tiền khác chữ số thuần; 181 ngày × 10.83% + 119 ngày × 10.95% = 268.000');
+  assert.deepEqual([sent.LAI_SUAT, sent.SO_DU, sent.LAI_PHAI_TRA, sent.SO_TIEN_CHUYEN_KHOAN], ['10.83% → 10.95%/năm (từ 13/08/2026)', '3000000', '268000', '268000'], 'mọi ô tiền chữ số thuần; 181 ngày × 10.83% + 119 ngày × 10.95% = 268.000; lãi mới từ hôm sau mốc 12/08/2026');
 });
 
-// ───────── Số dư nợ gốc gửi sẵn "3.000.000"; Zalo từ chối (ô loại số) thì gửi lại chữ số thuần và nhớ riêng cho mẫu đó (docs mục 10.164) ─────────
+// ───────── Cơ chế gửi sẵn "3.000.000" (docs mục 10.164) hiện TẮT cho mọi mẫu (docs mục 10.179); các bài dưới truyền danh sách ô vào để kiểm thử cơ chế ─────────
 const OK = { error: 0, message: 'Success' };
 const isNoAccount = (resp) => !!resp && resp.error === -118;
-const DOT = zaloDottedKeys('lai_hang_thang');
+const DOT = ['SO_DU'];
 const sample = () => ({ SO_DU: '3000000', LAI_PHAI_TRA: '268000', KY_TINH_LAI: '12/02/2026 – 09/12/2026 (300 ngày)', TEN_KHACH_HANG: 'Nguyễn Nga' });
 const fakePost = (reply) => {
   const calls = [];
@@ -769,10 +798,10 @@ test('zaloSendFitted: phải rút gọn Kỳ tính lãi, số hợp đồng, lã
   assert.equal(tough.calls.length, 7);
   const last = tough.calls[tough.calls.length - 1];
   assert.deepEqual([last.KY_TINH_LAI, last.SO_HDTD, last.LAI_SUAT, last.SO_DU], ['300 ngày', '77/26', '10.95%/năm', '3000000']);
-  assert.deepEqual(memory, { KY_TINH_LAI: 3, SO_HDTD: 1, LAI_SUAT: 1, SO_DU: 1 });
+  assert.deepEqual(memory, { KY_TINH_LAI: 3, SO_HDTD: 1, LAI_SUAT: 2, SO_DU: 1 }, 'Lãi suất chưa có ngày đổi lãi thì bỏ qua bậc bỏ ngày, nhảy thẳng tới bậc chỉ giữ mức đang tính');
 });
 
-test('gửi tự động: mẫu Báo lãi từ chối dấu chấm → tin gửi lại chữ số thuần, các tin sau khi đã học được gửi thẳng; mẫu Gần đến hạn và Quá hạn giữ chữ số thuần như trước, không thử dấu chấm', { skip }, async (t) => {
+test('gửi tự động: mọi mẫu (Báo lãi, Gần đến hạn, Quá hạn) gửi số dư nợ gốc chữ số thuần, mỗi tin đúng một lần — không còn thử dấu chấm', { skip }, async (t) => {
   const sim = await newSim(t);
   Object.assign(org(sim), { zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA', zalo_near_due_days: 10 });
   for (let i = 1; i <= 8; i++) sim.addDue(i, { due_date: '2027-09-04', balance: (i + 1) * 1000000 });
@@ -781,48 +810,38 @@ test('gửi tự động: mẫu Báo lãi từ chối dấu chấm → tin gửi
   sim.zalo.respond = (body) => (body.template_data.SO_DU.includes('.') ? { error: -1000, message: 'SO_DU data is invalid' } : undefined);
   await send(sim);
   const sent = (tpl) => sim.zalo.calls.filter((c) => c.templateId === tpl).map((c) => c.data.SO_DU);
-  const lai = sent('T_LAI');
-  const dotted = lai.filter((v) => v.includes('.')).length;
-  assert.ok(dotted >= 1 && dotted <= 5, `chỉ các tin chạy đầu (tối đa 5 luồng song song) thử dấu chấm: ${dotted}`);
-  assert.equal(lai.length, 8 + dotted, 'mỗi lần thử dấu chấm tốn thêm đúng một lần gửi; các tin sau đã học được thì gửi thẳng');
-  assert.deepEqual(sent('T_QUA'), ['5000000'], 'mẫu Quá hạn: chữ số thuần, một lần, như trước');
-  assert.deepEqual(sent('T_GAN'), ['4000000'], 'mẫu Gần đến hạn: chữ số thuần, một lần, như trước');
+  assert.deepEqual(sent('T_LAI').sort(), Array.from({ length: 8 }, (_, i) => String((i + 2) * 1000000)).sort(), 'Báo lãi: mỗi hợp đồng một lần, chữ số thuần');
+  assert.deepEqual(sent('T_QUA'), ['5000000']);
+  assert.deepEqual(sent('T_GAN'), ['4000000']);
+  assert.equal(sim.zalo.calls.length, 10, 'không có lần gửi thử thêm');
   for (let i = 1; i <= 10; i++) assert.deepEqual(sim.logsOf(`k${i}`).map((r) => r.status), ['success'], `k${i}`);
-  for (let i = 1; i <= 8; i++) assert.equal(sim.logsOf(`k${i}`)[0].template_data.SO_DU, String((i + 1) * 1000000), `k${i}: nhật ký ghi bản đã gửi được (chữ số thuần)`);
-  assert.equal(sim.logsOf('k9')[0].template_data.SO_DU, '5000000');
-  assert.equal(sim.logsOf('k10')[0].template_data.SO_DU, '4000000');
+  for (let i = 1; i <= 8; i++) assert.equal(sim.logsOf(`k${i}`)[0].template_data.SO_DU, String((i + 1) * 1000000), `k${i}: nhật ký ghi đúng bản đã gửi`);
 });
 
-test('gửi tự động: Zalo nhận dấu chấm thì tin Báo lãi hiện "9.000.000" và chỉ gửi một lần; mẫu Gần đến hạn / Quá hạn vẫn chữ số thuần', { skip }, async (t) => {
+test('gửi tự động: tin Báo lãi gửi "9000000" (chữ số thuần), một lần; mẫu Gần đến hạn / Quá hạn cũng vậy', { skip }, async (t) => {
   const sim = await newSim(t);
   Object.assign(org(sim), { zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA', zalo_near_due_days: 10 });
   sim.addDue(1, { due_date: '2027-09-04', balance: 9000000 });
   sim.addDue(2, { due_date: '2026-11-01', balance: 5000000 });
   sim.addDue(3, { due_date: '2026-11-10', balance: 4000000 });
   await send(sim);
-  assert.deepEqual(sim.zalo.calls.map((c) => [c.templateId, c.data.SO_DU]).sort(), [['T_GAN', '4000000'], ['T_LAI', '9.000.000'], ['T_QUA', '5000000']]);
+  assert.deepEqual(sim.zalo.calls.map((c) => [c.templateId, c.data.SO_DU]).sort(), [['T_GAN', '4000000'], ['T_LAI', '9000000'], ['T_QUA', '5000000']]);
 });
 
-test('gửi tay: số dư gốc mẫu Báo lãi gửi sẵn có dấu chấm; Zalo từ chối thì gửi lại chữ số thuần, nhật ký ghi nội dung đã gửi được; mẫu Gần đến hạn / Quá hạn giữ chữ số thuần', { skip }, async (t) => {
-  const accept = await manualSim(t);
-  accept.add({ id: 'kd', balance: 12e6, principal: 12e6, due_date: addDays(400) });
-  const ok = await accept.sim.call({ type: 'send-zalo-manual', contractId: 'kd' });
+test('gửi tay: số dư gốc mọi mẫu gửi chữ số thuần, một lần (kể cả khi Zalo từ chối chuỗi có dấu chấm); nhật ký ghi đúng nội dung đã gửi', { skip }, async (t) => {
+  const reject = (body) => (body.template_data.SO_DU.includes('.') ? { error: -1000, message: 'SO_DU data is invalid' } : undefined);
+  const lai = await manualSim(t, {}, reject);
+  lai.add({ id: 'kd', balance: 12e6, principal: 12e6, due_date: addDays(400) });
+  const ok = await lai.sim.call({ type: 'send-zalo-manual', contractId: 'kd' });
   assert.equal(ok.body.ok, true, JSON.stringify(ok.body));
-  assert.deepEqual(accept.calls.map((c) => c.data.SO_DU), ['12.000.000']);
-  assert.equal(accept.sim.tables.zalo_send_log[0].template_data.SO_DU, '12.000.000');
+  assert.deepEqual(lai.calls.map((c) => c.data.SO_DU), ['12000000'], 'Báo lãi: một lần, chữ số thuần');
+  assert.deepEqual(lai.sim.tables.zalo_send_log.map((r) => [r.status, r.template_data.SO_DU]), [['success', '12000000']]);
 
-  const reject = await manualSim(t, {}, (body) => (body.template_data.SO_DU.includes('.') ? { error: -1000, message: 'SO_DU data is invalid' } : undefined));
-  reject.add({ id: 'kd', balance: 12e6, principal: 12e6, due_date: addDays(400) });
-  const res = await reject.sim.call({ type: 'send-zalo-manual', contractId: 'kd' });
-  assert.equal(res.body.ok, true, JSON.stringify(res.body));
-  assert.deepEqual(reject.calls.map((c) => c.data.SO_DU), ['12.000.000', '12000000']);
-  assert.deepEqual(reject.sim.tables.zalo_send_log.map((r) => [r.status, r.template_data.SO_DU]), [['success', '12000000']]);
-
-  const other = await manualSim(t, { zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA' }, (body) => (body.template_data.SO_DU.includes('.') ? { error: -1000, message: 'SO_DU data is invalid' } : undefined));
+  const other = await manualSim(t, { zalo_template_near_due_id: 'T_GAN', zalo_template_overdue_id: 'T_QUA' }, reject);
   other.add({ id: 'kn', code: '244/26', balance: 12e6, principal: 12e6, due_date: addDays(6) });
   other.add({ id: 'ko', code: '245/26', balance: 12e6, principal: 12e6, due_date: addDays(-3) });
   for (const id of ['kn', 'ko']) assert.equal((await other.sim.call({ type: 'send-zalo-manual', contractId: id })).body.ok, true, id);
-  assert.deepEqual(other.calls.map((c) => [c.templateId, c.data.SO_DU]), [['T_GAN', '12000000'], ['T_QUA', '12000000']], 'một lần mỗi tin, chữ số thuần như trước');
+  assert.deepEqual(other.calls.map((c) => [c.templateId, c.data.SO_DU]), [['T_GAN', '12000000'], ['T_QUA', '12000000']], 'một lần mỗi tin, chữ số thuần');
 
   const token = await manualSim(t, {}, () => ({ error: -124, message: 'Access token invalid' }));
   token.add({ id: 'kd', balance: 12e6, principal: 12e6, due_date: addDays(400) });
@@ -831,12 +850,39 @@ test('gửi tay: số dư gốc mẫu Báo lãi gửi sẵn có dấu chấm; Za
   assert.equal(token.calls.length, 1, 'lỗi token: không gửi lại');
 });
 
-test('zaloDottedKeys: chỉ mẫu Báo lãi gửi sẵn số dư gốc dạng chấm; zaloSendFitted không truyền danh sách thì gửi chữ số thuần như trước', async () => {
-  assert.deepEqual(zaloDottedKeys('lai_hang_thang'), ['SO_DU']);
-  for (const kind of ['gan_den_han', 'qua_han', 'den_han', '']) assert.deepEqual(zaloDottedKeys(kind), [], kind);
+test('zaloDottedKeys: không mẫu nào gửi sẵn số dư gốc dạng chấm; zaloSendFitted không truyền danh sách thì gửi chữ số thuần; truyền danh sách ô thì cơ chế cũ vẫn chạy', async () => {
+  for (const kind of ['lai_hang_thang', 'gan_den_han', 'qua_han', 'den_han', '']) assert.deepEqual(zaloDottedKeys(kind), [], kind);
   const plain = fakePost(() => OK);
   await zaloSendFitted(plain.post, sample(), {}, isNoAccount);
   assert.deepEqual(plain.calls.map((d) => d.SO_DU), ['3000000']);
   assert.deepEqual(zaloFitData({ SO_DU: '3000000' }, {}), { SO_DU: '3000000' });
   assert.deepEqual(zaloFitData({ SO_DU: '3000000' }, {}, ['SO_DU']), { SO_DU: '3.000.000' });
+});
+
+test('gửi tự động: ô Lãi suất chỉ chứa 30 ký tự → bỏ "(từ ngày …)" rồi gửi lại; nhật ký ghi bản đã gửi được', { skip }, async (t) => {
+  const sim = await newSim(t);
+  changedRate(sim);
+  sim.zalo.respond = zaloLimits({ LAI_SUAT: 30 });
+  await send(sim);
+  assert.deepEqual(sim.zalo.calls.map((c) => c.data.LAI_SUAT), ['6.6% → 10.34%/năm (từ 05/10/2026)', '6.6% → 10.34%/năm']);
+  assert.deepEqual(sim.logsOf('k1').map((r) => [r.status, r.template_data.LAI_SUAT]), [['success', '6.6% → 10.34%/năm']]);
+});
+
+test('gửi tự động: Kỳ tính lãi mẫu Báo lãi ghi đủ cách tính tới 200 ký tự (đổi lãi hằng tháng, 6 mức); mẫu Gần đến hạn quá 100 ký tự thì bỏ cách tính', { skip }, async (t) => {
+  const sim = await createSim({ now: '2026-12-09T01:00:00Z' });
+  t.after(() => sim.teardown());
+  Object.assign(org(sim), { zalo_template_near_due_id: 'T_GAN', zalo_near_due_days: 10 });
+  sim.tables.interest_rate_table = [['2026-07-01', 6.5], ['2026-08-01', 7], ['2026-09-01', 8], ['2026-10-01', 9], ['2026-11-01', 10], ['2026-12-01', 11]]
+    .map(([effective_from, rate]) => ({ effective_from, rate_secured: rate, rate_unsecured: rate }));
+  const base = { disbursed_date: '2026-07-04', interest_paid_until: null, interest_rate: 6.5, rate_adjust_months: 1 };
+  sim.addDue(1, { ...base, code: '1/26', due_date: '2027-07-04' });
+  sim.addDue(2, { ...base, code: '2/26', due_date: '2026-12-15' });
+  for (const row of sim.tables.zalo_auto_send_list) Object.assign(row, { kind: 'lai_hang_thang_custom_day', custom_day: 9, interval_months: 1 });
+  await send(sim);
+  const lai = dataOf(sim, 'T_LAI');
+  const gan = dataOf(sim, 'T_GAN');
+  const BASE = '04/07/2026 – 09/12/2026 (158 ngày)';
+  assert.ok(lai && lai.KY_TINH_LAI.startsWith(`${BASE}: `) && lai.KY_TINH_LAI.length > 100 && lai.KY_TINH_LAI.length <= 200, `Báo lãi: ${lai && lai.KY_TINH_LAI}`);
+  assert.equal(gan.KY_TINH_LAI, BASE, 'Gần đến hạn: quá 100 ký tự thì chỉ ngày và số ngày');
+  assert.equal(lai.LAI_SUAT, '6.5% → 7% (từ 05/08/2026) → 8% (từ 05/09/2026) → 9% (từ 05/10/2026) → 10% (từ 05/11/2026) → 11%/năm (từ 05/12/2026)');
 });

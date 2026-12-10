@@ -4299,6 +4299,18 @@ Chủ quỹ báo thẻ ở mục 10.177 còn to. Thu nhỏ để vừa cửa s�
 - **Kiểm chứng**: chụp thật cửa sổ bằng trình duyệt ở 1366×768 và 390×844, không tràn ngang; `tests/zaloMessageView.test.mjs` kiểm tra lớp `is-tpl` và các luật CSS.
 - **Việc cần làm**: tải lại trang web để lấy bản 1.0.90.
 
+### 10.179 Mẫu Báo lãi mới (ô số cho Số dư nợ gốc, ô 200 ký tự cho Lãi suất / Kỳ tính lãi): Lãi suất ghi ngày đổi lãi (CẦN deploy lại CẢ HAI `create-account` và `send-due-reminders` — KHÔNG cần SQL, bản web 1.0.91)
+
+Chủ quỹ đã tạo lại mẫu Báo lãi: **Số dư nợ gốc** loại số (như các mẫu khác), **Lãi suất** và **Kỳ tính lãi** loại Tên sản phẩm / Thương hiệu 200 ký tự. Khi lãi đổi trong kỳ thì Lãi suất ghi thêm ngày áp mức mới, ví dụ `10.83% → 10.95%/năm (từ 13/08/2026)`.
+
+- **Lãi suất có ngày đổi lãi**: sau mỗi mức mới có "(từ dd/mm/yyyy)" là ngày đầu tiên áp mức đó, tức hôm sau mốc điều chỉnh (khớp danh sách kỳ lãi trong hợp đồng: mốc 12/08 thì mức mới từ 13/08). Nhiều lần đổi thì ghi từng mức kèm ngày của nó: `10.83% → 10.95% (từ 21/05/2026) → 16.425%/năm (từ 21/11/2026)` (mức quá hạn 150% tính từ hôm sau ngày đến hạn). Chỉ một mức thì không ghi ngày. Hai đoạn liền cùng mức được gộp một. Thiếu ngày hợp lệ thì ghi như cũ, không báo lỗi. Lõi chung: `zaloRateText(segments, rateNow, paidUntilIso)` trong khối zalo-core (3 bản giống hệt: 2 Edge Function và `js/lib/zaloTemplateData.js`).
+- **Kỳ tính lãi mẫu Báo lãi tới 200 ký tự** (`ZALO_PERIOD_MAX_INTEREST`): đủ cách tính cho hợp đồng đổi lãi nhiều lần. Mẫu Gần đến hạn / Quá hạn (kể cả tin Gần đến hạn kèm ghi chú thu gốc) giữ 100 ký tự (`ZALO_PERIOD_MAX`), vì chủ quỹ chỉ nâng ô của mẫu Báo lãi. Quá giới hạn thì chỉ ghi ngày đầu, ngày cuối và số ngày như trước.
+- **Rút gọn khi Zalo báo quá dài** (ô cũ ngắn hơn): ô Lãi suất bỏ phần "(từ …)" rồi chỉ ghi mức đang tính; ô Kỳ tính lãi như trước (bỏ cách tính, năm 2 số, chỉ số ngày). Bậc không đổi được gì thì bỏ qua, nên chuỗi không có ngày nhảy thẳng tới bậc chỉ giữ mức đang tính.
+- **Số dư nợ gốc chữ số thuần cho mọi mẫu**: mẫu Báo lãi mới dùng ô số nên hệ thống không còn gửi sẵn `3.000.000` (mục 10.164): `ZALO_DOTTED_KINDS` rỗng. Cơ chế vẫn còn trong lõi (tắt), muốn bật lại thì thêm tên mẫu vào danh sách đó. Lịch sử OA vẫn hiện `3.000.000 đ` cho cả tin cũ gửi dạng chấm lẫn tin mới.
+- **Gợi ý trong Cấu hình OA** (`ZALO_TEMPLATE_PARAMS`) viết lại cho 3 ô này.
+- **Kiểm chứng**: `tests/zaloTemplateData.test.mjs` (bài mới: ngày đổi lãi từng trường hợp kể cả qua năm và ngày sai; giới hạn 200 so với 100 chạy thật qua gửi tự động với đổi lãi hằng tháng 6 mức; ô Lãi suất 30 ký tự rút bỏ ngày rồi gửi lại; số dư gốc chữ số thuần một lần cho cả 3 mẫu, gửi tự động và gửi tay; các bài cũ cập nhật). Kiểm tra đảo: bật lại dấu chấm, bỏ giới hạn 200, bỏ ngày đổi lãi thì 14 bài báo lỗi.
+- **Việc cần làm**: deploy lại **cả hai** `create-account` và `send-due-reminders` (không cần SQL); dán Template ID mẫu Báo lãi mới vào Cấu hình OA nếu chưa dán; tải lại trang web để lấy bản 1.0.91. Tin Báo lãi đã gửi trước đó giữ nguyên.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
