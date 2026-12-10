@@ -1507,11 +1507,11 @@ function zaloHintHtml(inZaloList, zaloCooldownDaysLeft, lastZaloSend) {
   if (!lastZaloSend) return '';
 
   const how = lastZaloSend.triggeredBy === 'auto' ? 'tự động' : 'bằng tay';
-  const lastText = `Đã gửi Zalo ${how} gần nhất ngày <strong>${formatDate(vnWall(lastZaloSend.sentAt))}</strong>`;
+  const lastText = `Đã gửi ${how} ngày <strong>${formatDate(vnWall(lastZaloSend.sentAt))}</strong>`;
   if (zaloCooldownDaysLeft > 0) {
-    return `<div class="field-hint text-danger">${icon('alert', 'icon-sm')} ${lastText} — còn <strong style="white-space:nowrap">${zaloCooldownDaysLeft} ngày</strong> nữa mới gửi lại được (giới hạn 5 ngày/lần).</div>`;
+    return `<div class="field-hint text-danger">${icon('alert', 'icon-sm')} ${lastText} (còn <strong style="white-space:nowrap">${zaloCooldownDaysLeft} ngày</strong> gửi lại được)</div>`;
   }
-  return `<div class="field-hint">${lastText}.</div>`;
+  return `<div class="field-hint">${lastText}</div>`;
 }
 
 function zaloAutoStatusHtml(status) {

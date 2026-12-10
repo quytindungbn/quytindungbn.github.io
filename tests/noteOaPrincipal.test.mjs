@@ -306,7 +306,7 @@ test('gửi tay: giới hạn 5 ngày giữa hai lần gửi và ngày ghi trong
   assert.equal(enough.res.body.ok, true, JSON.stringify(enough.res.body));
 });
 
-test('gửi tay khi chưa đủ 5 ngày: quản trị toàn quyền vẫn gửi được và nhật ký ghi rõ; nhân viên bị chặn như cũ; đủ 5 ngày thì nhật ký không ghi thêm', { skip }, async (t) => {
+test('gửi tay khi chưa đủ 5 ngày: quản trị toàn quyền vẫn gửi được (nhật ký như một lần gửi thường); nhân viên bị chặn như cũ', { skip }, async (t) => {
   const prior = { contract_id: 'k465', status: 'success', sent_at: '2026-12-08T03:00:00Z', triggered_by: 'manual', kind: 'gan_den_han' }; // 08/12, hôm nay 09/12
   const staff = await manualRun(t, { prior, adminId: 'a_staff' });
   assert.equal(staff.res.body.ok, false);
@@ -315,12 +315,12 @@ test('gửi tay khi chưa đủ 5 ngày: quản trị toàn quyền vẫn gửi 
   const admin = await manualRun(t, { prior });
   assert.equal(admin.res.body.ok, true, JSON.stringify(admin.res.body));
   assert.equal(admin.calls.length, 1);
-  assert.match(admin.activity.at(-1).description, /gửi lại khi chưa đủ 5 ngày \(quản trị toàn quyền; lần gửi trước ngày 08\/12\/2026\)/);
+  assert.ok(!/5 ngày|quản trị toàn quyền/.test(admin.activity.at(-1).description), 'nhật ký không ghi thêm dòng về giới hạn 5 ngày');
   const asOf = await manualRun(t, { prior, asOf: '2026-12-12' });
   assert.equal(asOf.res.body.ok, true, 'chọn ngày tính lãi cũng được');
   const enough = await manualRun(t, { prior: { ...prior, sent_at: '2026-12-03T03:00:00Z' } });
   assert.equal(enough.res.body.ok, true);
-  assert.ok(!/gửi lại khi chưa đủ 5 ngày/.test(enough.activity.at(-1).description));
+  assert.equal(enough.activity.at(-1).description, admin.activity.at(-1).description, 'cùng nội dung nhật ký dù gửi sớm hay đủ 5 ngày');
 });
 
 test('mã nguồn: toàn bộ khối gửi tay lấy "hôm nay" từ vnToday(now); không còn tính ngày từ đồng hồ máy chủ; định dạng ngày đổi thời điểm sang ngày Việt Nam', () => {

@@ -120,10 +120,10 @@ test('web: vnWall / vnNow / formatDateTime ra giờ Việt Nam ở mọi múi gi
   } finally { process.env.TZ = tz0; }
 });
 
-test('mã nguồn web: ngày "tạo" của ghi chú và "Đã gửi Zalo … gần nhất ngày" đổi thời điểm sang ngày Việt Nam (không cắt chuỗi UTC)', () => {
+test('mã nguồn web: ngày "tạo" của ghi chú và "Đã gửi … ngày" đổi thời điểm sang ngày Việt Nam (không cắt chuỗi UTC)', () => {
   const notes = readFileSync(new URL('../js/views/admin/customerNotes.js', import.meta.url), 'utf8');
   const customers = readFileSync(new URL('../js/views/admin/customers.js', import.meta.url), 'utf8');
   assert.equal((notes.match(/formatVnDate\(isoOf\(vnWall\(note\.createdAt\)\)\)/g) || []).length, 2);
   assert.ok(!/createdAt \|\| ''\)\.slice\(0, 10\)/.test(notes));
-  assert.ok(customers.includes('gần nhất ngày <strong>${formatDate(vnWall(lastZaloSend.sentAt))}</strong>'));
+  assert.ok(customers.includes('Đã gửi ${how} ngày <strong>${formatDate(vnWall(lastZaloSend.sentAt))}</strong>'));
 });

@@ -274,4 +274,6 @@ test('mã nguồn màn hình hợp đồng: nút gửi chỉ tắt khi bị ch�
   assert.equal((customersSrc.match(/!st\.inZaloList \|\| st\.blocked/g) || []).length, 2);
   assert.ok(!/cooldownDaysLeft > 0 \? 'disabled'|CooldownDaysLeft > 0 \? 'disabled'|\|\| st\.cooldownDaysLeft > 0/.test(customersSrc), 'không còn tắt nút theo số ngày còn lại');
   assert.match(customersSrc, /if \(zaloCooldownDaysLeft > 0\) \{\s*return `<div class="field-hint text-danger">/, 'cảnh báo đỏ giữ nguyên');
+  assert.ok(customersSrc.includes("(còn <strong style=\"white-space:nowrap\">${zaloCooldownDaysLeft} ngày</strong> gửi lại được)</div>`;"), 'lời cảnh báo: Đã gửi bằng tay ngày …, (còn N ngày gửi lại được)');
+  assert.ok(!customersSrc.includes('mới gửi lại được (giới hạn 5 ngày/lần)') && !customersSrc.includes('gần nhất ngày <strong>'), 'bỏ lời cũ');
 });
