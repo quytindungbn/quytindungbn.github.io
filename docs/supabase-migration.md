@@ -4311,6 +4311,16 @@ Chủ quỹ đã tạo lại mẫu Báo lãi: **Số dư nợ gốc** loại s�
 - **Kiểm chứng**: `tests/zaloTemplateData.test.mjs` (bài mới: ngày đổi lãi từng trường hợp kể cả qua năm và ngày sai; giới hạn 200 so với 100 chạy thật qua gửi tự động với đổi lãi hằng tháng 6 mức; ô Lãi suất 30 ký tự rút bỏ ngày rồi gửi lại; số dư gốc chữ số thuần một lần cho cả 3 mẫu, gửi tự động và gửi tay; các bài cũ cập nhật). Kiểm tra đảo: bật lại dấu chấm, bỏ giới hạn 200, bỏ ngày đổi lãi thì 14 bài báo lỗi.
 - **Việc cần làm**: deploy lại **cả hai** `create-account` và `send-due-reminders` (không cần SQL); dán Template ID mẫu Báo lãi mới vào Cấu hình OA nếu chưa dán; tải lại trang web để lấy bản 1.0.91. Tin Báo lãi đã gửi trước đó giữ nguyên.
 
+### 10.180 Tài khoản không toàn quyền xem được danh sách các kỳ lãi suất của hợp đồng — chỉ xem (chỉ web, bản 1.0.92 — KHÔNG cần SQL, KHÔNG cần deploy)
+
+Trước đây dòng "Lãi suất" trong chi tiết hợp đồng chỉ bấm mở được với quản trị toàn quyền (`S.canEditRates()`), nhân viên không xem được các kỳ lãi. Chủ quỹ muốn mọi tài khoản xem được (nhất là trên điện thoại, nơi thanh thời hạn có lãi từng đoạn không hiện), nhưng không đổi được.
+
+- **Mọi tài khoản quản trị** (`S.canViewRatePeriods()`: vai trò admin, kể cả nhân viên) bấm dòng "Lãi suất" (khi có nhãn điều chỉnh) thì mở bảng **chỉ xem**: tiêu đề "Điều chỉnh lãi suất" kèm nhãn "Chỉ xem", rồi danh sách "Các kỳ lãi suất · cố định 12 tháng, sau đó mỗi 6 tháng" với từng kỳ `22/12/2025 – 22/12/2026: 6.69%`. Kỳ chưa tới mốc ghi `?` kèm một dòng giải thích dấu ?; kỳ đang chạy in đậm. Không có công tắc, nút chọn tháng, Hủy / Lưu, cũng không có ô "Lần tới / Mức mới".
+- **Cùng một hàm dựng danh sách** (`periodListHtml` trong `js/views/admin/contractRate.js`) với bảng chỉnh của toàn quyền, nên hai bên luôn cùng số liệu. Hợp đồng đã tắt điều chỉnh: bảng chỉ xem ghi "Hợp đồng này giữ lãi suất trong file, không tự điều chỉnh".
+- **Quyền**: giao diện chỉ xem (`draft.readOnly`: bấm hay đổi trong bảng không làm gì, không gọi lưu). Máy chủ `save-contract-rate` vẫn chỉ cho toàn quyền (403), thẻ Bảng lãi suất trong Cài đặt vẫn chỉ toàn quyền. Dữ liệu Bảng lãi suất vốn đã tải cho mọi tài khoản đăng nhập (chính sách "signed in read rate table") nên không cần SQL. Khách hàng đăng nhập bằng tài khoản khách không thấy bảng này.
+- **Kiểm chứng**: `tests/contractRatePanel.test.mjs` thêm 4 bài (danh sách đúng ví dụ HĐ vay 22/12/2025 cố định 12 tháng rồi mỗi 6 tháng; không có điều khiển nào; dòng Lãi suất bấm được theo vai trò; mã nguồn và máy chủ); chạy thật mô-đun trong trình duyệt ở 390px và 900px với tài khoản nhân viên và toàn quyền (nhân viên: 0 điều khiển, bấm trong bảng không lưu; toàn quyền không đổi).
+- **Việc cần làm**: tải lại trang web để lấy bản 1.0.92.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

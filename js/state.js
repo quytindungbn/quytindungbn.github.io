@@ -214,6 +214,12 @@ export function canEditRates() {
   return !!session && session.role === 'admin' && isSuperAdmin(session.id);
 }
 
+// Xem các kỳ lãi suất của hợp đồng (chỉ xem, không đổi được): mọi tài khoản quản trị, kể cả nhân viên (docs mục 10.180).
+export function canViewRatePeriods() {
+  const session = state && state.session;
+  return !!session && session.role === 'admin';
+}
+
 // Gửi Zalo OA bằng tay khi chưa đủ 5 ngày: chỉ quản trị toàn quyền (vẫn hiện cảnh báo đỏ, docs mục 10.176).
 export function canBypassOaCooldown() {
   const session = state && state.session;

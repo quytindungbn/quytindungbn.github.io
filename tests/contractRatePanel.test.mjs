@@ -13,7 +13,7 @@ const build = new Function('S', 'icon', 'toast', 'escapeHtml', 'RA', 'RT', 'vnNo
   const { rateIso, rateNext, rateLast, rateAfter, rateSame, rateActive, rateFrameStart, rateTableAt, rateClassOf, rateUnpaidBefore } = RA;
   const { isoToVi, nextDayIso, parseMonthsText, ratePeriods } = RT;
   ${body}
-  return { panelHtml, rateRowHtml, termSegmentsHtml };
+  return { panelHtml, rateRowHtml, termSegmentsHtml, viewHtml };
 `);
 
 const day = (iso) => Date.parse(`${iso}T05:00:00Z`);
@@ -160,11 +160,11 @@ test('RT.ratePeriods: các kỳ không chồng nhau, phủ kín từ ngày vay �
 });
 
 // ───────── Dòng "Lãi suất" hiện lãi trong file; thanh thời hạn máy tính (docs mục 10.169) ─────────
-function views(rows, today = '2026-12-09') {
+function views(rows, today = '2026-12-09', perm = {}) {
   const cfg = config(rows);
   const S = {
     getRateConfig: () => cfg, contractRate: (c) => RA.currentRate(c, cfg, new Date(`${today}T05:00:00Z`)), contractLateRate: () => 0,
-    contractRateChip: () => ({ kind: 'done', last: { date: '2026-08-11' } }), canEditRates: () => true,
+    contractRateChip: () => ({ kind: 'done', last: { date: '2026-08-11' } }), canEditRates: () => perm.edit !== false, canViewRatePeriods: () => perm.view !== false,
   };
   return build(S, (name) => `[${name}]`, () => {}, (text) => String(text), RA, RT, vnNow);
 }
@@ -234,4 +234,56 @@ test('mã nguồn: giấy báo in, bản sao thông tin khoản vay và màn hì
   assert.match(css, /\.cv-prog \.sg, \.cv-prog \.mk, \.cv-prog \.dt \{ display: none; \}/, 'điện thoại / máy tính bảng: ẩn');
   assert.match(css, /@media \(min-width: 900px\) \{\s*\.cv-term\.has-seg \{[^}]*padding: 20px 0 22px/, 'chỉ máy tính');
   assert.match(css, /\.rp-pl li\.cur \{ font-weight: 800/, 'kỳ đang chạy in đậm');
+});
+
+// ───────── Tài khoản không toàn quyền xem được danh sách các kỳ lãi suất, chỉ xem (docs mục 10.180) ─────────
+// HĐ vay 22/12/2025, kỳ hạn 2 năm, lãi 6,69%: cố định 12 tháng đầu, sau đó mỗi 6 tháng.
+const cFixed = { ...c211, id: 'k2212', disbursedDate: '2025-12-22', dueDate: '2027-12-22', interestRate: 6.69, interestPaidUntil: '2025-12-23', rateFixedMonths: 12, rateAdjustMonths: 6 };
+
+test('nhân viên: bảng chỉ xem ghi "cố định 12 tháng, sau đó mỗi 6 tháng" và từng kỳ (kỳ chưa tới là ?), không có công tắc, nút chọn tháng hay Lưu', (t) => {
+  mock.timers.enable({ apis: ['Date'], now: day('2026-12-11') });
+  t.after(() => mock.timers.reset());
+  const html = views([['2025-06-01', 6.69]], '2026-12-11', { edit: false }).viewHtml(cFixed);
+  const plain = text(html);
+  assert.match(plain, /Các kỳ lãi suất\s*cố định 12 tháng, sau đó mỗi 6 tháng\s*22\/12\/2025 – 22\/12\/2026: 6\.69%\s*23\/12\/2026 – 22\/06\/2027: \?\s*23\/06\/2027 – 22\/12\/2027: \?/);
+  assert.match(plain, /Chỉ xem/);
+  assert.match(plain, /Dấu \? là kỳ chưa tới mốc điều chỉnh/);
+  assert.match(html, /<li class="cur"><span>22\/12\/2025 – 22\/12\/2026:/, 'kỳ đang chạy in đậm');
+  assert.doesNotMatch(html, /<input|<button|data-rp-|rt-sw|Lưu|Hủy|Mỗi bao nhiêu tháng|Cố định lãi suất trong/);
+});
+
+test('nhân viên: hợp đồng không cố định chỉ ghi "mỗi N tháng"; đã biết hết mức thì không có dòng giải thích dấu ?; hợp đồng tắt điều chỉnh có ghi chú thay danh sách', (t) => {
+  mock.timers.enable({ apis: ['Date'], now: day('2026-12-11') });
+  t.after(() => mock.timers.reset());
+  const known = text(views([['2024-07-16', 10.83], ['2026-05-01', 10.95]], '2026-12-11', { edit: false }).viewHtml({ ...c211, rateFixedMonths: null, rateAdjustMonths: 6 }));
+  assert.match(known, /Các kỳ lãi suất\s*mỗi 6 tháng\s*\d{2}\/\d{2}\/\d{4} – /);
+  assert.doesNotMatch(known, /cố định|Dấu \?/);
+  const off = text(views([['2024-07-16', 10.83]], '2026-12-11', { edit: false }).viewHtml({ ...c211, rateAdjustOff: true }));
+  assert.match(off, /Hợp đồng này giữ lãi suất trong file, không tự điều chỉnh/);
+  assert.doesNotMatch(off, /Các kỳ lãi suất/);
+});
+
+test('dòng Lãi suất: toàn quyền bấm để xem hoặc đổi; nhân viên bấm để xem các kỳ lãi suất; tài khoản khác không bấm được', (t) => {
+  mock.timers.enable({ apis: ['Date'], now: day('2026-12-11') });
+  t.after(() => mock.timers.reset());
+  const rows = [['2025-06-01', 6.69]];
+  const row = (perm) => views(rows, '2026-12-11', perm).rateRowHtml(cFixed);
+  const full = row({});
+  assert.ok(full.includes('is-btn') && full.includes('Bấm để xem hoặc đổi kỳ điều chỉnh lãi suất'));
+  const staff = row({ edit: false });
+  assert.ok(staff.includes('is-btn') && staff.includes('role="button"') && staff.includes('Bấm để xem các kỳ lãi suất'));
+  assert.ok(!staff.includes('đổi'), 'nhân viên không được mời đổi');
+  const guest = row({ edit: false, view: false });
+  assert.ok(!guest.includes('is-btn') && !guest.includes('role="button"'));
+});
+
+test('web: nhân viên mở bảng chỉ xem (readOnly) và không lưu được; state cho mọi tài khoản quản trị xem; máy chủ vẫn chỉ cho toàn quyền lưu', () => {
+  assert.ok(source.includes('readOnly: !S.canEditRates()'));
+  assert.ok(source.includes('if (busy || !draft || draft.readOnly) return;'));
+  assert.ok(source.includes("if (!draft || draft.readOnly) return;"), 'bấm / đổi trong bảng chỉ xem không làm gì');
+  const state = readFileSync(new URL('../js/state.js', import.meta.url), 'utf8');
+  assert.match(state, /export function canViewRatePeriods\(\) \{\s*const session = state && state\.session;\s*return !!session && session\.role === 'admin';/);
+  const fn = readFileSync(new URL('../supabase/functions/create-account/index.ts', import.meta.url), 'utf8');
+  assert.match(fn, /body\.type === 'save-contract-rate'\) \{\s*if \(!isSuper\) return json/);
+  assert.match(readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8'), /\.rp-tag \{/);
 });

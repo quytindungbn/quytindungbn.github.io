@@ -3804,6 +3804,7 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .rp-ic { width: 26px; height: 26px; border-radius: 50%; background: #f1e3b8; color: #8a6a22; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .rp-ic svg { width: 14px; height: 14px; }
 .rp-hd strong { font: 700 13.5px/1.25 var(--lux-sans); color: #5f4710; }
+.rp-tag { margin-left: auto; padding: 3px 9px; border: 1px solid #efe2bd; border-radius: 999px; background: #fff; color: #7a5d1c; font: 700 10.5px/1 var(--lux-sans); letter-spacing: .04em; white-space: nowrap; }
 .rp-bd { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
 .rp-sts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .rp-st { min-width: 0; padding: 9px 11px 10px; border: 1px solid #e6ece8; border-radius: 10px; background: #fafcfb; }

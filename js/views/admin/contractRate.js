@@ -22,8 +22,9 @@ function chipOf(contract) {
 
 export function rateRowHtml(contract) {
   const chip = chipOf(contract);
-  const clickable = chip.open && S.canEditRates();
-  const attrs = clickable ? ' role="button" tabindex="0" aria-expanded="false" aria-controls="rr-slot" title="Bấm để xem hoặc đổi kỳ điều chỉnh lãi suất"' : '';
+  const canEdit = S.canEditRates();
+  const clickable = chip.open && (canEdit || S.canViewRatePeriods());
+  const attrs = clickable ? ` role="button" tabindex="0" aria-expanded="false" aria-controls="rr-slot" title="${canEdit ? 'Bấm để xem hoặc đổi kỳ điều chỉnh lãi suất' : 'Bấm để xem các kỳ lãi suất'}"` : '';
   return `<div class="oc-line rr k-${chip.kind}${clickable ? ' is-btn' : ''}" id="rr-row"${attrs}><span>Lãi suất${chip.html}</span><b${S.contractLateRate(contract) ? ' title="Lãi suất quá hạn đã áp trong file (150% mức trong hạn), chỉ dùng cho các ngày quá hạn"' : ''}>${contract.interestRate}%/năm</b></div><div id="rr-slot"></div>`;
 }
 
@@ -96,6 +97,27 @@ function passedContext(contract, draft, cfg, today) {
   return { base, frame, paid, straddle: marked && !!paid && paid < frame };
 }
 
+// Danh sách các kỳ lãi suất (ngày – ngày: lãi suất); dùng chung cho bảng chỉnh của quản trị toàn quyền và bảng chỉ xem của nhân viên.
+function periodListHtml(probe, draft, cfg, today) {
+  const periods = draft.off ? [] : ratePeriods(probe, cfg, today);
+  if (!periods.length) return '';
+  const fixed = draft.fixed || 0;
+  return `<div><div class="rp-lb"><span>Các kỳ lãi suất</span><em>${fixed ? `cố định ${fixed} tháng, sau đó mỗi ${draft.months} tháng` : `mỗi ${draft.months} tháng`}</em></div><ul class="rp-pl">${periods.map((p) => `<li${p.current ? ' class="cur"' : ''}><span>${isoToVi(p.from)} – ${isoToVi(p.to)}:</span> <b${p.known ? '' : ' class="q"'}>${p.known ? `${p.rate}%` : '?'}</b></li>`).join('')}</ul></div>`;
+}
+
+// Bảng chỉ xem cho tài khoản không toàn quyền: chỉ có danh sách kỳ lãi suất, không có công tắc, nút chọn tháng hay nút Lưu.
+function viewHtml(contract) {
+  const cfg = S.getRateConfig();
+  const today = rateIso(vnNow());
+  const draft = { months: contract.rateAdjustMonths || (cfg && cfg.defaultMonths) || 6, off: !!contract.rateAdjustOff, fixed: contract.rateFixedMonths || 0 };
+  const list = periodListHtml(passedContext(contract, draft, cfg, today).base, draft, cfg, today);
+  const note = (text) => `<p class="rp-note">${icon('info')}<span>${text}</span></p>`;
+  const body = list
+    ? list + (list.includes(' class="q"') ? note('Dấu <b>?</b> là kỳ chưa tới mốc điều chỉnh, chưa biết mức lãi suất mới.') : '')
+    : note(draft.off ? 'Hợp đồng này giữ lãi suất trong file, không tự điều chỉnh.' : 'Chưa có kỳ lãi suất nào để hiển thị.');
+  return `<div class="rp ro"><div class="rp-hd"><span class="rp-ic">${icon('percent')}</span><strong>Điều chỉnh lãi suất</strong><span class="rp-tag">Chỉ xem</span></div><div class="rp-bd">${body}</div></div>`;
+}
+
 function panelHtml(contract, draft) {
   const cfg = S.getRateConfig();
   const today = rateIso(vnNow());
@@ -148,9 +170,7 @@ function panelHtml(contract, draft) {
     + `<button type="button" class="${fixedCustom ? 'on' : ''}" data-rp-f-other>Khác</button>`
     + (fixedCustom ? `<span class="rp-oth"><input data-rp-fixed-custom inputmode="numeric" maxlength="3" value="${fixed}" aria-label="Số tháng cố định lãi suất"/><em>tháng</em></span>` : '');
   const fixedRow = `<div><div class="rp-lb"><span>Cố định lãi suất trong bao nhiêu tháng đầu</span><em>chỉ khi cần</em></div><div class="rp-chips">${fixedChips}</div></div>`;
-  const periods = draft.off ? [] : ratePeriods(probe, cfg, today);
-  const periodsHtml = periods.length
-    ? `<div><div class="rp-lb"><span>Các kỳ lãi suất</span><em>${fixed ? `cố định ${fixed} tháng, sau đó mỗi ${draft.months} tháng` : `mỗi ${draft.months} tháng`}</em></div><ul class="rp-pl">${periods.map((p) => `<li${p.current ? ' class="cur"' : ''}><span>${isoToVi(p.from)} – ${isoToVi(p.to)}:</span> <b${p.known ? '' : ' class="q"'}>${p.known ? `${p.rate}%` : '?'}</b></li>`).join('')}</ul></div>` : '';
+  const periodsHtml = periodListHtml(probe, draft, cfg, today);
   return `<div class="rp ${done ? 'done' : ''}">
     <div class="rp-hd"><span class="rp-ic">${icon(done ? 'checkCircle' : 'percent')}</span><strong>${done ? 'Đã điều chỉnh lãi suất' : 'Điều chỉnh lãi suất tự động'}</strong>
       <label class="rt-sw"><input type="checkbox" data-rp-on ${draft.off ? '' : 'checked'} aria-label="Bật điều chỉnh lãi suất cho hợp đồng này"/><i></i></label></div>
@@ -178,9 +198,9 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
   const defaultMonths = () => S.getRateConfig()?.defaultMonths || 6;
 
   function open() {
-    draft = { months: contract.rateAdjustMonths || defaultMonths(), off: !!contract.rateAdjustOff, other: false, fixed: contract.rateFixedMonths || 0, fixedOther: false, error: '' };
+    draft = { months: contract.rateAdjustMonths || defaultMonths(), off: !!contract.rateAdjustOff, other: false, fixed: contract.rateFixedMonths || 0, fixedOther: false, error: '', readOnly: !S.canEditRates() };
     row().classList.add('open'); row().setAttribute('aria-expanded', 'true');
-    slot().innerHTML = panelHtml(contract, draft);
+    slot().innerHTML = paint();
   }
   function close() {
     draft = null;
@@ -189,15 +209,16 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
     if (slot()) slot().innerHTML = '';
   }
   let painting = false;
+  const paint = () => (draft.readOnly ? viewHtml(contract) : panelHtml(contract, draft));
   const repaint = () => {
     if (painting) return;
     painting = true;
-    try { slot().innerHTML = panelHtml(contract, draft); } finally { painting = false; }
+    try { slot().innerHTML = paint(); } finally { painting = false; }
   };
   const toggle = () => { if (!row() || !row().classList.contains('is-btn')) return; if (draft) close(); else open(); };
 
   async function save() {
-    if (busy || !draft) return;
+    if (busy || !draft || draft.readOnly) return;
     const months = draft.off ? (contract.rateAdjustMonths || null) : draft.months;
     const fixedMonths = draft.off ? (contract.rateFixedMonths || null) : (draft.fixed || null);
     busy = true;
@@ -216,7 +237,7 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
   wrap.addEventListener('click', (e) => {
     const t = e.target;
     if (t.closest('.rp')) {
-      if (!draft) return;
+      if (!draft || draft.readOnly) return;
       const preset = t.closest('[data-rp-m]');
       if (preset) { draft.months = Number(preset.dataset.rpM); draft.other = false; draft.error = ''; repaint(); return; }
       if (t.closest('[data-rp-other]')) { draft.other = true; repaint(); wrap.querySelector('[data-rp-custom]')?.focus(); return; }
@@ -230,7 +251,7 @@ export function mountContractRate(sheet, contract, { onChange } = {}) {
     if (t.closest('#rr-row')) toggle();
   });
   wrap.addEventListener('change', (e) => {
-    if (!draft) return;
+    if (!draft || draft.readOnly) return;
     if (e.target.matches('[data-rp-on]')) { draft.off = !e.target.checked; draft.error = ''; repaint(); return; }
     if (e.target.matches('[data-rp-custom]')) {
       const m = parseMonthsText(e.target.value);
