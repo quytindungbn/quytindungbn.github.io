@@ -91,6 +91,13 @@ function publicRow(row: Record<string, any> | null): Record<string, any> | null 
   const { salt, hash, ...rest } = row;
   return { ...rest, has_password: !!(salt && hash) };
 }
+// Phiên bị thu hồi khi tài khoản bị "buộc đăng xuất" (hoặc cấp lại mật khẩu) SAU lúc cấp mã; mã cũ không có iat thì chỉ xét tài khoản còn tồn tại.
+function sessionRevoked(claims: Record<string, any>, row: Record<string, any> | null): boolean {
+  if (!row) return true;
+  const iat = Number(claims.iat);
+  const forced = row.force_logout_at ? Date.parse(String(row.force_logout_at)) : NaN;
+  return Number.isFinite(iat) && Number.isFinite(forced) && forced >= (iat + 1) * 1000;
+}
 const rateBuckets = new Map<string, number[]>();
 function rateLimited(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
@@ -1830,6 +1837,16 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
+  // Mã đăng nhập hợp lệ nhưng tài khoản đã xóa, đã vô hiệu hóa hoặc bị buộc đăng xuất sau lúc cấp mã thì từ chối ở mọi hành động bên dưới.
+  {
+    const bearer = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const live = bearer ? await verifyJwt(bearer) : null;
+    if (live && (live.app_role === 'admin' || live.app_role === 'customer')) {
+      const { data: who } = await admin.from(live.app_role === 'admin' ? 'admins' : 'customers').select('id, salt, hash, force_logout_at').eq('id', live.row_id).maybeSingle();
+      if (!who || !who.salt || !who.hash || sessionRevoked(live, who)) return json({ ok: false, reason: 'Chưa đăng nhập hoặc phiên đã hết hạn.' }, 401);
+    }
+  }
+
   if (body.type === 'verify-own-password' || body.type === 'set-own-password') {
     const authHeader = req.headers.get('Authorization') || '';
     const selfToken = authHeader.replace(/^Bearer\s+/i, '');
@@ -1838,6 +1855,7 @@ Deno.serve(async (req) => {
       return json({ ok: false, reason: 'Chưa đăng nhập hoặc phiên đã hết hạn.' }, 401);
     }
     const selfTable = selfClaims.app_role === 'customer' ? 'customers' : 'admins';
+    if (rateLimited(`ownpw:${selfClaims.row_id}`, 12, 15 * 60 * 1000)) return json({ ok: false, reason: TOO_FAST_MSG }, 429);
 
     if (body.type === 'verify-own-password') {
       const { data: row } = await admin.from(selfTable).select('salt, hash').eq('id', selfClaims.row_id).maybeSingle();
@@ -1848,6 +1866,11 @@ Deno.serve(async (req) => {
 
     const newPw = String(body.newPassword || '').trim();
     if (newPw.length < MIN_PASSWORD_LENGTH) return json({ ok: false, reason: `Mật khẩu mới phải từ ${MIN_PASSWORD_LENGTH} ký tự.` }, 400);
+    const { data: selfRow } = await admin.from(selfTable).select('salt, hash, must_change_password').eq('id', selfClaims.row_id).maybeSingle();
+    if (!selfRow || !selfRow.salt || !selfRow.hash) return json({ ok: false, reason: 'Chưa đăng nhập hoặc phiên đã hết hạn.' }, 401);
+    if (!selfRow.must_change_password && !(await verifyCredential(String(body.currentPassword || ''), selfRow.salt, selfRow.hash))) {
+      return json({ ok: false, reason: 'Mật khẩu hiện tại không đúng.' }, 400);
+    }
     const cred = await makeCredential(newPw);
     const patch: Record<string, unknown> = { ...cred, must_change_password: !!body.mustChangePassword };
     const { error } = await admin.from(selfTable).update(patch).eq('id', selfClaims.row_id);
@@ -3206,7 +3229,7 @@ Deno.serve(async (req) => {
     const cred = await makeCredential(finalPassword);
 
     const { data: updated, error } = await admin.from('customers')
-      .update({ ...cred, must_change_password: true, failed_attempts: 0, locked_until: null })
+      .update({ ...cred, must_change_password: true, failed_attempts: 0, locked_until: null, force_logout_at: new Date().toISOString() })
       .eq('id', customerId).select('name').maybeSingle();
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'reset-customer-password', `Cấp lại mật khẩu khách hàng "**${updated?.name || customerId}**"`);
@@ -3225,7 +3248,7 @@ Deno.serve(async (req) => {
   if (body.type === 'deactivate-customer') {
     const customerId = String(body.customerId || '').trim();
     if (!customerId) return json({ ok: false, reason: 'Thiếu mã khách hàng.' }, 400);
-    const { data: updated, error } = await admin.from('customers').update({ salt: null, hash: null, must_change_password: false, failed_attempts: 0, locked_until: null }).eq('id', customerId).select('name').maybeSingle();
+    const { data: updated, error } = await admin.from('customers').update({ salt: null, hash: null, must_change_password: false, failed_attempts: 0, locked_until: null, force_logout_at: new Date().toISOString() }).eq('id', customerId).select('name').maybeSingle();
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'deactivate-customer', `Vô hiệu hóa tài khoản khách hàng "**${updated?.name || customerId}**"`);
     return json({ ok: true });
@@ -3271,7 +3294,7 @@ Deno.serve(async (req) => {
     const finalPassword = body.password && String(body.password).trim() ? String(body.password).trim() : genTempPassword();
     { const weak = weakPasswordReason(finalPassword); if (weak) return json({ ok: false, reason: weak }, 400); }
     const cred = await makeCredential(finalPassword);
-    const { data: updated, error } = await admin.from('admins').update({ ...cred, must_change_password: true, failed_attempts: 0, locked_until: null }).eq('id', staffId).select('name, username').maybeSingle();
+    const { data: updated, error } = await admin.from('admins').update({ ...cred, must_change_password: true, failed_attempts: 0, locked_until: null, ...(staffId === callerAdmin.id ? {} : { force_logout_at: new Date().toISOString() }) }).eq('id', staffId).select('name, username').maybeSingle();
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'reset-staff-password', `Cấp lại mật khẩu tài khoản "**${updated?.name || updated?.username || staffId}**"`);
     return json({ ok: true, tempPassword: finalPassword });

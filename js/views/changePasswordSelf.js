@@ -88,9 +88,9 @@ export function render(contentEl) {
 
     try {
       if (isAdmin) {
-        await S.setStaffPassword(session.id, pw1);
+        await S.setStaffPassword(session.id, pw1, { currentPassword: pwOld });
       } else {
-        await S.setCustomerPassword(session.id, pw1, { mustChangePassword: false });
+        await S.setCustomerPassword(session.id, pw1, { mustChangePassword: false, currentPassword: pwOld });
       }
       toast('Đã đổi mật khẩu thành công', 'success');
       e.target.reset();

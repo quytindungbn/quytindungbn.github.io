@@ -27,8 +27,8 @@ export async function createAccountSim({ source, env = {} } = {}) {
     env: { SUPABASE_URL: 'http://db.test', SUPABASE_SERVICE_ROLE_KEY: 'srk', CUSTOM_JWT_SECRET: secret, PASSWORD_PBKDF2_ITERATIONS: '1000', ...env },
     tables: {
       admins: [
-        { id: 'a_super', username: 'chuquy', name: 'Chủ quỹ', role: 'super', allowed_thon: [], allowed_xom: [] },
-        { id: 'a_staff', username: 'nv1', name: 'Nhân viên', role: 'staff', allowed_thon: ['Thôn 1'], allowed_xom: [] },
+        { id: 'a_super', username: 'chuquy', name: 'Chủ quỹ', role: 'super', allowed_thon: [], allowed_xom: [], salt: 's', hash: 'h' },
+        { id: 'a_staff', username: 'nv1', name: 'Nhân viên', role: 'staff', allowed_thon: ['Thôn 1'], allowed_xom: [], salt: 's', hash: 'h' },
       ],
       orgs: [{ id: 'org1', short_name: 'Quỹ thử', rate_auto_adjust: true, rate_default_months: 6, rate_apply_from: null }],
       customers: [], contracts: [], interest_rate_table: [], import_history: [], activity_log: [],
@@ -53,18 +53,18 @@ export async function createAccountSim({ source, env = {} } = {}) {
   await import(`${pathToFileURL(file).href}?v=${loadCounter}`);
   if (!sim.handler) throw new Error('Hàm không đăng ký Deno.serve');
 
-  sim.token = (adminId = 'a_super') => {
+  sim.token = (adminId = 'a_super', claims = {}) => {
     const head = b64u({ alg: 'HS256', typ: 'JWT' });
-    const body = b64u({ app_role: 'admin', row_id: adminId, exp: Math.floor(Date.now() / 1000) + 3600 });
+    const body = b64u({ app_role: 'admin', row_id: adminId, exp: Math.floor(Date.now() / 1000) + 3600, ...claims });
     return `${head}.${body}.${createHmac('sha256', secret).update(`${head}.${body}`).digest('base64url')}`;
   };
-  sim.call = async (payload, adminId = 'a_super', extraHeaders = {}) => {
+  sim.call = async (payload, adminId = 'a_super', extraHeaders = {}, claims = {}) => {
     const realError = console.error;
     const errors = [];
     console.error = (...a) => { errors.push(a.map(String).join(' ')); };
     try {
       const res = await sim.handler(new Request('https://p.supabase.co/functions/v1/create-account', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', ...(adminId === null ? {} : { Authorization: `Bearer ${sim.token(adminId)}` }), ...extraHeaders }, body: JSON.stringify(payload),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(adminId === null ? {} : { Authorization: `Bearer ${sim.token(adminId, claims)}` }), ...extraHeaders }, body: JSON.stringify(payload),
       }));
       return { status: res.status, body: await res.json(), errors };
     } finally { console.error = realError; }

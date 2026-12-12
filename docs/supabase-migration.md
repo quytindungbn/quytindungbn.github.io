@@ -4365,6 +4365,38 @@ Mật khẩu cũ vẫn dùng được, không ai phải đổi mật khẩu. Ghi
 
 **Thử file SQL trên Postgres 16 thật** (cơ sở dữ liệu tạm, dựng lại vai trò `anon`/`authenticated`/`service_role` và đúng các policy RLS trong tài liệu này): trước khi chạy, nhân viên đọc được `salt`/`hash` của chủ quỹ; sau khi chạy thì nhân viên và khách đều bị chặn khi đọc `salt`/`hash` hay `select *` từ `admins`/`customers`, các policy có truy vấn con (nhân viên thấy khách theo Thôn/Xóm, xem đăng ký thông báo theo phạm vi) vẫn chạy, `has_password` đúng (mật khẩu rỗng tính là chưa có), cập nhật `requests` chỉ đổi được `status`/`read_at`, `chat_messages` chỉ đổi được `read_at`, ghi trực tiếp vào `admins`/`customers`/`push_subscriptions` bị chặn, `service_role` vẫn đọc được `salt`/`hash`, và chạy lại lần 2 không lỗi. **Chưa thử trên project Supabase của chủ quỹ** (policy thật có thể có thêm chi tiết); nếu sau khi chạy SQL có màn hình báo thiếu quyền, chạy khối hoàn tác cuối file SQL rồi báo lại.
 
+### 10.182 Kiểm tra bảo mật nâng cao: thu hồi phiên, siết quyền, đổi mật khẩu (web 1.0.94 + SQL `20261213_session_revocation.sql` + deploy `create-account`)
+
+Sau 10.181, chủ quỹ nhờ kiểm tra tiếp "hacker còn lấy được dữ liệu hay chiếm quyền được không". Đã dựng lại **toàn bộ lược đồ và 42 policy RLS** từ tài liệu và các migration trên một Postgres 16 tạm (vai trò `anon`/`authenticated`/`service_role` giả lập, hàm `auth.jwt()` đọc claim như Supabase) rồi chạy bảng phân quyền theo từng loại tài khoản. Kết quả đo được **trước khi vá**:
+
+| Phát hiện (đã xác nhận bằng chạy thật) | Mức |
+|---|---|
+| "Buộc đăng xuất", "Cấp lại mật khẩu", vô hiệu hóa khách **không thu hồi mã đăng nhập đã cấp** (mã không có `exp`). Web chỉ tự đăng xuất trên máy đang mở; mã bị lấy cắp (máy mất, XSS, nhân viên đã nghỉ) vẫn dùng được với cả Edge Function lẫn gọi thẳng PostgREST | Cao |
+| Tài khoản nhân viên **đã bị xóa** vẫn đọc được `admins`, `call_log`, `monthly_snapshots` và sửa được trạng thái **mọi** yêu cầu (policy chỉ kiểm tra `app_role = 'admin'`, không kiểm tra tài khoản còn tồn tại) | Trung bình |
+| Khách đã **vô hiệu hóa** vẫn đọc hồ sơ của mình và tạo yêu cầu bằng mã cũ | Trung bình |
+| Nhân viên Thôn A đọc được **toàn bộ** `call_log`, ghi nhật ký cuộc gọi cho khách Thôn B, và sửa trạng thái yêu cầu của khách Thôn B bằng câu lệnh không có WHERE | Trung bình |
+| `set-own-password` không hỏi mật khẩu hiện tại: có mã đăng nhập là đổi được mật khẩu vĩnh viễn (biến "mượn tạm" thành "chiếm hẳn"); `verify-own-password` dò mật khẩu không giới hạn | Cao |
+| Khách chèn yêu cầu với `status` tùy ý và `id` tùy ý (vd. `<img onerror=…>`) qua PostgREST | Thấp |
+| Service worker mở địa chỉ bất kỳ trong dữ liệu thông báo | Thấp |
+
+**Đã vá**
+- **Thu hồi phiên ở máy chủ** (`sessionRevoked()` trong `create-account`): mọi hành động có kèm mã đăng nhập đều bị từ chối (401) khi tài khoản đã xóa, khách đã vô hiệu hóa (không còn mật khẩu), hoặc `force_logout_at` muộn hơn lúc cấp mã (claim `iat`, dung sai 1 giây; mã cũ không có `iat` chỉ xét tài khoản còn tồn tại). Cấp lại mật khẩu cho khách/nhân viên và vô hiệu hóa khách đặt luôn `force_logout_at` (trừ khi nhân viên tự cấp lại cho chính mình).
+- **Thu hồi phiên ở cơ sở dữ liệu** (SQL): hàm `public.session_live()` (security definer) cùng quy tắc trên, gắn **policy restrictive** "session live" vào mọi bảng mà tài khoản đăng nhập truy cập được (`orgs` vẫn đọc công khai cho màn đăng nhập, chỉ việc sửa cần phiên hợp lệ). Policy restrictive được AND với policy cũ nên không mở thêm quyền nào. Mã do Supabase Auth cấp (đăng ký tài khoản GoTrue) không có `app_role` nên cũng bị chặn.
+- **Siết phạm vi**: `call_log` (đọc, ghi) và cập nhật `requests` chỉ áp cho khách mà tài khoản đó xem được theo RLS của `customers`; khách chỉ tạo được yêu cầu `status = 'moi'`, chưa đọc, mã dạng `yc_…` do web sinh, ghi chú tối đa 4.000 ký tự.
+- **Tự đổi mật khẩu**: `set-own-password` phải kèm `currentPassword` đúng, trừ lần đổi bắt buộc khi tài khoản đang ở trạng thái `must_change_password` (vừa được cấp mật khẩu tạm); `verify-own-password` và `set-own-password` giới hạn 12 lần/15 phút cho mỗi tài khoản. Web gửi mật khẩu hiện tại ở màn "Đổi mật khẩu".
+- **Web tự đăng xuất khi phiên bị thu hồi**: vòng kiểm tra `checkForceLogout` coi "không còn đọc được dòng của chính mình" (không phải lỗi mạng) là phiên đã bị thu hồi và đăng xuất sau hai lần liên tiếp; nếu không thì người bị buộc đăng xuất sẽ chỉ thấy màn hình trống.
+- Service worker chỉ mở địa chỉ cùng nguồn khi bấm thông báo.
+
+**Đo sau khi vá (cùng bảng phân quyền)**: mã bị buộc đăng xuất, tài khoản đã xóa, khách đã vô hiệu hóa và người đăng ký Supabase Auth đều đọc được 0 dòng ở mọi bảng; đăng nhập lại sau khi bị buộc đăng xuất đọc bình thường; mã không có `iat` và `iat` dạng số thực vẫn dùng được; nhân viên mỗi thôn thấy đúng nhật ký cuộc gọi của thôn mình, ghi nhật ký cho khách thôn khác bị chặn; quản trị toàn quyền không đổi gì.
+
+**Thứ tự triển khai (quan trọng)**: (1) web 1.0.94 lên GitHub Pages (có sẵn khi đẩy lên `main`), tải lại trang; (2) deploy lại `create-account` (**không** cần deploy `send-due-reminders`); (3) chạy `supabase/migrations/20261213_session_revocation.sql`. Làm SQL trước web sẽ khiến người bị thu hồi chỉ thấy màn hình trống thay vì được đăng xuất; làm SQL trước khi deploy hàm thì màn "Đổi mật khẩu" bản cũ vẫn chạy nhưng mã bị lấy cắp chưa bị chặn ở Edge Function. Người đang dùng web bản cũ chưa tải lại sẽ gặp lỗi "Mật khẩu hiện tại không đúng" khi đổi mật khẩu cho đến khi tải lại trang.
+
+**Việc nên làm trên Supabase Dashboard (không làm được bằng mã)**: tắt đăng ký tài khoản Supabase Auth (Authentication › Sign In / Providers › tắt "Allow new users to sign up", vì app không dùng) và bật xác thực 2 lớp cho tài khoản Supabase và GitHub của chủ quỹ (ai đẩy được lên `main` là sửa được mã web mọi người đang dùng, kể cả lấy cắp mã đăng nhập). Bật bảo vệ nhánh `main` của repo nếu GitHub cho phép.
+
+**Còn lại, cần quyết định hoặc cần thêm công việc**: mã đăng nhập vẫn không có hạn dùng (`exp`), nay chỉ thu hồi được bằng "Buộc đăng xuất"/cấp lại mật khẩu/xóa tài khoản; thư viện Supabase vẫn tải từ `esm.sh` không ghim phiên bản; giới hạn tốc độ đăng nhập theo IP là bộ nhớ của từng phiên bản hàm (kẻ tấn công phân tán vẫn thử được, nhưng khóa theo tài khoản 5 lần sai/15 phút nằm trong cơ sở dữ liệu nên vẫn có tác dụng); `monthly_snapshots` (có tên khách và dư nợ từng hợp đồng của cả quỹ) mọi nhân viên còn phiên hợp lệ đọc được vì màn Tổng quan của nhân viên đang dùng; muốn giới hạn theo phạm vi cần đổi giao diện.
+
+**Kiểm chứng**: `tests/security.test.mjs` thêm 5 bài (thu hồi phiên theo `iat`, xóa/vô hiệu hóa; cấp lại mật khẩu thu hồi phiên; mật khẩu hiện tại bắt buộc và giới hạn tốc độ; web gửi `currentPassword` và tự đăng xuất; SQL phủ đủ bảng có policy) và 1 bài cho service worker. Bảng phân quyền trên Postgres thật chạy thủ công (không nằm trong bộ kiểm thử vì cần Postgres).
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

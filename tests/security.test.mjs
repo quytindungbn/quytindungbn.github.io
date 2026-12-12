@@ -90,10 +90,12 @@ test('giới hạn tốc độ theo địa chỉ IP: đăng nhập 100 lần/10 
 
 test('mật khẩu tối thiểu 8 ký tự ở mọi đường đặt mật khẩu', { skip }, async (t) => {
   const sim = await newSim(t);
+  const staffRow = sim.tables.admins.find((a) => a.id === 'a_staff');
+  staffRow.must_change_password = true; // đổi bắt buộc sau khi được cấp mật khẩu tạm: không cần mật khẩu hiện tại
   const weak = await sim.call({ type: 'set-own-password', newPassword: '1234567' }, 'a_staff');
   assert.equal(weak.status, 400);
   assert.equal((await sim.call({ type: 'set-own-password', newPassword: 'Abcd1234' }, 'a_staff')).body.ok, true);
-  assert.match(sim.tables.admins.find((a) => a.id === 'a_staff').hash, /^pbkdf2\$/);
+  assert.match(staffRow.hash, /^pbkdf2\$/);
   assert.equal((await sim.call({ type: 'staff', username: 'yeu', password: 'abc1234' })).status, 400);
   assert.equal((await sim.call({ type: 'customer', cccd: '079000000009', name: 'Yếu', password: 'abc1234' })).status, 400);
   assert.equal(sim.tables.customers.length, 0);
@@ -285,4 +287,93 @@ test('giao diện: không chèn thẳng tên, số điện thoại, ghi chú, m�
     }
   }
   assert.deepEqual(hits, [], 'dữ liệu người dùng phải qua escapeHtml trước khi chèn vào HTML');
+});
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+const pushBody = { type: 'save-push-subscription', endpoint: 'https://fcm.googleapis.com/fcm/send/x1', p256dh: 'k'.repeat(40), auth: 'a'.repeat(20) };
+
+test('thu hồi phiên: buộc đăng xuất, xóa tài khoản hay vô hiệu hóa thì mã đăng nhập cũ không dùng được nữa', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.tables.push_subscriptions = [];
+  const staff = sim.tables.admins.find((a) => a.id === 'a_staff');
+  const old = { iat: nowSec() - 100 };
+  assert.equal((await sim.call(pushBody, 'a_staff', {}, old)).body.ok, true, 'chưa bị buộc đăng xuất thì dùng được');
+  assert.equal((await sim.call(pushBody, 'a_staff')).body.ok, true, 'mã cũ không có iat vẫn dùng được khi chưa bị buộc đăng xuất');
+  staff.force_logout_at = new Date().toISOString();
+  assert.equal((await sim.call(pushBody, 'a_staff', {}, old)).status, 401, 'mã cấp TRƯỚC lúc buộc đăng xuất bị chặn');
+  assert.equal((await sim.call({ type: 'force-logout-customer', customerId: 'x' }, 'a_staff', {}, old)).status, 401);
+  assert.equal((await sim.call(pushBody, 'a_staff', {}, { iat: nowSec() + 5 })).body.ok, true, 'đăng nhập lại sau đó thì dùng được');
+  // quản trị toàn quyền bị thu hồi cũng không thực hiện được thao tác quản lý
+  sim.addCustomer({ id: 'c1', cccd: '079000000001', name: 'Khách 1' });
+  sim.tables.admins.find((a) => a.id === 'a_super').force_logout_at = new Date().toISOString();
+  assert.equal((await sim.call({ type: 'force-logout-customer', customerId: 'c1' }, 'a_super', {}, old)).status, 401);
+  assert.equal(sim.tables.customers[0].force_logout_at, undefined);
+  // tài khoản bị xóa
+  sim.tables.admins.splice(sim.tables.admins.findIndex((a) => a.id === 'a_staff'), 1);
+  assert.equal((await sim.call(pushBody, 'a_staff', {}, { iat: nowSec() + 5 })).status, 401);
+  // khách bị vô hiệu hóa (xóa mật khẩu) hoặc bị buộc đăng xuất
+  const customerToken = { app_role: 'customer', iat: nowSec() - 100 };
+  assert.equal((await sim.call(pushBody, 'c1', {}, customerToken)).body.ok, true);
+  const res = await sim.call({ type: 'deactivate-customer', customerId: 'c1' });
+  assert.equal(res.body.ok, true);
+  assert.equal((await sim.call(pushBody, 'c1', {}, customerToken)).status, 401);
+});
+
+test('cấp lại mật khẩu thu hồi các phiên đang mở (trừ khi tự cấp lại cho chính mình)', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.addCustomer({ id: 'c1', cccd: '079000000001', name: 'Khách 1' });
+  const old = { iat: nowSec() - 100 };
+  assert.equal((await sim.call({ type: 'reset-customer-password', customerId: 'c1', password: 'MatKhauMoi1' })).body.ok, true);
+  assert.ok(sim.tables.customers[0].force_logout_at, 'khách bị đăng xuất khỏi các thiết bị cũ');
+  assert.equal((await sim.call({ type: 'reset-staff-password', staffId: 'a_staff', password: 'MatKhauMoi1' })).body.ok, true);
+  assert.equal((await sim.call(pushBody, 'a_staff', {}, old)).status, 401);
+  const self = await sim.call({ type: 'reset-staff-password', staffId: 'a_super', password: 'MatKhauMoi1' }, 'a_super', {}, old);
+  assert.equal(self.body.ok, true);
+  assert.equal(sim.tables.admins.find((a) => a.id === 'a_super').force_logout_at, undefined, 'tự cấp lại cho mình thì không tự đăng xuất');
+});
+
+test('tự đổi mật khẩu: phải nhập đúng mật khẩu hiện tại (trừ lần đổi bắt buộc), thử sai quá nhiều lần bị chặn', { skip }, async (t) => {
+  const sim = await newSim(t);
+  await sim.call({ type: 'staff', username: 'nv9', name: 'NV 9', password: 'MatKhau123' });
+  const row = sim.tables.admins.find((a) => a.username === 'nv9');
+  const hashBefore = row.hash;
+  const change = (payload) => sim.call({ type: 'set-own-password', ...payload }, row.id);
+  assert.equal(row.must_change_password, true);
+  row.must_change_password = false;
+  assert.equal((await change({ newPassword: 'MatKhauMoi1' })).status, 400, 'thiếu mật khẩu hiện tại');
+  assert.equal((await change({ newPassword: 'MatKhauMoi1', currentPassword: 'sai-mat-khau' })).status, 400, 'sai mật khẩu hiện tại');
+  assert.equal(row.hash, hashBefore, 'mật khẩu không bị đổi');
+  assert.equal((await change({ newPassword: 'MatKhauMoi1', currentPassword: 'MatKhau123' })).body.ok, true);
+  assert.equal((await login(sim, 'admin', 'nv9', 'MatKhauMoi1')).body.ok, true);
+  row.must_change_password = true; // vừa được cấp mật khẩu tạm: đổi bắt buộc không cần mật khẩu hiện tại
+  assert.equal((await change({ newPassword: 'MatKhauMoi2' })).body.ok, true);
+  for (let i = 0; i < 12; i++) await sim.call({ type: 'verify-own-password', password: 'doan-mo' }, row.id);
+  assert.equal((await sim.call({ type: 'verify-own-password', password: 'doan-mo' }, row.id)).status, 429, 'dò mật khẩu bằng mã đăng nhập đánh cắp bị chặn');
+});
+
+test('web: gửi mật khẩu hiện tại khi tự đổi mật khẩu và tự đăng xuất khi phiên bị thu hồi', () => {
+  assert.match(stateSrc, /type: 'set-own-password', newPassword, currentPassword: opts\.currentPassword/);
+  assert.equal((stateSrc.match(/currentPassword: opts\.currentPassword \|\| ''/g) || []).length, 2, 'cả khách và nhân viên');
+  assert.match(read('js/views/changePasswordSelf.js'), /setStaffPassword\(session\.id, pw1, \{ currentPassword: pwOld \}\)/);
+  assert.match(read('js/views/changePasswordSelf.js'), /setCustomerPassword\(session\.id, pw1, \{ mustChangePassword: false, currentPassword: pwOld \}\)/);
+  const poll = sliceFn('export async function checkForceLogout()');
+  assert.match(poll, /if \(res\.error\) return;/, 'lỗi mạng thì bỏ qua lần này');
+  assert.match(poll, /:gone/, 'không đọc được dòng của chính mình (phiên bị thu hồi) thì đăng xuất');
+});
+
+test('SQL thu hồi phiên: mọi bảng có policy cho tài khoản đăng nhập đều có policy "session live", trùng quy tắc với create-account', () => {
+  const sql = read('supabase/migrations/20261213_session_revocation.sql');
+  const listed = new Set([...sql.match(/array\[([^\]]*)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]));
+  const withPolicy = new Set([...schemaText().matchAll(/create policy\s+(?:"[^"]+"|\w+)\s+on\s+(?:public\.)?([a-z_]+)(?![\w%.])/gi)].map((m) => m[1]));
+  for (const table of withPolicy) if (table !== 'orgs') assert.ok(listed.has(table), `bảng ${table} có policy nhưng chưa có "session live"`);
+  assert.match(sql, /create policy "session live update" on public\.orgs as restrictive for update/);
+  assert.match(sql, /security definer set search_path = ''/);
+  assert.match(sql, /\(auth\.jwt\(\) ->> 'iat'\)::numeric \+ 1/, 'cùng cách so iat + 1 giây với sessionRevoked');
+  assert.match(read('supabase/functions/create-account/index.ts'), /forced >= \(iat \+ 1\) \* 1000/);
+  assert.match(sql, /c\.has_password/, 'khách bị vô hiệu hóa (xóa mật khẩu) thì phiên cũ bị thu hồi');
+  assert.match(sql, /create policy "customer creates own request" on public\.requests for insert/);
+});
+
+test('service worker: bấm thông báo chỉ mở địa chỉ cùng nguồn với ứng dụng', () => {
+  assert.match(read('sw.js'), /target\.origin !== self\.location\.origin\) target = new URL\('\.\/', self\.location\.origin\)/);
 });

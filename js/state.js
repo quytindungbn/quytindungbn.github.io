@@ -768,7 +768,7 @@ export async function verifyCustomerPassword(customerId, password) {
 export async function setCustomerPassword(customerId, newPassword, opts = {}) {
   const session = getSession();
   const res = await callCreateAccountFunction(session?.sbToken, {
-    type: 'set-own-password', newPassword, mustChangePassword: !!opts.mustChangePassword,
+    type: 'set-own-password', newPassword, currentPassword: opts.currentPassword || '', mustChangePassword: !!opts.mustChangePassword,
   });
   if (!res.ok) throw new Error(res.reason || 'Không đổi được mật khẩu.');
   const c = getCustomer(customerId);
@@ -1749,9 +1749,15 @@ export async function checkForceLogout() {
   let data;
   try {
     const res = await sb.from(table).select('must_change_password, force_logout_at').eq('id', session.id).maybeSingle();
+    if (res.error) return;
     data = res.data;
   } catch (e) { return; }
-  if (!data) return;
+  if (!data) {
+    // Không còn đọc được dòng của chính mình: phiên đã bị thu hồi hoặc tài khoản đã bị xóa; hai lần liên tiếp thì đăng xuất.
+    const gone = `${session.id}:gone`;
+    if (pendingForceLogoutSignal === gone) { pendingForceLogoutSignal = null; logout(); } else pendingForceLogoutSignal = gone;
+    return;
+  }
   const getSelf = () => (session.role === 'admin' ? getAdmin(session.id) : getCustomer(session.id));
   const wasMustChange = !!getSelf()?.mustChangePassword;
   const wasForceLogoutAt = getSelf()?.forceLogoutAt || null;
@@ -1968,7 +1974,7 @@ export async function verifyAdminPassword(id, password) {
 
 export async function setStaffPassword(id, newPassword, opts = {}) {
   const session = getSession();
-  const res = await callCreateAccountFunction(session?.sbToken, { type: 'set-own-password', newPassword, mustChangePassword: !!opts.mustChangePassword });
+  const res = await callCreateAccountFunction(session?.sbToken, { type: 'set-own-password', newPassword, currentPassword: opts.currentPassword || '', mustChangePassword: !!opts.mustChangePassword });
   if (!res.ok) throw new Error(res.reason || 'Không đổi được mật khẩu.');
   logUiAction('change-password', 'Tự đổi mật khẩu đăng nhập');
   const a = getAdmin(id);
