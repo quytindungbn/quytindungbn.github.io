@@ -4363,6 +4363,8 @@ Mật khẩu cũ vẫn dùng được, không ai phải đổi mật khẩu. Ghi
 
 **Kiểm chứng**: `tests/security.test.mjs` (16 bài) chạy thật `create-account` và `send-due-reminders` trong môi trường giả lập, và chạy thử trên Chromium thật màn hình đăng nhập dưới CSP (không có vi phạm; chuỗi `onerror` và `javascript:` chèn vào bị chặn). Thử ngược: trả `create-account`, `send-due-reminders`, `support.js` và `index.html` về bản cũ thì 10 bài báo lỗi.
 
+**Thử file SQL trên Postgres 16 thật** (cơ sở dữ liệu tạm, dựng lại vai trò `anon`/`authenticated`/`service_role` và đúng các policy RLS trong tài liệu này): trước khi chạy, nhân viên đọc được `salt`/`hash` của chủ quỹ; sau khi chạy thì nhân viên và khách đều bị chặn khi đọc `salt`/`hash` hay `select *` từ `admins`/`customers`, các policy có truy vấn con (nhân viên thấy khách theo Thôn/Xóm, xem đăng ký thông báo theo phạm vi) vẫn chạy, `has_password` đúng (mật khẩu rỗng tính là chưa có), cập nhật `requests` chỉ đổi được `status`/`read_at`, `chat_messages` chỉ đổi được `read_at`, ghi trực tiếp vào `admins`/`customers`/`push_subscriptions` bị chặn, `service_role` vẫn đọc được `salt`/`hash`, và chạy lại lần 2 không lỗi. **Chưa thử trên project Supabase của chủ quỹ** (policy thật có thể có thêm chi tiết); nếu sau khi chạy SQL có màn hình báo thiếu quyền, chạy khối hoàn tác cuối file SQL rồi báo lại.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
