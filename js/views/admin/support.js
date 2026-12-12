@@ -120,18 +120,18 @@ function renderRequestsList(contentEl, admin) {
   contentEl.innerHTML = list.length ? list.map((r) => {
     const cust = S.getCustomer(r.customerId);
     return `
-    <div class="card order-card" data-id="${r.id}">
+    <div class="card order-card" data-id="${escapeHtml(r.id)}">
       <div class="oc-top">
-        <span class="oc-code">${cust ? cust.name : '—'} · ${cust ? cust.phone : ''}</span>
+        <span class="oc-code">${cust ? escapeHtml(cust.name) : '—'} · ${cust ? escapeHtml(cust.phone) : ''}</span>
         ${statusBadge(S.REQUEST_STATUS_MAP[r.status])}
       </div>
       <div class="oc-line"><span>Loại</span><b>${S.REQUEST_TYPE.find((t) => t.id === r.type)?.label}</b></div>
       ${r.amount ? `<div class="oc-line"><span>Số tiền</span><b>${formatVND(r.amount)}</b></div>` : ''}
-      <div class="oc-line"><span>Nội dung</span><b>${r.note || r.purpose || '—'}</b></div>
+      <div class="oc-line"><span>Nội dung</span><b>${escapeHtml(r.note || r.purpose || '—')}</b></div>
       <div class="oc-line"><span>Ngày gửi</span><b>${formatDateTime(r.createdAt)}</b></div>
       <div class="oc-foot">
         ${r.type === 'quen_mat_khau' && cust && !isStaff ? `<button class="link-more" data-reset-pw="${cust.id}" style="border:none;background:none;cursor:pointer;margin-right:12px">Cấp lại mật khẩu →</button>` : ''}
-        <button class="link-more" data-update="${r.id}" style="border:none;background:none;cursor:pointer">Cập nhật trạng thái →</button>
+        <button class="link-more" data-update="${escapeHtml(r.id)}" style="border:none;background:none;cursor:pointer">Cập nhật trạng thái →</button>
       </div>
     </div>`;
   }).join('') : `<div class="card card-pad">${emptyState({ iconName: 'clipboard', title: 'Không có yêu cầu', message: 'Chưa có yêu cầu tư vấn nào phù hợp.' })}</div>`;
@@ -214,10 +214,10 @@ function drawConversationList(contentEl, filterEl) {
     return `
     <div class="card order-card" data-id="${conv.customerId}" style="cursor:pointer">
       <div class="flex items-center gap-10">
-        <div class="row-thumb" style="width:40px;height:40px;font-size:14px;background:${colorFor(conv.customerId)};flex:none">${initials(name)}</div>
+        <div class="row-thumb" style="width:40px;height:40px;font-size:14px;background:${colorFor(conv.customerId)};flex:none">${escapeHtml(initials(name))}</div>
         <div style="min-width:0;flex:1">
           <div class="flex items-center gap-8">
-            <span class="fw-700" style="font-size:14px">${name}</span>
+            <span class="fw-700" style="font-size:14px">${escapeHtml(name)}</span>
             ${conv.unreadCount ? `<span class="badge badge-red">${conv.unreadCount}</span>` : ''}
           </div>
           <div class="text-sm text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${conv.lastSenderRole === 'admin' ? 'Bạn: ' : ''}${escapeHtml(conv.lastMessage)}</div>

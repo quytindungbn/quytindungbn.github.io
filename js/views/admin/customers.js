@@ -470,7 +470,7 @@ export function customerLedgerGroupsHtml(groups, canManageZalo) {
         return `<section class="customer-ledger-group" style="--g-n:${contracts.length}">
           <div class="customer-ledger-person">
             <button type="button" class="customer-ledger-person-main" data-id="${c.id}" aria-label="Xem khách hàng ${escapeHtml(c.name)}${dueCount ? `, có ${dueCount} việc đến hạn` : ''}">
-              <span class="customer-ledger-avatar" style="background:${colorFor(c.id)}">${initials(c.name)}${dueCount ? `<b class="cl-due">${dueCount > 9 ? '9+' : dueCount}</b>` : ''}</span>
+              <span class="customer-ledger-avatar" style="background:${colorFor(c.id)}">${escapeHtml(initials(c.name))}${dueCount ? `<b class="cl-due">${dueCount > 9 ? '9+' : dueCount}</b>` : ''}</span>
               <span class="customer-ledger-identity">
                 <span class="customer-ledger-name">${escapeHtml(c.name)}${dueCount ? `<b class="cl-due cl-due-n">${dueCount > 9 ? '9+' : dueCount}</b>` : ''}</span>
                 <span class="customer-ledger-address">${escapeHtml(location)}</span>
@@ -598,7 +598,7 @@ function openCustomerForm(customer) {
     title: isEdit ? 'Sửa khách hàng' : 'Tạo tài khoản khách hàng',
     bodyHtml: isEdit ? `
       <form id="cf">
-        <div class="field"><label>Số CCCD</label><input name="cccd" required pattern="\\d{9,12}" value="${customer.cccd}" readonly/></div>
+        <div class="field"><label>Số CCCD</label><input name="cccd" required pattern="\\d{9,12}" value="${escapeHtml(customer.cccd)}" readonly/></div>
         <div class="field"><label>Họ tên</label><input name="name" required value="${esc(customer.name)}"/></div>
         <div class="field">
           <label>Số điện thoại</label>
@@ -659,8 +659,8 @@ function showCredential(customer, tempPassword) {
     bodyHtml: `
       <p class="text-sm text-muted mb-16">Gửi thông tin sau cho khách hàng để họ đăng nhập lần đầu (bắt buộc đổi mật khẩu ngay sau khi đăng nhập):</p>
       <div class="card card-pad" style="background:var(--surface-alt)">
-        <div class="oc-line"><span>Tên đăng nhập (CCCD)</span><b>${customer.cccd}</b></div>
-        <div class="oc-line"><span>Mật khẩu tạm</span><b>${tempPassword}</b></div>
+        <div class="oc-line"><span>Tên đăng nhập (CCCD)</span><b>${escapeHtml(customer.cccd)}</b></div>
+        <div class="oc-line"><span>Mật khẩu tạm</span><b>${escapeHtml(tempPassword)}</b></div>
       </div>
     `,
     footHtml: `<button class="btn btn-primary btn-block" data-close>Đã hiểu</button>`,
@@ -703,7 +703,7 @@ function buildContractNotificationPreset(contract, customer) {
 
 function openSendNotificationModal(customer, preset = {}) {
   openModal({
-    title: `Gửi thông báo cho ${customer.name}`,
+    title: `Gửi thông báo cho ${escapeHtml(customer.name)}`,
     bodyHtml: `
       <div class="field">
         <label>Tiêu đề</label>
@@ -1140,7 +1140,7 @@ export function openCustomerDetail(customerId, { readOnly = false, context = 'cu
         ${contracts.length ? pagerDotsHtml('customer') : ''}
         <button type="button" class="cd-close" data-cd-close aria-label="Đóng">${icon('x')}</button>
         <div class="cd-id">
-          <span class="cd-avatar" style="background:${colorFor(c.id)}">${initials(c.name)}</span>
+          <span class="cd-avatar" style="background:${colorFor(c.id)}">${escapeHtml(initials(c.name))}</span>
           <div class="cd-id-tx"><span class="cd-eyebrow">Hồ sơ khách hàng</span><h2 class="cd-name">${escapeHtml(c.name)}</h2><p class="cd-sub">CCCD ${escapeHtml(c.cccd)}</p>${addressText ? `<p class="cd-addr">${icon('mapPin', 'icon-sm')}<span>${escapeHtml(addressText)}</span></p>` : ''}</div>
         </div>
         <div class="cd-chips">
@@ -1421,7 +1421,7 @@ export function openCustomerDetail(customerId, { readOnly = false, context = 'cu
       if (forceLogoutBtn) forceLogoutBtn.addEventListener('click', () => {
         confirmDialog({
           title: 'Đăng xuất tài khoản này?',
-          message: `"${c.name}" sẽ bị đăng xuất khỏi mọi nơi đang đăng nhập, không cần đổi mật khẩu.`,
+          message: `"${escapeHtml(c.name)}" sẽ bị đăng xuất khỏi mọi nơi đang đăng nhập, không cần đổi mật khẩu.`,
           confirmLabel: 'Đăng xuất',
           onConfirm: async () => {
             try { await S.forceLogoutCustomer(customerId); toast('Đã đăng xuất tài khoản này', 'success'); }
@@ -1436,7 +1436,7 @@ export function openCustomerDetail(customerId, { readOnly = false, context = 'cu
       const delBtn = sheet.querySelector('#btn-del-cust');
       if (delBtn) delBtn.addEventListener('click', () => {
         confirmDialog({
-          title: 'Xóa Use?', message: `Gỡ tài khoản đăng nhập của "${c.name}"? Hồ sơ và hợp đồng vẫn được giữ nguyên bên Khách hàng & Hợp đồng — có thể "Tạo User" lại bất cứ lúc nào.`,
+          title: 'Xóa Use?', message: `Gỡ tài khoản đăng nhập của "${escapeHtml(c.name)}"? Hồ sơ và hợp đồng vẫn được giữ nguyên bên Khách hàng & Hợp đồng — có thể "Tạo User" lại bất cứ lúc nào.`,
           confirmLabel: 'Xóa Use', danger: true,
           onConfirm: async () => {
             try { await S.deactivateCustomerAccount(customerId); closeFn(); toast('Đã xóa Use (hồ sơ/hợp đồng vẫn còn)', 'success'); }
@@ -2157,7 +2157,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
       const delBtn = sheet.querySelector('#del-contract');
       if (delBtn) delBtn.addEventListener('click', () => {
         confirmDialog({
-          title: 'Xóa hợp đồng?', message: `Xóa hợp đồng ${contract.code}? Nếu hợp đồng vẫn còn trong file Excel, lần nhập sau sẽ tạo lại.`,
+          title: 'Xóa hợp đồng?', message: `Xóa hợp đồng ${escapeHtml(contract.code)}? Nếu hợp đồng vẫn còn trong file Excel, lần nhập sau sẽ tạo lại.`,
           confirmLabel: 'Xóa', danger: true,
           onConfirm: async () => {
             try { await S.deleteContract(contract.id); closeFn(); toast('Đã xóa hợp đồng', 'success'); window.__qtdRedrawCustomers?.(); }
@@ -2298,7 +2298,7 @@ function openImportModal() {
             ${(res.coBorrowerChanges || []).length ? `<div class="text-sm mb-8" style="color:var(--warning)">${icon('alert', 'icon-sm')} ${res.coBorrowerChanges.length} khách đổi người cùng vay, đã bỏ khỏi danh sách OA: ${res.coBorrowerChanges.slice(0, 5).map((x) => `${escapeHtml(x.name)} (${escapeHtml(x.prev)} → ${escapeHtml(x.now)})`).join('; ')}${res.coBorrowerChanges.length > 5 ? '…' : ''}</div>` : ''}
             ${res.newAccounts.length ? `
               <div class="fw-700 text-sm mb-6">Tài khoản Use mới tự tạo (gửi cho khách hàng):</div>
-              ${res.newAccounts.map((a) => `<div class="oc-line"><span>${a.name} (${a.cccd})</span><b>${a.tempPassword}</b></div>`).join('')}
+              ${res.newAccounts.map((a) => `<div class="oc-line"><span>${escapeHtml(a.name)} (${escapeHtml(a.cccd)})</span><b>${escapeHtml(a.tempPassword)}</b></div>`).join('')}
             ` : ''}
             ${res.errors.length ? `<div class="text-sm text-danger mt-8">${res.errors.slice(0, 5).map(escapeHtml).join('<br/>')}</div>` : ''}
           </div>

@@ -53,7 +53,7 @@ function permissionSummary(a) {
 
 function draw(contentEl) {
 
-  const customers = S.getState().customers.filter((c) => c.salt && c.hash);
+  const customers = S.getState().customers.filter((c) => c.hasAccount);
   const admins = S.listAdmins();
   const lockedCount = customers.filter((c) => S.isCustomerLocked(c)).length;
   const loggedInCount = customers.filter((c) => S.hasCustomerLoggedIn(c)).length;
@@ -145,10 +145,10 @@ function userRowHtml(c) {
   const locked = S.isCustomerLocked(c);
   return `
     <div class="list-row" data-open-use="${c.id}" style="cursor:pointer">
-      <div class="row-thumb" style="background:${colorFor(c.id)}">${initials(c.name)}</div>
+      <div class="row-thumb" style="background:${colorFor(c.id)}">${escapeHtml(initials(c.name))}</div>
       <div class="row-main">
-        <div class="row-title">${c.name} <span class="badge badge-blue">Use</span>${locked ? ' <span class="badge badge-red">Đang khóa</span>' : ''}</div>
-        <div class="row-sub">${maskCccd(c.cccd)} · ${c.phone || 'Chưa có SĐT'}</div>
+        <div class="row-title">${escapeHtml(c.name)} <span class="badge badge-blue">Use</span>${locked ? ' <span class="badge badge-red">Đang khóa</span>' : ''}</div>
+        <div class="row-sub">${escapeHtml(maskCccd(c.cccd))} · ${escapeHtml(c.phone || 'Chưa có SĐT')}</div>
       </div>
       ${statusDotsHtml(S.hasCustomerLoggedIn(c), S.hasPushEnabled(c.id))}
     </div>`;
@@ -158,10 +158,10 @@ function adminRowHtml(a) {
   const roleLabel = a.role === 'super' ? 'Toàn quyền' : 'Chỉ xem';
   return `
     <div class="list-row" data-open-admin="${a.id}" style="cursor:pointer">
-      <div class="row-thumb" style="background:${colorFor(a.id)}">${initials(a.name)}</div>
+      <div class="row-thumb" style="background:${colorFor(a.id)}">${escapeHtml(initials(a.name))}</div>
       <div class="row-main">
-        <div class="row-title">${a.name} <span class="badge ${a.role === 'super' ? 'badge-purple' : 'badge-green'}">Quản trị viên · ${roleLabel}</span>${a.role === 'staff' && a.canManageUsers ? ' <span class="badge badge-blue">+ Quản lý User</span>' : ''}${a.role === 'staff' && a.canManageZaloOA ? ' <span class="badge badge-blue">+ Quản lý OA</span>' : ''}${a.role === 'staff' && a.canViewBalanceSheet ? ' <span class="badge badge-blue">+ Quản trị</span>' : ''}</div>
-        <div class="row-sub">@${a.username}${a.role === 'staff' ? ' · Xem được: ' + permissionSummary(a) : ''}</div>
+        <div class="row-title">${escapeHtml(a.name)} <span class="badge ${a.role === 'super' ? 'badge-purple' : 'badge-green'}">Quản trị viên · ${roleLabel}</span>${a.role === 'staff' && a.canManageUsers ? ' <span class="badge badge-blue">+ Quản lý User</span>' : ''}${a.role === 'staff' && a.canManageZaloOA ? ' <span class="badge badge-blue">+ Quản lý OA</span>' : ''}${a.role === 'staff' && a.canViewBalanceSheet ? ' <span class="badge badge-blue">+ Quản trị</span>' : ''}</div>
+        <div class="row-sub">@${escapeHtml(a.username)}${a.role === 'staff' ? ' · Xem được: ' + escapeHtml(permissionSummary(a)) : ''}</div>
       </div>
     </div>`;
 }
@@ -172,7 +172,7 @@ function showCredential(title, username, password) {
     bodyHtml: `
       <p class="text-sm text-muted mb-16">Gửi thông tin sau cho người dùng:</p>
       <div class="card card-pad" style="background:var(--surface-alt)">
-        <div class="oc-line"><span>Tên đăng nhập</span><b>${username}</b></div>
+        <div class="oc-line"><span>Tên đăng nhập</span><b>${escapeHtml(username)}</b></div>
         <div class="oc-line"><span>Mật khẩu</span><b>${password}</b></div>
       </div>
     `,
@@ -191,8 +191,8 @@ function permissionTreeHtml(tree, admin) {
     <div class="flex-col gap-10">${tree.map(({ thon, xomList }) => `
     <div class="card card-pad" style="background:var(--surface-alt)">
       <label class="flex items-center gap-8" style="font-size:14px;font-weight:700;cursor:pointer">
-        <input type="checkbox" name="thon" value="${thon}" ${admin?.allowedThon.includes(thon) ? 'checked' : ''}/>
-        ${icon('mapPin', 'icon-sm')} ${thon} <span class="text-faint" style="font-weight:500">(cả thôn)</span>
+        <input type="checkbox" name="thon" value="${escapeHtml(thon)}" ${admin?.allowedThon.includes(thon) ? 'checked' : ''}/>
+        ${icon('mapPin', 'icon-sm')} ${escapeHtml(thon)} <span class="text-faint" style="font-weight:500">(cả thôn)</span>
       </label>
       ${xomList.length ? `
       <div class="chip-row mt-8" style="flex-wrap:wrap">
@@ -265,7 +265,7 @@ function openAdminDetail(admin, tree, contentEl) {
     openModal({
       title: admin.name,
       bodyHtml: `
-        <div class="oc-line"><span>Tên đăng nhập</span><b>@${admin.username}</b></div>
+        <div class="oc-line"><span>Tên đăng nhập</span><b>@${escapeHtml(admin.username)}</b></div>
         <div class="oc-line"><span>Vai trò</span><b>${admin.role === 'super' ? 'Quản trị viên toàn quyền' : 'Quản trị viên chỉ xem'}</b></div>
         ${admin.role === 'staff' ? `<div class="oc-line" style="align-items:flex-start"><span>Địa bàn được xem</span><b style="text-align:right;max-width:65%">${permissionSummary(admin)}</b></div>` : ''}
         <p class="field-hint mt-16">Bạn chỉ quản lý được Use khách hàng — chỉ quản trị viên toàn quyền mới quản lý được tài khoản Quản trị viên/nhân viên khác.</p>
@@ -289,7 +289,7 @@ function openAdminDetail(admin, tree, contentEl) {
         </div>
         <div class="field-hint">Tên này hiện ở khắp nơi (Nhật ký sử dụng, Quản lý User...) — sửa lại nếu tài khoản còn để tên chung chung như "Quản trị viên".</div>
       </div>
-      <div class="oc-line"><span>Tên đăng nhập</span><b>@${admin.username}</b></div>
+      <div class="oc-line"><span>Tên đăng nhập</span><b>@${escapeHtml(admin.username)}</b></div>
       ${viewerIsSuper && !isSelf ? `
       <div class="field">
         <label>Vai trò</label>
@@ -382,7 +382,7 @@ function openAdminDetail(admin, tree, contentEl) {
       if (forceLogoutBtn) forceLogoutBtn.addEventListener('click', () => {
         confirmDialog({
           title: 'Đăng xuất tài khoản này?',
-          message: `"${admin.name}" (@${admin.username}) sẽ bị đăng xuất khỏi mọi nơi đang đăng nhập, không cần đổi mật khẩu.`,
+          message: `"${escapeHtml(admin.name)}" (@${escapeHtml(admin.username)}) sẽ bị đăng xuất khỏi mọi nơi đang đăng nhập, không cần đổi mật khẩu.`,
           confirmLabel: 'Đăng xuất',
           onConfirm: async () => {
             try { await S.forceLogoutStaff(admin.id); toast('Đã đăng xuất tài khoản này', 'success'); closeFn(); }
@@ -393,7 +393,7 @@ function openAdminDetail(admin, tree, contentEl) {
       const delBtn = sheet.querySelector('#btn-del-admin');
       if (delBtn) delBtn.addEventListener('click', () => {
         confirmDialog({
-          title: 'Xóa quản trị viên?', message: `Xóa tài khoản "${admin.name}" (@${admin.username})?`,
+          title: 'Xóa quản trị viên?', message: `Xóa tài khoản "${escapeHtml(admin.name)}" (@${escapeHtml(admin.username)})?`,
           confirmLabel: 'Xóa', danger: true,
           onConfirm: async () => {
             try {

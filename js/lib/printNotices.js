@@ -3,6 +3,7 @@ import { vnNow } from './vnTime.js';
 import { asciiOnly, buildVietQrPayload, vietQrSvg } from './vietQrLocal.js';
 import { transferContent } from './transferContent.js';
 import { hasOverdueLine } from './interestBreakdown.js';
+import { bindPrintPage } from './printPage.js';
 
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 const UNITS = ['', 'nghìn', 'triệu', 'tỷ'];
@@ -182,8 +183,8 @@ export function buildNoticeHtml({ type, contract, customer, org, interest, rate,
       .pay dl{display:contents;font-size:8pt;line-height:1.28}
       .pay dt{grid-column:3;white-space:nowrap;font-style:italic}.pay dd{grid-column:5;margin:0;overflow-wrap:anywhere}.pay dd.k{font-weight:700}.pay dd.amt{font-size:9.6pt;line-height:1.1}
       @media print{body{background:#fff}.toolbar{display:none}.sheet{margin:0;box-shadow:none;width:210mm;height:296.5mm;min-height:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-    </style></head><body><div class="toolbar"><button onclick="window.print()">In giấy báo</button><span>Kiểm tra số liệu và ngày yêu cầu trước khi phát hành.</span></div><article class="sheet"><div class="page">
-      <header class="head">${logoUrl ? `<img class="logo" src="${h(logoUrl)}" alt="" onerror="this.hidden=true">` : '<span></span>'}<div><div class="org">${orgName}</div>${contactLine ? `<div class="contact">${contactLine}</div>` : ''}</div></header>
+    </style></head><body><div class="toolbar"><button type="button">In giấy báo</button><span>Kiểm tra số liệu và ngày yêu cầu trước khi phát hành.</span></div><article class="sheet"><div class="page">
+      <header class="head">${logoUrl ? `<img class="logo" src="${h(logoUrl)}" alt="">` : '<span></span>'}<div><div class="org">${orgName}</div>${contactLine ? `<div class="contact">${contactLine}</div>` : ''}</div></header>
       <div class="meta"><span class="no">Số: ............................</span><span class="when">Bình Sơn, ngày ${h(day)} tháng ${h(month)} năm ${h(year)}</span></div>
       <div class="title"><h1>${h(title)}</h1><h2>Hợp đồng tín dụng số ${code}</h2></div>
       <div class="to"><div class="who">Kính gửi: Ông/Bà ${name}</div><div class="addr">Địa chỉ: ${address}</div></div>
@@ -234,6 +235,7 @@ export function printNotice(data) {
   page.document.open();
   page.document.write(buildNoticeHtml({ ...data, logoUrl }));
   page.document.close();
+  bindPrintPage(page);
   page.focus();
   whenFontsReady(page).then(() => { try { page.print(); } catch {  } });
   return true;

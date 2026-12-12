@@ -322,11 +322,11 @@ function openSnapshotAttentionModal(m, kind) {
       ${rows.length ? rows.map((d) => `
         <div class="list-row" style="flex-direction:column;align-items:stretch;gap:2px">
           <div class="flex items-center gap-6" style="flex-wrap:nowrap">
-            <span style="font-size:14px;font-weight:700;line-height:1.8;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${d.name || '—'}</span>
+            <span style="font-size:14px;font-weight:700;line-height:1.8;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${escapeHtml(d.name || '—')}</span>
             <span class="text-sm" style="flex-shrink:0;color:${color}">${dayText(d)}</span>
           </div>
           <div class="flex justify-between items-center gap-6" style="flex-wrap:nowrap">
-            <span class="row-sub" style="margin-top:0;flex:1;min-width:0">${d.code ? `HĐTD ${d.code} · ` : ''}${escapeHtml(S.snapshotAreaText(d) || 'Chưa có địa bàn')}</span>
+            <span class="row-sub" style="margin-top:0;flex:1;min-width:0">${d.code ? `HĐTD ${escapeHtml(d.code)} · ` : ''}${escapeHtml(S.snapshotAreaText(d) || 'Chưa có địa bàn')}</span>
             <b style="color:${color};font-size:13px;flex-shrink:0">${formatVND(snap.amountOf(d))}</b>
           </div>
         </div>`).join('') : emptyState({ iconName: 'checkCircle', title: 'Không có hợp đồng nào', message: `${m.label} không có hợp đồng ${overdue ? 'quá hạn' : 'gần đến hạn'}.` })}`,
@@ -365,9 +365,9 @@ export function render(contentEl) {
         const typeLabel = S.REQUEST_TYPE.find((t) => t.id === r.type)?.label || '';
         return `
         <div class="list-row" style="padding:8px 0">
-          <div class="row-thumb" style="background:${colorFor(r.customerId)}">${initials(cust ? cust.name : '?')}</div>
+          <div class="row-thumb" style="background:${colorFor(r.customerId)}">${escapeHtml(initials(cust ? cust.name : '?'))}</div>
           <div class="row-main">
-            <div class="row-title" style="font-size:13.5px">${cust ? cust.name : '—'}</div>
+            <div class="row-title" style="font-size:13.5px">${cust ? escapeHtml(cust.name) : '—'}</div>
             <div class="row-sub">${typeLabel} · ${formatDateTime(r.createdAt)}</div>
           </div>
           <div class="row-end">${statusBadge(S.REQUEST_STATUS_MAP[r.status])}</div>
@@ -386,7 +386,7 @@ export function render(contentEl) {
   bindMonthSelector(contentEl);
   bindCompositionTabs(contentEl);
   scrollTrendChartToEnd(contentEl);
-  contentEl.querySelector('#btn-monthly-detail')?.addEventListener('click', openMonthlyDetailModal);
+  contentEl.querySelector('#btn-monthly-detail')?.addEventListener('click', (e) => { e.preventDefault(); openMonthlyDetailModal(e); });
   contentEl.querySelector('#btn-import-historical')?.addEventListener('click', openImportHistoricalModal);
 }
 
@@ -1003,7 +1003,7 @@ function debtDashboardHtml({ months, prevMonthOf, yearStartOf }, initial) {
 
     <section class="lux-card lux-c-diff">
       <h3 class="lux-h"><span>Tổng hợp tăng giảm</span>
-        <span class="lux-h-end"><span id="month-detail-label">${monthLabelWithNote(initial)}</span><a href="javascript:void(0)" id="btn-monthly-detail" class="lux-link">Xem chi tiết</a></span>
+        <span class="lux-h-end"><span id="month-detail-label">${monthLabelWithNote(initial)}</span><a href="#" id="btn-monthly-detail" class="lux-link">Xem chi tiết</a></span>
       </h3>
       <div id="month-detail-slot">${monthDetailTableHtml(initial, prevMonthOf, yearStartOf, months)}</div>
     </section>
@@ -1191,7 +1191,7 @@ function openDebtGroupModal(g, isStaff, m) {
       ${historicalList.length ? historicalList.map((d) => `
         <div class="list-row" style="flex-direction:column;align-items:stretch;gap:2px">
           <div class="flex items-center gap-6" style="flex-wrap:nowrap">
-            <span style="font-size:14px;font-weight:700;line-height:1.8;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${d.name || '—'}</span>
+            <span style="font-size:14px;font-weight:700;line-height:1.8;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${escapeHtml(d.name || '—')}</span>
             <span class="text-sm text-muted" style="flex-shrink:0">${d.daysOverdue > 0 ? `Quá hạn ${d.daysOverdue} ngày` : 'Trong hạn'}</span>
           </div>
           <div class="flex justify-between items-center gap-6" style="flex-wrap:nowrap">
@@ -1216,7 +1216,7 @@ function openDebtGroupModal(g, isStaff, m) {
         return `
         <div class="list-row" data-view-ct="${ct.id}" style="cursor:pointer;flex-direction:column;align-items:stretch;gap:2px">
           <div class="flex items-center gap-6" style="flex-wrap:nowrap">
-            <span style="font-size:14px;font-weight:700;line-height:1.8;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${cust ? cust.name : '—'}</span>
+            <span style="font-size:14px;font-weight:700;line-height:1.8;padding-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${cust ? escapeHtml(cust.name) : '—'}</span>
             <span class="text-sm text-muted" style="flex-shrink:0">${days > 0 ? `Quá hạn ${days} ngày` : 'Trong hạn'}</span>
           </div>
           <div class="flex justify-between items-center gap-6" style="flex-wrap:nowrap">

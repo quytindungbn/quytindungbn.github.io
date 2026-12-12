@@ -71,7 +71,7 @@ export function render(contentEl, filterEl, params) {
           ${row('Đã trả lãi đến ngày', formatDate(interestPaidUntil))}
         </section>
         <div class="cw-inst">${installmentNextBoxHtml(contract)}</div>
-        <div class="cw-act a2"><a href="#/yeu-cau-tu-van?hop_dong=${contract.code}" class="cw-btn sec">${icon('phone', 'icon-sm')} Liên hệ tư vấn về hợp đồng này</a></div>
+        <div class="cw-act a2"><a href="#/yeu-cau-tu-van?hop_dong=${encodeURIComponent(contract.code)}" class="cw-btn sec">${icon('phone', 'icon-sm')} Liên hệ tư vấn về hợp đồng này</a></div>
       </div>
       <div class="cw-c2">
         ${canPay ? `
@@ -341,9 +341,9 @@ function openPaymentModal(contract, customer, accrued) {
           `}
           ${hasBank ? '' : `
           <div class="card card-pad mb-16" style="background:var(--surface-alt)">
-            <div class="oc-line"><span>Ngân hàng</span><b>${org.bankName || '—'}</b></div>
-            <div class="oc-line"><span>Số tài khoản</span><b>${org.bankAccountNo || '—'}</b></div>
-            <div class="oc-line"><span>Chủ tài khoản</span><b>${org.bankAccountDisplayName || org.bankAccountName || '—'}</b></div>
+            <div class="oc-line"><span>Ngân hàng</span><b>${escapeHtml(org.bankName || '—')}</b></div>
+            <div class="oc-line"><span>Số tài khoản</span><b>${escapeHtml(org.bankAccountNo || '—')}</b></div>
+            <div class="oc-line"><span>Chủ tài khoản</span><b>${escapeHtml(org.bankAccountDisplayName || org.bankAccountName || '—')}</b></div>
             <div class="oc-line"><span>Số tiền</span><b id="sum-amount" style="color:var(--color-primary)"></b></div>
             <div class="oc-line" style="align-items:flex-start"><span>Nội dung</span><b id="sum-content" style="text-align:right;max-width:65%"></b></div>
           </div>

@@ -1,6 +1,7 @@
 import { formatDate, formatVND, escapeHtml } from '../utils.js';
 import { vnNow } from './vnTime.js';
 import { buildXlsx } from './xlsxWrite.js';
+import { bindPrintPage } from './printPage.js';
 
 export const METHOD_LABELS = {
   equalPrincipal: 'Gốc trả đều mỗi tháng',
@@ -218,7 +219,7 @@ table.t{width:100%;margin-top:5mm;border-collapse:collapse;table-layout:fixed;fo
 .note{margin:3.4mm 0 0;font-size:8pt;font-style:italic;color:#6a7a73}
 thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}.info,.note{break-inside:avoid}
 @media print{.toolbar{display:none}.sheet{width:auto;padding:0}}
-</style></head><body><div class="toolbar"><button onclick="window.print()">In</button><span>Chọn "Lưu dưới dạng PDF" trong hộp thoại in nếu muốn lưu thành file.</span></div>
+</style></head><body><div class="toolbar"><button type="button">In</button><span>Chọn "Lưu dưới dạng PDF" trong hộp thoại in nếu muốn lưu thành file.</span></div>
 <article class="sheet"><header class="top"><span class="org">${h(m.orgName)}</span><span class="date">${h(m.dateText)}</span></header>
 <h1>${h(m.title)}</h1><p class="sub">${h(m.subtitle)}</p>
 <section class="info"><div class="params${m.params.length > 5 ? ' dense' : ''}"><h2>Điều kiện vay</h2>${params}</div><div class="tiles">${tiles}</div></section>
@@ -243,6 +244,7 @@ export function printLoanCalc(data) {
   page.document.open();
   page.document.write(buildLoanCalcPrintHtml(data));
   page.document.close();
+  bindPrintPage(page);
   page.focus();
   whenFontsReady(page).then(() => { try { page.print(); } catch {  } });
   return true;

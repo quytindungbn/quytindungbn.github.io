@@ -28,11 +28,11 @@ export function render(contentEl) {
         </div>
         <div class="field">
           <label>Mật khẩu mới</label>
-          <input name="pw1" type="password" required minlength="6" autocomplete="new-password" placeholder="Tối thiểu 6 ký tự"/>
+          <input name="pw1" type="password" required minlength="8" autocomplete="new-password" placeholder="Tối thiểu 8 ký tự"/>
         </div>
         <div class="field">
           <label>Nhập lại mật khẩu mới</label>
-          <input name="pw2" type="password" required minlength="6" autocomplete="new-password"/>
+          <input name="pw2" type="password" required minlength="8" autocomplete="new-password"/>
         </div>
         <div class="field-error" id="self-pw-error" style="display:none;margin-bottom:10px"></div>
         <button class="btn btn-primary btn-block" type="submit">Xác nhận đổi mật khẩu</button>

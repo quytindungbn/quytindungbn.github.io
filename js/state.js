@@ -54,6 +54,26 @@ function notify() { persist(); listeners.forEach((fn) => fn()); }
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export function getState() { return state; }
 
+// Không bao giờ tải mật khẩu băm (salt, hash) về trình duyệt: chỉ chọn các cột công khai (docs mục 10.181).
+const CUSTOMER_COLUMNS = ['id', 'cccd', 'name', 'phone', 'address', 'thon', 'xom', 'xa', 'tinh', 'must_change_password', 'failed_attempts', 'locked_until', 'created_at', 'last_login_at', 'is_online', 'force_logout_at', 'co_name', 'co_phone', 'co_prev_name', 'zalo_to_main', 'zalo_to_co', 'co_people', 'has_password'];
+const ADMIN_COLUMNS = ['id', 'username', 'name', 'role', 'allowed_thon', 'allowed_xom', 'created_at', 'must_change_password', 'failed_attempts', 'locked_until', 'can_manage_users', 'can_manage_zalo_oa', 'force_logout_at', 'can_view_balance_sheet', 'has_password'];
+const hasLogin = (row) => (row.has_password != null ? !!row.has_password : !!(row.salt && row.hash));
+const stripSecrets = (row) => { const { salt, hash, ...rest } = row || {}; return rest; };
+
+// Cột nào máy chủ chưa có (chưa chạy SQL) thì bỏ khỏi danh sách rồi thử lại; thiếu has_password thì tạm đọc salt/hash (mapper bỏ đi).
+export async function selectColumns(sb, table, columns, apply = (q) => q) {
+  let list = columns.slice();
+  for (let attempt = 0; attempt <= columns.length; attempt++) {
+    const res = await apply(sb.from(table).select(list.join(',')));
+    const miss = res && res.error && /column\s+(?:\w+\.)?["']?(\w+)["']?\s+does not exist|Could not find the ['"](\w+)['"] column/i.exec(String(res.error.message || ''));
+    const name = miss && (miss[1] || miss[2]);
+    if (!name || !list.includes(name)) return res;
+    list = list.filter((c) => c !== name);
+    if (name === 'has_password') list.push('salt', 'hash');
+  }
+  return apply(sb.from(table).select(list.join(',')));
+}
+
 let persistTimer = null;
 function persist() {
   if (persistTimer) return;
@@ -62,7 +82,7 @@ function persist() {
 function flushPersist() {
   clearTimeout(persistTimer); persistTimer = null;
   if (!state) return;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, admins: (state.admins || []).map(stripSecrets), customers: (state.customers || []).map(stripSecrets) })); }
   catch (e) { console.error('Không lưu được dữ liệu', e); }
 }
 if (typeof window !== 'undefined') {
@@ -72,6 +92,7 @@ if (typeof window !== 'undefined') {
 
 function migrateState() {
   if (!state) return;
+  for (const list of [state.admins, state.customers]) (list || []).forEach((r) => { if (r.hasAccount === undefined) r.hasAccount = !!(r.salt && r.hash); delete r.salt; delete r.hash; });
   (state.admins || []).forEach((a) => {
     if (!Array.isArray(a.allowedThon)) a.allowedThon = [];
     if (!Array.isArray(a.allowedXom)) a.allowedXom = [];
@@ -92,9 +113,10 @@ export async function init() {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (raw) {
     try { state = JSON.parse(raw); migrateState(); }
-    catch (e) { console.warn('Dữ liệu lỗi, tạo lại dữ liệu mẫu.', e); await seedDemoData(); }
+    catch (e) { console.warn('Dữ liệu lỗi, tạo lại dữ liệu mẫu.', e); await seedDemoData(); migrateState(); }
   } else {
     await seedDemoData();
+    migrateState();
   }
 
   persist();
@@ -645,7 +667,7 @@ export async function requestPasswordReset(cccd, phone) {
 async function loadCustomerSessionData(customerId, token) {
   const sb = getSupabaseClient(token);
   const [custRes, contractRes, requestRes, chatUnreadRes, rateRes] = await Promise.all([
-    sb.from('customers').select('*').eq('id', customerId).maybeSingle(),
+    selectColumns(sb, 'customers', CUSTOMER_COLUMNS, (q) => q.eq('id', customerId).maybeSingle()),
     sb.from('contracts').select('*').eq('customer_id', customerId),
     sb.from('requests').select('*').eq('customer_id', customerId),
 
@@ -693,7 +715,7 @@ function mapCustomerRow(row) {
   return {
     id: row.id, cccd: row.cccd, name: row.name, phone: row.phone || '', address: row.address || '',
     thon: row.thon || '', xom: row.xom || '', xa: row.xa || '', tinh: row.tinh || '',
-    salt: row.salt, hash: row.hash,
+    hasAccount: hasLogin(row),
     mustChangePassword: !!row.must_change_password,
     forceLogoutAt: row.force_logout_at || null,
     failedAttempts: row.failed_attempts || 0,
@@ -952,7 +974,7 @@ function upsertCustomerProfileCore({ cccd, name, phone, address }, existing) {
   c = {
     id: genId('cust'), cccd: String(cccd).trim(), name: name || '', phone: phoneClean || '',
     address: address || '', ...(parsed || { xom: '', thon: '', xa: '', tinh: '' }),
-    salt: null, hash: null, mustChangePassword: false, tempPassword: null,
+    hasAccount: false, mustChangePassword: false, tempPassword: null,
     failedAttempts: 0, lockedUntil: null, createdAt: new Date().toISOString(),
   };
   state.customers.push(c);
@@ -990,7 +1012,7 @@ export async function deactivateCustomerAccount(customerId) {
   const res = await callCreateAccountFunction(session?.sbToken, { type: 'deactivate-customer', customerId });
   if (!res.ok) throw new Error(res.reason || 'Không xóa được Use.');
   const c = getCustomer(customerId);
-  if (c) { c.salt = null; c.hash = null; c.mustChangePassword = false; c.tempPassword = null; c.failedAttempts = 0; c.lockedUntil = null; }
+  if (c) { c.hasAccount = false; c.mustChangePassword = false; c.tempPassword = null; c.failedAttempts = 0; c.lockedUntil = null; }
   notify();
 }
 
@@ -1352,7 +1374,7 @@ function pruneEmptyCustomerProfiles() {
     balanceByCustomer.set(ct.customerId, (balanceByCustomer.get(ct.customerId) || 0) + (ct.balance || 0));
   }
   const keepIds = new Set(
-    state.customers.filter((c) => (balanceByCustomer.get(c.id) || 0) > 0 || (c.salt && c.hash)).map((c) => c.id)
+    state.customers.filter((c) => (balanceByCustomer.get(c.id) || 0) > 0 || c.hasAccount).map((c) => c.id)
   );
   const before = state.customers.length;
   state.customers = state.customers.filter((c) => keepIds.has(c.id));
@@ -1744,8 +1766,8 @@ export async function checkForceLogout() {
 async function loadAdminSessionData(token, { snapshots = true } = {}) {
   const sb = getSupabaseClient(token);
   const [adminRes, customerRes, contractRes, requestRes, pushRes, zaloCustRes, zaloListRes, zaloLogRes, chatUnreadRes, snapshotRes, rateRes] = await Promise.all([
-    sb.from('admins').select('*'),
-    sb.from('customers').select('*'),
+    selectColumns(sb, 'admins', ADMIN_COLUMNS),
+    selectColumns(sb, 'customers', CUSTOMER_COLUMNS),
     sb.from('contracts').select('*'),
     sb.from('requests').select('*'),
 
@@ -1836,7 +1858,7 @@ function mapAdminRow(row) {
 
     canManageZaloOA: !!row.can_manage_zalo_oa,
     canViewBalanceSheet: !!row.can_view_balance_sheet,
-    salt: row.salt, hash: row.hash, mustChangePassword: !!row.must_change_password,
+    hasAccount: hasLogin(row), mustChangePassword: !!row.must_change_password,
     forceLogoutAt: row.force_logout_at || null, createdAt: row.created_at,
   };
 }
@@ -1865,7 +1887,7 @@ export async function addStaffAdmin({ username, name, password, role, allowedTho
   });
   if (!res.ok) throw new Error(res.reason || 'Không tạo được tài khoản.');
   const sb = getSupabaseClient(session.sbToken);
-  const { data: row } = await sb.from('admins').select('*').eq('id', res.id).maybeSingle();
+  const { data: row } = await selectColumns(sb, 'admins', ADMIN_COLUMNS, (q) => q.eq('id', res.id).maybeSingle());
   const staff = row ? mapAdminRow(row) : { id: res.id, username };
   const idx = state.admins.findIndex((a) => a.id === staff.id);
   if (idx >= 0) state.admins[idx] = staff; else state.admins.push(staff);

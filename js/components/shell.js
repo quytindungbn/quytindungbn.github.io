@@ -162,10 +162,10 @@ function profileBlockHtml(info) {
   if (!info) return '';
   return `
     <div class="sidebar-profile">
-      <div class="row-thumb" style="width:38px;height:38px;font-size:14px;background:${colorFor(info.seed)}">${initials(info.name)}</div>
+      <div class="row-thumb" style="width:38px;height:38px;font-size:14px;background:${colorFor(info.seed)}">${escapeHtml(initials(info.name))}</div>
       <div class="row-main">
-        <div class="row-title">${info.name}</div>
-        <div class="row-sub">${info.roleLabel} · ${info.loginId}</div>
+        <div class="row-title">${escapeHtml(info.name)}</div>
+        <div class="row-sub">${escapeHtml(info.roleLabel)} · ${escapeHtml(info.loginId)}</div>
       </div>
     </div>
   `;

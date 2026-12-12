@@ -337,10 +337,10 @@ function drawOATab(slot, admin) {
       <div class="oa-sec-h"><h2>Khách hàng trong danh sách OA <span class="oa-cnt">(${rows.length})</span></h2></div>
       ${rows.length ? rows.map(({ r, customer }) => `
         <div class="list-row" data-open="${customer.id}" style="cursor:pointer">
-          <div class="row-thumb" style="background:${colorFor(customer.id)}">${initials(customer.name)}</div>
+          <div class="row-thumb" style="background:${colorFor(customer.id)}">${escapeHtml(initials(customer.name))}</div>
           <div class="row-main">
-            <div class="row-title oa-ttl"><span class="oa-nm">${customer.name}</span>${chipsFor(customer.id)}</div>
-            <div class="row-sub oa-addr"><span class="oa-ad">${escapeHtml(S.customerAreaText(customer) || 'Chưa có địa bàn')}</span>${customer.phone ? `<a class="oa-ph" href="tel:${customer.phone.replace(/\s/g, '')}" data-stop-row title="Gọi/tìm Zalo nhanh">${customer.phone}</a>` : ''}</div>
+            <div class="row-title oa-ttl"><span class="oa-nm">${escapeHtml(customer.name)}</span>${chipsFor(customer.id)}</div>
+            <div class="row-sub oa-addr"><span class="oa-ad">${escapeHtml(S.customerAreaText(customer) || 'Chưa có địa bàn')}</span>${customer.phone ? `<a class="oa-ph" href="tel:${escapeHtml(customer.phone.replace(/\s/g, ''))}" data-stop-row title="Gọi/tìm Zalo nhanh">${escapeHtml(customer.phone)}</a>` : ''}</div>
             ${rcvChipsHtml(customer)}
           </div>
         </div>
@@ -436,9 +436,9 @@ function openAddCustomerToOAModal(admin, onDone) {
         sheet.querySelector('#add-oa-list').innerHTML = list.length ? list.map((c) => `
           <div class="list-row" data-row="${c.id}" style="cursor:pointer;padding:8px 4px">
             <input type="checkbox" data-check="${c.id}" ${selected.has(c.id) ? 'checked' : ''} style="width:16px;height:16px;flex-shrink:0"/>
-            <div class="row-thumb" style="background:${colorFor(c.id)};width:28px;height:28px;font-size:11px;border-radius:8px;flex-shrink:0">${initials(c.name)}</div>
+            <div class="row-thumb" style="background:${colorFor(c.id)};width:28px;height:28px;font-size:11px;border-radius:8px;flex-shrink:0">${escapeHtml(initials(c.name))}</div>
             <div class="row-main">
-              <div class="row-title" style="font-size:13.5px">${c.name}</div>
+              <div class="row-title" style="font-size:13.5px">${escapeHtml(c.name)}</div>
               <div class="row-sub">${escapeHtml(S.customerAreaText(c) || 'Chưa có địa bàn')}</div>
               ${c.coPrevName ? '<div class="oa-warn-tag">Người cùng vay đã đổi — cần xem lại</div>' : ''}
             </div>
@@ -558,7 +558,7 @@ function autoSendRowHtml(kind, r, customer, contract) {
     <div class="list-row" data-row="${r.id}" data-contract="${contract.id}" data-customer="${customer.id}" style="cursor:pointer;padding:8px 4px">
       <div class="row-main">
         <div class="row-title" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;white-space:normal;overflow:visible;text-overflow:clip">
-          <span style="min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px">${customer.name} · ${contract.code}</span>
+          <span style="min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px">${escapeHtml(customer.name)} · ${escapeHtml(contract.code)}</span>
           <span class="oa-ctl" style="display:inline-flex;align-items:center;gap:6px;flex:none">${dayEdit}${intervalSelectHtml(r.id, r.intervalMonths)}</span>
         </div>
         <div class="row-sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
@@ -777,15 +777,15 @@ function openAddAutoSendModal(kind, admin, onDone) {
         const blockedHtml = blockedRows.map(({ customer, owner }) => `
           <div class="list-row" style="padding:8px 4px;opacity:.55">
             <div class="row-main">
-              <div class="row-title" style="font-size:13.5px">${customer.name}</div>
+              <div class="row-title" style="font-size:13.5px">${escapeHtml(customer.name)}</div>
               <div class="row-sub">${escapeHtml(S.customerAreaText(customer) || 'Chưa có địa bàn')}</div>
             </div>
-            <span class="text-sm" style="white-space:nowrap">Đã do ${owner ? `"${owner}"` : 'người khác'} thêm</span>
+            <span class="text-sm" style="white-space:nowrap">Đã do ${owner ? `"${escapeHtml(owner)}"` : 'người khác'} thêm</span>
           </div>`).join('');
         sheet.querySelector('#add-auto-list').innerHTML = (rows.length ? rows.map(({ customer, contract }) => `
           <div class="list-row" data-add="${contract.id}" style="cursor:pointer;padding:8px 4px">
             <div class="row-main">
-              <div class="row-title" style="font-size:13.5px">${customer.name} · ${contract.code}</div>
+              <div class="row-title" style="font-size:13.5px">${escapeHtml(customer.name)} · ${escapeHtml(contract.code)}</div>
               <div class="row-sub">${escapeHtml(S.customerAreaText(customer) || 'Chưa có địa bàn')}</div>
             </div>
             <b style="color:var(--color-primary);font-size:13px;white-space:nowrap">${formatVND(contract.balance)}</b>

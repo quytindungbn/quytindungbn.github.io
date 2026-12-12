@@ -1,6 +1,6 @@
 {
- "v": "1.0.92",
- "h": "49239647181b",
+ "v": "1.0.93",
+ "h": "757e923f9d97",
  "files": [
   "css/styles.css",
   "index.html",
@@ -41,6 +41,7 @@
   "js/lib/loanSummary.js",
   "js/lib/moneyChange.js",
   "js/lib/printNotices.js",
+  "js/lib/printPage.js",
   "js/lib/push.js",
   "js/lib/qrEncode.js",
   "js/lib/rateAdjust.js",

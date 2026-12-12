@@ -95,11 +95,11 @@ function amountHtml(note) {
 function okLabel(note) { return note.amount ? 'Đã thu' : 'Đã xử lý'; }
 
 function actionsHtml(note, ui) {
-  if (!note.remindOn) return `<div class="nt-acts"><button type="button" class="nt-btn" data-nt-edit="${note.id}">${ic('edit')}Sửa</button></div>`;
+  if (!note.remindOn) return `<div class="nt-acts"><button type="button" class="nt-btn" data-nt-edit="${escapeHtml(note.id)}">${ic('edit')}Sửa</button></div>`;
   if (ui.snoozeId === note.id) {
-    return `<div class="nt-snz"><div class="nt-snzrow"><div class="nt-box nt-step nt-snzbox"><button type="button" class="nt-stp" data-nt-snz-step="-1" aria-label="Bớt 1 ngày">−</button><input type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-nt-snz-input value="${ui.snoozeDays || ''}" aria-label="Số ngày hoãn"><i>ngày</i><button type="button" class="nt-stp" data-nt-snz-step="1" aria-label="Thêm 1 ngày">+</button></div><button type="button" class="nt-btn ok" data-nt-snz-ok="${note.id}">Hoãn</button><button type="button" class="nt-btn more" data-nt-snooze-cancel aria-label="Hủy">${ic('x')}</button></div><p class="nt-snzhint" data-nt-snz-hint>${snoozeHint(ui)}</p></div>`;
+    return `<div class="nt-snz"><div class="nt-snzrow"><div class="nt-box nt-step nt-snzbox"><button type="button" class="nt-stp" data-nt-snz-step="-1" aria-label="Bớt 1 ngày">−</button><input type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-nt-snz-input value="${ui.snoozeDays || ''}" aria-label="Số ngày hoãn"><i>ngày</i><button type="button" class="nt-stp" data-nt-snz-step="1" aria-label="Thêm 1 ngày">+</button></div><button type="button" class="nt-btn ok" data-nt-snz-ok="${escapeHtml(note.id)}">Hoãn</button><button type="button" class="nt-btn more" data-nt-snooze-cancel aria-label="Hủy">${ic('x')}</button></div><p class="nt-snzhint" data-nt-snz-hint>${snoozeHint(ui)}</p></div>`;
   }
-  return `<div class="nt-acts"><button type="button" class="nt-btn ok" data-nt-done="${note.id}">${ic('check')}${okLabel(note)}</button><button type="button" class="nt-btn" data-nt-snooze="${note.id}">${ic('clock')}Hoãn</button><button type="button" class="nt-btn" data-nt-edit="${note.id}">${ic('edit')}Sửa</button></div>`;
+  return `<div class="nt-acts"><button type="button" class="nt-btn ok" data-nt-done="${escapeHtml(note.id)}">${ic('check')}${okLabel(note)}</button><button type="button" class="nt-btn" data-nt-snooze="${escapeHtml(note.id)}">${ic('clock')}Hoãn</button><button type="button" class="nt-btn" data-nt-edit="${escapeHtml(note.id)}">${ic('edit')}Sửa</button></div>`;
 }
 
 function noteRowHtml(note, today, ui) {
@@ -110,7 +110,7 @@ function noteRowHtml(note, today, ui) {
   const detail = open
     ? `<div class="nq-x">${chipsHtml(note)}${amountHtml(note)}${byHtml(note.createdByName, `${note.createdByName || 'Quản trị viên'} · tạo ${formatVnDate(isoOf(vnWall(note.createdAt)))}`)}${actionsHtml(note, ui)}</div>`
     : '';
-  return `<div class="nq-r is-${st}${open ? ' is-open' : ''}" data-nt-row="${note.id}" role="button" tabindex="0" aria-expanded="${open}">
+  return `<div class="nq-r is-${st}${open ? ' is-open' : ''}" data-nt-row="${escapeHtml(note.id)}" role="button" tabindex="0" aria-expanded="${open}">
     ${tileHtml(note)}
     <div class="nq-m"><b class="nq-t">${escapeHtml(note.text)}</b><div class="nq-s"><span class="nt-pill">${pillLabel(note, today)}</span>${sub ? `<span>${escapeHtml(sub)}</span>` : ''}</div></div>
     <span class="nq-c">${icon('chevronRight', 'icon-sm')}</span>

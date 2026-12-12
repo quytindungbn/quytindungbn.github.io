@@ -1670,15 +1670,24 @@ async function runPass(purpose: string, now: Date, finalChance: boolean): Promis
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
   if (CRON_SECRET) {
-    const provided = req.headers.get('x-cron-secret') || '';
-    if (provided !== CRON_SECRET) return new Response('Unauthorized', { status: 401 });
+    if (!safeEqual(req.headers.get('x-cron-secret') || '', CRON_SECRET)) return new Response('Unauthorized', { status: 401 });
+  } else {
+    console.warn('Chưa đặt secret CRON_SECRET: ai cũng gọi được hàm này. Hãy đặt CRON_SECRET và gửi kèm header x-cron-secret trong lịch chạy (docs mục 10.181).');
   }
 
   const url = new URL(req.url);
   const purpose = url.searchParams.get('purpose') || 'daily-reminders';
-  const force = url.searchParams.get('force') === '1';
+  // Chưa đặt CRON_SECRET thì không cho ép chạy ngoài khung giờ 8h–8h15 (tránh bị gọi lặp để gửi tin hàng loạt).
+  const force = !!CRON_SECRET && url.searchParams.get('force') === '1';
   const work: Promise<RunOutcome> = runReminders(purpose, force).catch((e: any) => {
     console.error('Lỗi lượt chạy send-due-reminders:', e);
     return { status: 500, body: { ok: false, reason: String(e?.message || e) } };

@@ -4321,6 +4321,48 @@ Trước đây dòng "Lãi suất" trong chi tiết hợp đồng chỉ bấm m�
 - **Kiểm chứng**: `tests/contractRatePanel.test.mjs` thêm 4 bài (danh sách đúng ví dụ HĐ vay 22/12/2025 cố định 12 tháng rồi mỗi 6 tháng; không có điều khiển nào; dòng Lãi suất bấm được theo vai trò; mã nguồn và máy chủ); chạy thật mô-đun trong trình duyệt ở 390px và 900px với tài khoản nhân viên và toàn quyền (nhân viên: 0 điều khiển, bấm trong bảng không lưu; toàn quyền không đổi).
 - **Việc cần làm**: tải lại trang web để lấy bản 1.0.92.
 
+### 10.181 Rà soát bảo mật: SQL injection, XSS, mật khẩu băm, giới hạn đăng nhập, CSP (web 1.0.93 + SQL + 2 Edge Function)
+
+Chủ quỹ nhờ kiểm tra "có bị SQL injection hay hacker đột nhập bằng cách khác không". Đã đọc toàn bộ mã web, 2 Edge Function, SQL, policy RLS, lịch sử git. **Chưa thử trên Supabase thật và chưa thuê kiểm thử xâm nhập (penetration test)**; kết luận dưới đây dựa trên đọc mã và kiểm thử mô phỏng.
+
+**SQL injection: không có.** Không có câu SQL nối chuỗi ở web hay Edge Function: mọi truy vấn qua bộ dựng của supabase-js (tham số hóa), chỉ có `.ilike('username', escapeLike(...))`, không có `.or()`/`.filter()` ghép chuỗi từ dữ liệu nhập. Hàm RPC duy nhất `apply_contract_supplement` là `security definer`, `set search_path = ''`, không có SQL động, đã `revoke` hết và chỉ cấp cho `service_role`.
+
+**Bí mật không nằm trong mã**: trong cây mã chỉ có khóa `anon` công khai; 375 commit không có khóa riêng, `CUSTOM_JWT_SECRET`, `ZALO_SECRET_KEY`, `VAPID_PRIVATE_KEY`, `CRON_SECRET`. Token Zalo nằm trong bảng `zalo_oa_tokens` (bật RLS, không có policy nên chỉ `service_role` đọc được).
+
+**Các lỗi đã xác nhận và đã vá**
+
+| Mức | Lỗi | Cách vá |
+|---|---|---|
+| Nghiêm trọng | Policy `admins` cho **mọi nhân viên** đọc `salt` và `hash` của **mọi** tài khoản; web `select('*')` rồi lưu cả vào localStorage | SQL `20261212_security_hardening.sql`: thêm cột `has_password`, chỉ cấp quyền đọc các cột không phải `salt`/`hash` cho `authenticated`; web chỉ chọn cột công khai (`CUSTOMER_COLUMNS`, `ADMIN_COLUMNS`), bỏ `salt`/`hash` khi lưu và dọn bản đã lưu (`migrateState`); `create-account` không trả `salt`/`hash` (`publicRow`) |
+| Cao | XSS lưu trữ: khách tự ghi vào `requests` (id, ghi chú, mục đích) rồi hiện ở màn hình nhân viên bằng `innerHTML`; tên, số điện thoại, tên đăng nhập, mã hợp đồng ở nhiều màn hình chưa mã hóa ký tự | Bọc `escapeHtml` / `encodeURIComponent` ở `support`, `requestForm`, `customers`, `overview`, `zaloOA`, `staff`, `account`, `contractDetail`, `shell`, `login`, `ui`, `customerNotes`; bài kiểm thử quét mã để chặn tái phát |
+| Cao | Mật khẩu băm SHA-256 một vòng, muối 8 byte | PBKDF2-SHA256 600.000 vòng, muối ngẫu nhiên 16 byte, ghi `pbkdf2$<vòng>$<băm>`; băm kiểu cũ vẫn đăng nhập được và **tự nâng cấp** ở lần đăng nhập đúng kế tiếp |
+| Trung bình | Đăng nhập báo "không tìm thấy tài khoản" (dò được CCCD nào có tài khoản), mỗi lần quét cả bảng khách, không giới hạn theo IP | Mọi trường hợp lỗi báo cùng một câu và tốn thời gian như nhau; tra theo CCCD trước, chỉ quét `id, phone` khi nhập 8–12 chữ số; giới hạn 100 lần đăng nhập/10 phút và 10 lần quên mật khẩu/giờ cho mỗi IP (trả 429); khóa tài khoản 5 lần sai/15 phút giữ nguyên |
+| Trung bình | `send-due-reminders` ai cũng gọi được khi chưa đặt `CRON_SECRET`, và `force=1` ép chạy ngoài khung 8h00–8h15 | So sánh `CRON_SECRET` theo thời gian không đổi; chưa đặt secret thì `force=1` bị bỏ qua (và ghi cảnh báo trong nhật ký hàm) |
+| Trung bình | `save-push-subscription` nhận địa chỉ bất kỳ (hàm sẽ gọi tới đó khi gửi thông báo đẩy) | Chỉ nhận https tới tên miền công khai, không IP, không cổng, không tên nội bộ, tối đa 800 ký tự |
+| Trung bình | Mật khẩu chỉ cần 6 ký tự; mật khẩu do quản trị đặt không kiểm tra | Tối thiểu 8 ký tự ở mọi đường đặt mật khẩu (web và máy chủ) |
+| Trung bình | Không có CSP; mã trong cửa sổ in dùng `onclick`/`onerror` | Thẻ CSP trong `index.html` (xem dưới); nút In và ẩn logo lỗi gắn từ cửa sổ gốc (`js/lib/printPage.js`) |
+| Thấp | Quyền ghi quá rộng (chat và yêu cầu cập nhật mọi cột; `push_subscriptions` cho ghi trực tiếp) | SQL thu hẹp: chỉ cập nhật `chat_messages.read_at`, `requests.status` và `requests.read_at`; bỏ quyền ghi trực tiếp vào `admins`, `customers`, `push_subscriptions` (web chỉ ghi qua Edge Function) |
+
+**CSP** (`<meta http-equiv="Content-Security-Policy">` đầu `index.html`): `script-src 'self' https://esm.sh` và mã băm sha256 của đúng một script nội dòng là importmap; không `unsafe-inline`, không `unsafe-eval`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `connect-src` chỉ gồm chính app, project Supabase (https và wss), `img.vietqr.io` (app tải ảnh mã QR bằng `fetch`) và `esm.sh`; `img-src` thêm `data:`, `blob:`, `img.vietqr.io`; `style-src` giữ `unsafe-inline` vì giao diện dùng nhiều `style="…"`. Tác dụng: dù còn sót một chỗ chèn HTML, mã script do kẻ xấu chèn (thuộc tính `onerror`, liên kết `javascript:`, thẻ script) không chạy được và dữ liệu không gửi ra máy chủ lạ được. **Đổi importmap thì phải tính lại mã băm** (`tests/security.test.mjs` kiểm); thêm địa chỉ ngoài vào mã thì phải thêm vào CSP (bài kiểm thử "mọi địa chỉ ngoài trong mã đều nằm trong CSP" báo).
+
+**Chưa làm, quyết định của chủ quỹ hoặc cần thêm công việc**
+- **Phiên đăng nhập không hết hạn**: JWT tự ký không có `exp` (quyết định 5g: giữ đăng nhập mãi). Máy bị mất vẫn dùng được cho đến khi bấm "Buộc đăng xuất" (`force_logout_at`). Khuyến nghị đặt hạn khoảng 90 ngày kèm gia hạn khi dùng; cần đổi cả web lẫn Edge Function nên chưa làm.
+- **Thư viện Supabase tải từ `esm.sh` bản `@2` không ghim**: nếu esm.sh hoặc gói `@supabase/supabase-js` bị xâm phạm thì mã độc chạy trong app. CSP chỉ hạn chế đích gửi dữ liệu. Cách chắc nhất là tải bản đã ghim về lưu trong repo (vendor) rồi bỏ `esm.sh` khỏi CSP. Phiên làm việc này không truy cập được `esm.sh` và npm nên chưa chọn và thử được một phiên bản cụ thể; ghim sai phiên bản có thể làm app không mở được.
+- **Khóa tài khoản theo tên**: ai biết CCCD của khách có thể cố tình nhập sai 5 lần để khóa khách đó 15 phút. Giữ nguyên vì cần để chống dò mật khẩu.
+- `requests` cho **mọi** quản trị cập nhật (không theo phạm vi thôn/xóm) và `orgs` đọc công khai: hiện không có dữ liệu bí mật nên chưa sửa; **không bao giờ lưu bí mật vào `orgs`**.
+- Chưa có xác thực 2 lớp (2FA) cho quản trị.
+
+**Thứ tự triển khai (quan trọng)**
+1. Web bản 1.0.93 lên GitHub Pages (tự động khi đẩy lên `main`); đợi vài phút rồi tải lại trang.
+2. Deploy lại **cả hai** Edge Function `create-account` và `send-due-reminders`.
+3. Chạy `supabase/migrations/20261212_security_hardening.sql` trong SQL Editor **sau khi** bước 1 xong (web cũ dùng `select *` sẽ báo thiếu quyền). Trước khi chạy SQL, web mới vẫn chạy bình thường: khi chưa có cột `has_password` nó tạm đọc `salt`/`hash` để biết ai đã có tài khoản rồi bỏ đi trước khi lưu. Hoàn tác (nếu có sự cố) nằm ở cuối file SQL.
+4. Đặt secret `CRON_SECRET` trong Supabase (Edge Functions › Secrets) và để lịch `pg_cron` gọi `send-due-reminders` kèm header `x-cron-secret` đúng giá trị đó. Chưa đặt thì hàm vẫn chạy như cũ nhưng ai cũng gọi được (bị giới hạn trong khung 8h00–8h15, không ép chạy được).
+5. Tùy chọn: đặt secret `PASSWORD_PBKDF2_ITERATIONS` nếu muốn đổi số vòng băm (mặc định 600.000; tối thiểu 1.000).
+
+Mật khẩu cũ vẫn dùng được, không ai phải đổi mật khẩu. Ghi chú cho người sửa mã sau: thêm cột mới vào `admins` hoặc `customers` mà web cần đọc thì phải `grant select (<cột>) on public.<bảng> to authenticated;`, và thêm cột đó vào `CUSTOMER_COLUMNS` / `ADMIN_COLUMNS` trong `js/state.js` (bài kiểm thử đối chiếu danh sách cột với lược đồ).
+
+**Kiểm chứng**: `tests/security.test.mjs` (16 bài) chạy thật `create-account` và `send-due-reminders` trong môi trường giả lập, và chạy thử trên Chromium thật màn hình đăng nhập dưới CSP (không có vi phạm; chuỗi `onerror` và `javascript:` chèn vào bị chặn). Thử ngược: trả `create-account`, `send-due-reminders`, `support.js` và `index.html` về bản cũ thì 10 bài báo lỗi.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

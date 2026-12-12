@@ -2,6 +2,8 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
+<!-- Chính sách bảo mật nội dung (CSP): chỉ cho chạy script của chính app, esm.sh (Supabase) và importmap dưới đây; không cho script nội dòng/onclick, plugin, đổi <base>. Đổi importmap thì phải tính lại mã băm sha256 (tests/security.test.mjs kiểm). Xem docs mục 10.181. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://esm.sh 'sha256-vetc8T3BfyoKpi3G6V48Mb9KdGjZ++6z360AZ2+Uv2w='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://img.vietqr.io; media-src 'self' data: blob:; connect-src 'self' https://amwiyxhawueqlmnzkdls.supabase.co wss://amwiyxhawueqlmnzkdls.supabase.co https://esm.sh https://img.vietqr.io; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
 <title>Quỹ Tín Dụng Nhân Dân Bình Nguyên - Cổng khách hàng</title>
 <meta name="description" content="Cổng tra cứu khoản vay & yêu cầu tư vấn dành cho khách hàng Quỹ Tín Dụng Nhân Dân Bình Nguyên.">

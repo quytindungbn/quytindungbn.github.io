@@ -5,6 +5,7 @@ import { openModal } from '../components/modal.js';
 import { autoSubscribeIfPossible } from '../lib/push.js';
 import { isStandalone } from '../lib/installPwa.js';
 import { bindInstallButton } from '../components/installBtn.js';
+import { escapeHtml } from '../utils.js';
 
 let mode = 'customer';
 
@@ -15,7 +16,7 @@ export function renderLogin(root, onLoggedIn) {
       ${!isStandalone() ? `<button type="button" class="login-install" id="btn-install-shortcut">${icon('download', 'icon-sm')}<span>Cài đặt ứng dụng</span></button>` : ''}
       <div class="login-card">
         <div class="logo-mark">${icon('landmark', 'icon-lg')}</div>
-        <h1 style="text-align:center;font-size:18px;margin-bottom:4px">${org.name}</h1>
+        <h1 style="text-align:center;font-size:18px;margin-bottom:4px">${escapeHtml(org.name)}</h1>
         <p style="text-align:center;font-size:12.5px;color:var(--text-muted);margin-bottom:20px">Cổng tra cứu khoản vay dành cho khách hàng</p>
 
         <div class="tabs mb-16">

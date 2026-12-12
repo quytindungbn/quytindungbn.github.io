@@ -33,6 +33,12 @@ export class Query {
   delete() { this.op = 'delete'; return this; }
   eq(c, v) { this.filters.push((r) => r[c] === v); return this; }
   in(c, list) { this.filters.push((r) => list.includes(r[c])); return this; }
+  // ilike của PostgREST: \ thoát ký tự, % là chuỗi bất kỳ, _ là một ký tự; không phân biệt hoa thường.
+  ilike(c, pattern) {
+    const re = new RegExp(`^${String(pattern).replace(/\\(.)|(%)|(_)|([.*+?^${}()|[\]\\])/g, (_m, esc, pct, one, special) => (esc ? esc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : pct ? '.*' : one ? '.' : `\\${special}`))}$`, 'i');
+    this.filters.push((r) => re.test(String(r[c] ?? '')));
+    return this;
+  }
   is(c, v) { this.filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return this; }
   gt(c, v) { this.filters.push((r) => r[c] > v); return this; }
   gte(c, v) { this.filters.push((r) => r[c] >= v); return this; }

@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { pageHeader } from '../components/shell.js';
 import { statusBadge, emptyState } from '../components/ui.js';
 import { toast } from '../components/toast.js';
-import { formatVND, formatDateTime } from '../utils.js';
+import { formatVND, formatDateTime, escapeHtml } from '../utils.js';
 import { bindMoneyInput } from './contractDetail.js';
 
 export function renderHeader(headerEl) {
@@ -53,7 +53,7 @@ export function render(contentEl, filterEl, params, query) {
             ${statusBadge(S.REQUEST_STATUS_MAP[r.status])}
           </div>
           ${r.amount ? `<div class="oc-line"><span>Số tiền</span><b>${formatVND(r.amount)}</b></div>` : ''}
-          <div class="oc-line"><span>Nội dung</span><b>${r.note || r.purpose || '—'}</b></div>
+          <div class="oc-line"><span>Nội dung</span><b>${escapeHtml(r.note || r.purpose || '—')}</b></div>
           <div class="oc-line"><span>Ngày gửi</span><b>${formatDateTime(r.createdAt)}</b></div>
         </div>
       `).join('') : `<div class="card card-pad">${emptyState({ iconName: 'clipboard', title: 'Chưa có yêu cầu nào', message: 'Các yêu cầu bạn gửi sẽ hiển thị tại đây.' })}</div>`}

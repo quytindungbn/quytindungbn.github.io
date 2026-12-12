@@ -15,6 +15,15 @@ const ZALO_SECRET_KEY = Deno.env.get('ZALO_SECRET_KEY') || '';
 
 const LOCK_AFTER_FAILS = 5;
 const LOCK_MINUTES = 15;
+// Chống gửi dồn dập (theo từng IP, trong bộ nhớ của hàm): đăng nhập 100 lần / 10 phút, quên mật khẩu 10 lần / giờ (docs mục 10.181).
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_MAX_PER_WINDOW = 100;
+const FORGOT_WINDOW_MS = 60 * 60 * 1000;
+const FORGOT_MAX_PER_WINDOW = 10;
+const TOO_FAST_MSG = 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.';
+const MIN_PASSWORD_LENGTH = 8;
+const PBKDF2_ITERATIONS = Math.max(1000, Number(Deno.env.get('PASSWORD_PBKDF2_ITERATIONS')) || 600000);
+const DUMMY_SALT = '00'.repeat(16);
 
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
@@ -42,13 +51,68 @@ function genTempPassword(): string {
   const arr = crypto.getRandomValues(new Uint8Array(8));
   return Array.from(arr).map((b) => chars[b % chars.length]).join('');
 }
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(Math.floor(hex.length / 2));
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+async function pbkdf2Hex(password: string, saltHex: string, iterations: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(saltHex), iterations }, key, 256);
+  return Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+// Mật khẩu băm PBKDF2-SHA256 nhiều vòng, ghi dạng "pbkdf2$<số vòng>$<băm>"; mật khẩu băm kiểu cũ (SHA-256 một lần) vẫn đọc được và được nâng cấp khi đăng nhập đúng.
 async function makeCredential(plainPassword: string): Promise<{ salt: string; hash: string }> {
-  const salt = randomHex(8);
-  const hash = await sha256Hex(salt + ':' + plainPassword);
+  const salt = randomHex(16);
+  const hash = `pbkdf2$${PBKDF2_ITERATIONS}$${await pbkdf2Hex(plainPassword, salt, PBKDF2_ITERATIONS)}`;
   return { salt, hash };
 }
 async function verifyCredential(password: string, salt: string, hash: string): Promise<boolean> {
-  return (await sha256Hex(salt + ':' + password)) === hash;
+  const m = /^pbkdf2\$(\d{3,8})\$([0-9a-f]{64})$/.exec(String(hash));
+  if (m) return safeEqual(await pbkdf2Hex(password, salt, Number(m[1])), m[2]);
+  return safeEqual(await sha256Hex(salt + ':' + password), String(hash));
+}
+function needsRehash(hash: string): boolean {
+  const m = /^pbkdf2\$(\d+)\$/.exec(String(hash));
+  return !m || Number(m[1]) < PBKDF2_ITERATIONS;
+}
+function weakPasswordReason(password: string): string {
+  return password.length < MIN_PASSWORD_LENGTH ? `Mật khẩu phải từ ${MIN_PASSWORD_LENGTH} ký tự.` : '';
+}
+// Bỏ salt, hash khỏi dòng trả về trình duyệt, chỉ báo "đã có mật khẩu".
+function publicRow(row: Record<string, any> | null): Record<string, any> | null {
+  if (!row) return row;
+  const { salt, hash, ...rest } = row;
+  return { ...rest, has_password: !!(salt && hash) };
+}
+const rateBuckets = new Map<string, number[]>();
+function rateLimited(key: string, max: number, windowMs: number): boolean {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) { rateBuckets.set(key, hits); return true; }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  if (rateBuckets.size > 5000) for (const [k, v] of rateBuckets) if (!v.some((t) => now - t < windowMs)) rateBuckets.delete(k);
+  return false;
+}
+function clientIp(req: Request): string {
+  return (req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0] || req.headers.get('x-real-ip') || 'unknown').trim() || 'unknown';
+}
+// Địa chỉ nhận thông báo đẩy phải là https tới máy chủ công khai (không IP, không nội bộ), tránh bị lợi dụng gọi vào mạng nội bộ.
+function safePushEndpoint(raw: string): boolean {
+  if (raw.length > 800) return false;
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.includes(':') || /(^|\.)(local|localhost|internal|lan|home|corp)$/.test(host)) return false;
+  return true;
 }
 function genId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -1669,15 +1733,29 @@ Deno.serve(async (req) => {
     if (!identifier || !password || (role !== 'customer' && role !== 'admin')) {
       return json({ ok: false, reason: 'Thiếu thông tin đăng nhập.' }, 400);
     }
+    if (rateLimited(`login:${clientIp(req)}`, LOGIN_MAX_PER_WINDOW, LOGIN_WINDOW_MS)) return json({ ok: false, reason: TOO_FAST_MSG }, 429);
     const table = role === 'customer' ? 'customers' : 'admins';
-    const idTrim = String(identifier).trim();
+    const idTrim = String(identifier).trim().slice(0, 100);
+    const pwText = String(password);
+    if (pwText.length > 200) return json({ ok: false, reason: 'Thông tin đăng nhập không hợp lệ.' }, 400);
 
     let row: Record<string, any> | null = null;
     if (role === 'customer') {
       const noSpace = idTrim.replace(/\s/g, '');
-      const { data, error } = await admin.from('customers').select('*');
-      if (error) { console.error('query customers error:', error); return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500); }
-      row = (data || []).find((c) => c.cccd === idTrim || (c.phone && c.phone.replace(/\s/g, '') === noSpace)) || null;
+      const byCccd = await admin.from('customers').select('id').eq('cccd', idTrim).maybeSingle();
+      if (byCccd.error) { console.error('query customers error:', byCccd.error); return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500); }
+      let hitId: string | null = byCccd.data ? byCccd.data.id : null;
+      if (!hitId && /^\d{8,12}$/.test(noSpace)) {
+        const { data, error } = await admin.from('customers').select('id, phone');
+        if (error) { console.error('query customers error:', error); return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500); }
+        const hit = (data || []).find((c: any) => c.phone && String(c.phone).replace(/\s/g, '') === noSpace);
+        hitId = hit ? hit.id : null;
+      }
+      if (hitId) {
+        const { data, error } = await admin.from('customers').select('*').eq('id', hitId).maybeSingle();
+        if (error) { console.error('query customers error:', error); return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500); }
+        row = data;
+      }
     } else {
 
       const { data, error } = await admin.from('admins').select('*').ilike('username', escapeLike(idTrim)).maybeSingle();
@@ -1685,25 +1763,29 @@ Deno.serve(async (req) => {
       row = data;
     }
 
-    const notFoundMsg = role === 'customer' ? 'Không tìm thấy tài khoản với số CCCD/số điện thoại này.' : 'Sai tên đăng nhập hoặc mật khẩu.';
-    if (!row) return json({ ok: false, reason: notFoundMsg });
-    if (!row.salt || !row.hash) return json({ ok: false, reason: 'Tài khoản này chưa được cấp mật khẩu đăng nhập — liên hệ quỹ tín dụng.' });
+    // Không tìm thấy, hoặc chưa có mật khẩu: trả đúng câu như sai mật khẩu và tốn thời gian như thật, để không dò được tài khoản nào tồn tại.
+    const badMsg = role === 'customer' ? 'Số CCCD/số điện thoại hoặc mật khẩu không đúng.' : 'Sai tên đăng nhập hoặc mật khẩu.';
+    if (!row || !row.salt || !row.hash) {
+      await pbkdf2Hex(pwText, DUMMY_SALT, PBKDF2_ITERATIONS);
+      return json({ ok: false, reason: badMsg });
+    }
     if (row.locked_until && new Date(row.locked_until).getTime() > Date.now()) {
       const mins = Math.ceil((new Date(row.locked_until).getTime() - Date.now()) / 60000);
       return json({ ok: false, reason: `Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau ${mins} phút.` });
     }
 
-    const okPw = await verifyCredential(password, row.salt, row.hash);
+    const okPw = await verifyCredential(pwText, row.salt, row.hash);
     if (!okPw) {
       const failedAttempts = (row.failed_attempts || 0) + 1;
       const patch: Record<string, unknown> = { failed_attempts: failedAttempts };
       if (failedAttempts >= LOCK_AFTER_FAILS) { patch.locked_until = new Date(Date.now() + LOCK_MINUTES * 60000).toISOString(); patch.failed_attempts = 0; }
       await admin.from(table).update(patch).eq('id', row.id);
-      return json({ ok: false, reason: role === 'customer' ? 'Số CCCD/số điện thoại hoặc mật khẩu không đúng.' : 'Sai tên đăng nhập hoặc mật khẩu.' });
+      return json({ ok: false, reason: badMsg });
     }
 
     const loginPatch: Record<string, unknown> = { failed_attempts: 0, locked_until: null };
     if (role === 'customer') { loginPatch.last_login_at = new Date().toISOString(); loginPatch.is_online = true; }
+    if (needsRehash(row.hash)) Object.assign(loginPatch, await makeCredential(pwText));
     await admin.from(table).update(loginPatch).eq('id', row.id);
 
     const now = Math.floor(Date.now() / 1000);
@@ -1722,6 +1804,7 @@ Deno.serve(async (req) => {
   }
 
   if (body.type === 'forgot-password') {
+    if (rateLimited(`forgot:${clientIp(req)}`, FORGOT_MAX_PER_WINDOW, FORGOT_WINDOW_MS)) return json({ ok: false, reason: TOO_FAST_MSG }, 429);
     const cccd = String(body.cccd || '').trim();
     const phone = body.phone ? String(body.phone).replace(/\s/g, '') : '';
     if (!cccd || !phone) return json({ ok: false, reason: 'Cần nhập đủ số CCCD và số điện thoại.' }, 400);
@@ -1764,7 +1847,7 @@ Deno.serve(async (req) => {
     }
 
     const newPw = String(body.newPassword || '').trim();
-    if (newPw.length < 6) return json({ ok: false, reason: 'Mật khẩu mới phải từ 6 ký tự.' }, 400);
+    if (newPw.length < MIN_PASSWORD_LENGTH) return json({ ok: false, reason: `Mật khẩu mới phải từ ${MIN_PASSWORD_LENGTH} ký tự.` }, 400);
     const cred = await makeCredential(newPw);
     const patch: Record<string, unknown> = { ...cred, must_change_password: !!body.mustChangePassword };
     const { error } = await admin.from(selfTable).update(patch).eq('id', selfClaims.row_id);
@@ -1792,6 +1875,7 @@ Deno.serve(async (req) => {
     const p256dh = String(body.p256dh || '').trim();
     const authKey = String(body.auth || '').trim();
     if (!endpoint || !p256dh || !authKey) return json({ ok: false, reason: 'Thiếu thông tin đăng ký nhận thông báo.' }, 400);
+    if (!safePushEndpoint(endpoint) || p256dh.length > 200 || authKey.length > 100) return json({ ok: false, reason: 'Địa chỉ nhận thông báo không hợp lệ.' }, 400);
     const { error } = await admin.from('push_subscriptions').upsert({
       endpoint, p256dh, auth: authKey,
       owner_type: selfClaims.app_role, owner_id: selfClaims.row_id,
@@ -3041,6 +3125,7 @@ Deno.serve(async (req) => {
     if (!cccd) return json({ ok: false, reason: 'Cần nhập số CCCD.' }, 400);
     const phone = body.phone ? String(body.phone).replace(/\s/g, '') : '';
     const finalPassword = body.password && String(body.password).trim() ? String(body.password).trim() : genTempPassword();
+    { const weak = weakPasswordReason(finalPassword); if (weak) return json({ ok: false, reason: weak }, 400); }
     const cred = await makeCredential(finalPassword);
 
     const { data: existing } = await admin.from('customers').select('*').eq('cccd', cccd).maybeSingle();
@@ -3069,7 +3154,7 @@ Deno.serve(async (req) => {
     const { data: newRow } = await admin.from('customers').select('*').eq('id', customerId).maybeSingle();
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'customer',
       `${existing ? 'Cấp lại mật khẩu (qua màn tạo tài khoản)' : 'Tạo tài khoản mới'} cho khách hàng "**${newRow?.name || cccd}**" (CCCD **${cccd}**)`);
-    return json({ ok: true, id: customerId, tempPassword: finalPassword, customer: newRow });
+    return json({ ok: true, id: customerId, tempPassword: finalPassword, customer: publicRow(newRow) });
   }
 
   if (body.type === 'staff') {
@@ -3081,6 +3166,7 @@ Deno.serve(async (req) => {
 
     const finalRole = (isSuper && body.role === 'super') ? 'super' : 'staff';
     const finalPassword = body.password && String(body.password).trim() ? String(body.password).trim() : genTempPassword();
+    { const weak = weakPasswordReason(finalPassword); if (weak) return json({ ok: false, reason: weak }, 400); }
     const cred = await makeCredential(finalPassword);
     const staffId = genId('staff');
 
@@ -3116,6 +3202,7 @@ Deno.serve(async (req) => {
     const customerId = String(body.customerId || '').trim();
     if (!customerId) return json({ ok: false, reason: 'Thiếu mã khách hàng.' }, 400);
     const finalPassword = body.password && String(body.password).trim() ? String(body.password).trim() : genTempPassword();
+    { const weak = weakPasswordReason(finalPassword); if (weak) return json({ ok: false, reason: weak }, 400); }
     const cred = await makeCredential(finalPassword);
 
     const { data: updated, error } = await admin.from('customers')
@@ -3182,6 +3269,7 @@ Deno.serve(async (req) => {
       if (target?.role === 'super') return json({ ok: false, reason: 'Không có quyền với tài khoản toàn quyền.' }, 403);
     }
     const finalPassword = body.password && String(body.password).trim() ? String(body.password).trim() : genTempPassword();
+    { const weak = weakPasswordReason(finalPassword); if (weak) return json({ ok: false, reason: weak }, 400); }
     const cred = await makeCredential(finalPassword);
     const { data: updated, error } = await admin.from('admins').update({ ...cred, must_change_password: true, failed_attempts: 0, locked_until: null }).eq('id', staffId).select('name, username').maybeSingle();
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);

@@ -1,6 +1,6 @@
 import { icon } from '../icons.js';
 import { openModal } from './modal.js';
-import { debounce, formatVND, formatDate } from '../utils.js';
+import { debounce, formatVND, formatDate, escapeHtml } from '../utils.js';
 import * as S from '../state.js';
 
 export function searchBoxHtml(id, placeholder, value = '') {
@@ -193,7 +193,7 @@ export function openInstallmentPlanModal(contract) {
     ? `<div class="installment-plan-alert ${nextUrgency === 'qua_han' ? 'is-overdue' : 'is-near-due'}">${icon('alert', 'icon-sm')}<span>${nextUrgency === 'qua_han' ? `Kỳ ${nextIdx + 1} đã quá hạn ${Math.abs(nextRow.daysLeft)} ngày` : `Kỳ ${nextIdx + 1} còn ${nextRow.daysLeft} ngày nữa đến hạn`}</span></div>`
     : '';
   openModal({
-    title: `Kế hoạch trả nợ — HĐ ${contract.code}`,
+    title: `Kế hoạch trả nợ — HĐ ${escapeHtml(contract.code)}`,
     bodyHtml: `
       ${alertHtml}
       <table class="installment-table">
