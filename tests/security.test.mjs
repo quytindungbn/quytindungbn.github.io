@@ -372,6 +372,9 @@ test('SQL thu hồi phiên: mọi bảng có policy cho tài khoản đăng nh�
   assert.match(read('supabase/functions/create-account/index.ts'), /forced >= \(iat \+ 1\) \* 1000/);
   assert.match(sql, /c\.has_password/, 'khách bị vô hiệu hóa (xóa mật khẩu) thì phiên cũ bị thu hồi');
   assert.match(sql, /create policy "customer creates own request" on public\.requests for insert/);
+  assert.match(sql, /create policy "admins see all calls" on public\.call_log for select using \(\(auth\.jwt\(\) ->> 'app_role'\) = 'admin'\)/, 'ai cũng hỗ trợ được thôn khác: nhật ký cuộc gọi không giới hạn theo thôn');
+  assert.match(sql, /create policy "admin updates requests" on public\.requests for update using \(\(auth\.jwt\(\) ->> 'app_role'\) = 'admin'\);/);
+  assert.doesNotMatch(sql, /create policy "admins see calls in scope"/);
 });
 
 test('service worker: bấm thông báo chỉ mở địa chỉ cùng nguồn với ứng dụng', () => {

@@ -1,4 +1,4 @@
--- Bảo mật nâng cao (docs mục 10.182): thu hồi phiên ngay tại cơ sở dữ liệu và thu hẹp vài policy còn rộng.
+-- Bảo mật nâng cao (docs mục 10.182): thu hồi phiên ngay tại cơ sở dữ liệu và siết việc khách tạo yêu cầu.
 -- Chạy SAU khi web bản 1.0.94 đã lên và create-account đã deploy lại. Chạy lại nhiều lần được.
 
 -- 1) Phiên còn hiệu lực = tài khoản còn tồn tại (khách còn mật khẩu) và chưa bị "buộc đăng xuất" SAU lúc cấp mã (claim iat).
@@ -40,18 +40,15 @@ end $$;
 drop policy if exists "session live update" on public.orgs;
 create policy "session live update" on public.orgs as restrictive for update to authenticated using ((select public.session_live())) with check ((select public.session_live()));
 
--- 3) Thu hẹp theo phạm vi khách hàng mà tài khoản được xem (dùng luôn RLS của bảng customers): nhật ký cuộc gọi và cập nhật yêu cầu.
-drop policy if exists "admins see all calls" on public.call_log;
+-- 3) Nhật ký cuộc gọi và cập nhật trạng thái yêu cầu: ai cũng được hỗ trợ thôn khác (quyết định của chủ quỹ) nên KHÔNG giới hạn theo thôn/xóm;
+--    chỉ cần phiên còn hiệu lực (policy "session live" ở trên). Các lệnh dưới đây cũng trả về đúng như cũ nếu trước đó đã chạy bản có giới hạn.
 drop policy if exists "admins see calls in scope" on public.call_log;
-create policy "admins see calls in scope" on public.call_log for select
-  using ((auth.jwt() ->> 'app_role') = 'admin' and exists (select 1 from public.customers c where c.id = call_log.customer_id));
+drop policy if exists "admins see all calls" on public.call_log;
+create policy "admins see all calls" on public.call_log for select using ((auth.jwt() ->> 'app_role') = 'admin');
 drop policy if exists "admin logs own call" on public.call_log;
-create policy "admin logs own call" on public.call_log for insert
-  with check ((auth.jwt() ->> 'app_role') = 'admin' and admin_id = (auth.jwt() ->> 'row_id') and exists (select 1 from public.customers c where c.id = call_log.customer_id));
+create policy "admin logs own call" on public.call_log for insert with check ((auth.jwt() ->> 'app_role') = 'admin' and admin_id = (auth.jwt() ->> 'row_id'));
 drop policy if exists "admin updates requests" on public.requests;
-create policy "admin updates requests" on public.requests for update
-  using ((auth.jwt() ->> 'app_role') = 'admin' and exists (select 1 from public.customers c where c.id = requests.customer_id))
-  with check ((auth.jwt() ->> 'app_role') = 'admin' and exists (select 1 from public.customers c where c.id = requests.customer_id));
+create policy "admin updates requests" on public.requests for update using ((auth.jwt() ->> 'app_role') = 'admin');
 
 -- 4) Khách tạo yêu cầu: chỉ trạng thái "mới", chưa đọc, mã đúng dạng web sinh ra, ghi chú không quá dài.
 drop policy if exists "customer creates own request" on public.requests;
@@ -66,8 +63,3 @@ notify pgrst, 'reload schema';
 --   do $$ declare t text; begin for t in select tablename from pg_policies where schemaname = 'public' and policyname = 'session live' loop
 --     execute format('drop policy "session live" on public.%I', t); end loop; end $$;
 --   drop policy if exists "session live update" on public.orgs;
--- Muốn trả lại các policy rộng cũ (không khuyến nghị):
---   drop policy if exists "admins see calls in scope" on public.call_log;
---   create policy "admins see all calls" on public.call_log for select using ((auth.jwt() ->> 'app_role') = 'admin');
---   drop policy if exists "admin updates requests" on public.requests;
---   create policy "admin updates requests" on public.requests for update using ((auth.jwt() ->> 'app_role') = 'admin');
