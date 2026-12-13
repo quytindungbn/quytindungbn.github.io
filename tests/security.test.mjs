@@ -375,6 +375,11 @@ test('SQL thu hồi phiên: mọi bảng có policy cho tài khoản đăng nh�
   assert.match(sql, /create policy "admins see all calls" on public\.call_log for select using \(\(auth\.jwt\(\) ->> 'app_role'\) = 'admin'\)/, 'ai cũng hỗ trợ được thôn khác: nhật ký cuộc gọi không giới hạn theo thôn');
   assert.match(sql, /create policy "admin updates requests" on public\.requests for update using \(\(auth\.jwt\(\) ->> 'app_role'\) = 'admin'\);/);
   assert.doesNotMatch(sql, /create policy "admins see calls in scope"/);
+  assert.match(sql, /alter table public\.requests add column if not exists read_at timestamptz/, 'project chưa chạy bước read_at của docs mục 10.24 vẫn chạy được');
+  assert.match(sql, /grant update \(status, read_at\) on public\.requests to authenticated/);
+  assert.match(sql, /raise warning 'Bỏ qua phần siết việc khách tạo yêu cầu/, 'phần tùy chọn không làm hỏng phần thu hồi phiên');
+  assert.match(sql, /select\s+\(select count\(\*\) from pg_policies[^;]*as so_bang_session_live/, 'có bảng kết quả cuối file');
+  assert.ok(sql.indexOf('add column if not exists read_at') < sql.indexOf('create policy "customer creates own request"'), 'thêm cột trước khi policy dùng nó');
 });
 
 test('service worker: bấm thông báo chỉ mở địa chỉ cùng nguồn với ứng dụng', () => {
