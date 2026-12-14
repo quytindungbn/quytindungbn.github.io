@@ -4397,6 +4397,9 @@ Sau 10.181, chủ quỹ nhờ kiểm tra tiếp "hacker còn lấy được dữ
 
 **Kiểm chứng**: `tests/security.test.mjs` thêm 5 bài (thu hồi phiên theo `iat`, xóa/vô hiệu hóa; cấp lại mật khẩu thu hồi phiên; mật khẩu hiện tại bắt buộc và giới hạn tốc độ; web gửi `currentPassword` và tự đăng xuất; SQL phủ đủ bảng có policy) và 1 bài cho service worker. Bảng phân quyền trên Postgres thật chạy thủ công (không nằm trong bộ kiểm thử vì cần Postgres).
 
+### 10.183 Lịch sử OA: bỏ dòng "Có người chưa nhận được tin này" khi đã có người nhận được (chỉ web, bản 1.0.95 — KHÔNG cần SQL, KHÔNG cần deploy)
+Ở cửa sổ "Nội dung tin đã gửi", khi tin gửi cho nhiều người (người vay và người cùng vay) mà chỉ một người chưa nhận được (VD số điện thoại chưa đăng ký Zalo), trước đây có thêm dòng vàng "Có người chưa nhận được tin này. Nội dung dưới đây là nội dung hệ thống đã định gửi." Chủ quỹ muốn bỏ dòng này khi **ít nhất một người đã nhận được**. Giờ dòng cảnh báo chỉ còn khi **không ai nhận được** ("Tin chưa gửi được. Nội dung dưới đây là nội dung hệ thống đã định gửi."). Vẫn giữ: tiêu đề "Gửi được 1/2 người", dấu màu ở từng người nhận (xanh đã nhận, đỏ chưa nhận), dòng lý do lỗi của người chưa nhận được và nội dung tin. Kiểm chứng: `tests/zaloLogLink.test.mjs` (dựng cửa sổ với 4 trường hợp: một người lỗi một người nhận được, không ai nhận được, tất cả nhận được, một người nhận được).
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

@@ -41,3 +41,32 @@ test('Lịch sử gửi: dòng bấm được chỉ đổi màu nền khi rê ch
   for (const rule of rules) assert.ok(!/outline:\s*(?!none)\S/.test(rule) && !/border:|text-decoration|:active/.test(rule), rule);
   assert.ok(!rules.some((rule) => /(padding|margin|display|width|height)\s*:/.test(rule)));
 });
+
+test('Nội dung tin đã gửi: chỉ hiện dòng "Tin chưa gửi được…" khi không ai nhận được; có ít nhất một người nhận được thì bỏ dòng cảnh báo', () => {
+  const src = view.slice(view.indexOf('function logMessageCardHtml'), view.indexOf('function openLogMessage'));
+  const names = ['S', 'logTemplateKind', 'logKindChip', 'vnWall', 'zaloMessageCard', 'logToHtml', 'logSenderHtml', 'logErrHtml', 'formatDate', 'icon', 'escapeHtml', 'zaloTemplateCardHtml'];
+  const stubs = [{ getOrg: () => ({}) }, () => 'interest', () => ({ cls: 'x', label: 'Báo lãi' }), () => new Date(2026, 11, 10, 8, 5), () => ({ tpl: {}, rows: [], pay: null }),
+    (rc, state) => `<i data-to="${rc.who}:${state}"></i>`, () => '', () => '<p class="lg-err">Người vay: Số điện thoại này chưa đăng ký Zalo</p>', () => '10/12/2026', () => '', (x) => String(x), () => '<div class="zt"></div>'];
+  const body = new Function(...names, `${src}\nreturn logMessageBodyHtml;`)(...stubs);
+  const first = { triggeredBy: 'manual', templateId: 'T', templateData: {} };
+  const recip = (who, status) => ({ rc: { who }, l: { status } });
+  const render = (statuses) => {
+    const recips = statuses.map((st, i) => recip(i ? 'co' : 'vay', st));
+    const okN = recips.filter((r) => r.l.status === 'success').length;
+    return body({ first, recips, time: Date.now(), allOk: okN === recips.length, partial: okN > 0 && okN < recips.length });
+  };
+  const WARN = /zm-note is-warn/;
+  const partial = render(['failed', 'success']);
+  assert.doesNotMatch(partial, WARN, 'một người nhận được thì không còn dòng cảnh báo');
+  assert.doesNotMatch(partial, /Có người chưa nhận được tin này/);
+  assert.doesNotMatch(partial, /Nội dung dưới đây là nội dung hệ thống đã định gửi/);
+  assert.match(partial, /Gửi được 1\/2 người/);
+  assert.match(partial, /data-to="vay:err"/, 'vẫn đánh dấu ai chưa nhận được');
+  assert.match(partial, /Số điện thoại này chưa đăng ký Zalo/, 'vẫn giữ lý do lỗi của người chưa nhận được');
+  assert.match(partial, /class="zt"/, 'vẫn hiện nội dung tin');
+  const none = render(['failed', 'failed']);
+  assert.match(none, WARN);
+  assert.match(none, /Tin chưa gửi được\. Nội dung dưới đây là nội dung hệ thống đã định gửi\./);
+  assert.doesNotMatch(render(['success', 'success']), WARN);
+  assert.doesNotMatch(render(['success']), WARN);
+});
