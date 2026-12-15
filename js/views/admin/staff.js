@@ -56,7 +56,7 @@ function draw(contentEl) {
   const viewerIsSuper = S.isSuperAdmin(S.getSession()?.id);
   const customers = S.getState().customers.filter((c) => c.hasAccount);
   const admins = viewerIsSuper ? S.listAdmins() : [];
-  if (!viewerIsSuper) filterRole = filterRole === 'admin' ? 'all' : filterRole;
+  if (!viewerIsSuper) filterRole = 'use'; // chỉ có Use khách hàng nên không cần nút Tất cả / Quản trị viên
   const lockedCount = customers.filter((c) => S.isCustomerLocked(c)).length;
   const loggedInCount = customers.filter((c) => S.hasCustomerLoggedIn(c)).length;
   const pushOnCount = customers.filter((c) => S.hasPushEnabled(c.id)).length;
@@ -96,7 +96,7 @@ function draw(contentEl) {
     </div>`;
   contentEl.querySelector('#us-body').innerHTML = `
     <div class="chip-row mb-16">
-      <button class="chip ${filterRole === 'all' ? 'active' : ''}" data-role="all">Tất cả</button>
+      ${viewerIsSuper ? `<button class="chip ${filterRole === 'all' ? 'active' : ''}" data-role="all">Tất cả</button>` : ''}
       <button class="chip ${filterRole === 'use' ? 'active' : ''}" data-role="use">Use (khách hàng)</button>
       ${viewerIsSuper ? `<button class="chip ${filterRole === 'admin' ? 'active' : ''}" data-role="admin">Quản trị viên</button>` : ''}
     </div>

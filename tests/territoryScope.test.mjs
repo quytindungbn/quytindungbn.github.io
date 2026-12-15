@@ -135,6 +135,8 @@ test('màn hình: Tổng quan, Quản lý OA, Quản lý User, Hỗ trợ theo �
   const staff = read('js/views/admin/staff.js');
   assert.match(staff, /const admins = viewerIsSuper \? S\.listAdmins\(\) : \[\];/, 'nhân viên Quản lý User không thấy tài khoản quản trị');
   assert.match(staff, /\$\{viewerIsSuper \? `<button class="chip \$\{filterRole === 'admin'/);
+  assert.match(staff, /\$\{viewerIsSuper \? `<button class="chip \$\{filterRole === 'all'/, 'nhân viên chỉ có nút Use (khách hàng)');
+  assert.match(staff, /if \(!viewerIsSuper\) filterRole = 'use';/);
   assert.match(staff, /\$\{viewerIsSuper \? `<div class="stat-tile c-purple">/);
   assert.doesNotMatch(staff, /tự tạo\/sửa\/xóa Use và nhân viên khác/);
   const support = read('js/views/admin/support.js');
