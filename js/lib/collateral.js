@@ -1,6 +1,22 @@
 export const SPECIFIC_PROVISION_RATE = Object.freeze({ 2: 0.05, 3: 0.2, 4: 0.5, 5: 1 });
 export const GENERAL_PROVISION_RATE = 0.0075;
 
+export const COLLATERAL_NAMES = Object.freeze({
+  '01': 'Quyền sử dụng đất chính chủ',
+  '02': 'Quyền sử dụng đất bên thứ 3',
+  '04': 'Xe ô tô chính chủ',
+  '06': 'Sổ tiết kiệm',
+});
+
+// Tài sản bảo đảm của hợp đồng nhập mới: có hay không, loại gì, giá trị bao nhiêu; null khi lịch sử nhập cũ chưa lưu.
+export function describeCollateral(item) {
+  if (!item || item.hasCollateral === undefined) return null;
+  const value = Math.max(0, Number(item.collateralValue) || 0);
+  const code = String(item.collateralType || '').trim().toUpperCase();
+  if (item.hasCollateral) return { has: true, name: COLLATERAL_NAMES[code] || `Loại ${code}`, value };
+  return { has: false, code, value };
+}
+
 export function inheritCurrentCollateral(historical, current) {
   if (!current?.hasCollateral || !['01', '02', '04', '06'].includes(current.collateralType)) return historical;
   return {

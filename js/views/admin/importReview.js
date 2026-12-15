@@ -4,6 +4,7 @@ import { toast } from '../../components/toast.js';
 import * as S from '../../state.js';
 import { formatVND, formatDate, formatDateTime, escapeHtml } from '../../utils.js';
 import { trailText } from '../../lib/activityLabels.js';
+import { describeCollateral } from '../../lib/collateral.js';
 
 const PAGE = 50;
 
@@ -26,6 +27,15 @@ const who = (item) => `<b>${escapeHtml(item.name || 'Chưa có tên')}</b>${item
 const changesHtml = (changes) => `<div class="imp-changes">${changes.map((c) =>
   `<div><span class="imp-muted">${escapeHtml(c.label)}:</span> <s>${escapeHtml(formatValue(c.kind, c.from))}</s> → <b>${escapeHtml(formatValue(c.kind, c.to))}</b></div>`).join('')}</div>`;
 
+// Một dòng ngắn về tài sản bảo đảm của hợp đồng mới: có hay không, loại gì, giá trị bao nhiêu.
+function collateralLine(it) {
+  const c = describeCollateral(it);
+  if (!c) return '';
+  if (c.has) return `<div class="imp-muted">Tài sản: <b>${escapeHtml(c.name)}</b> · ${c.value ? escapeHtml(formatVND(c.value)) : 'chưa ghi giá trị'}</div>`;
+  const given = [c.code && `loại ${c.code}`, c.value && formatVND(c.value)].filter(Boolean).join(', ');
+  return `<div class="imp-muted">Tài sản: <b>Không có</b>${given ? ` · file ghi ${escapeHtml(given)} nhưng chưa hợp lệ nên không tính` : ''}</div>`;
+}
+
 const SECTIONS = {
   rateWarnings: { tone: 'warn', title: (n) => `Cảnh báo lãi suất: ${n} hợp đồng (đã lấy theo file)`, open: true,
     row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">${Math.abs(Number(it.expectedRate) - Number(it.oldRate)) < 1e-9
@@ -34,7 +44,7 @@ const SECTIONS = {
   deletedContracts: { tone: 'danger', title: (n) => `Xóa ${n} hợp đồng`, open: true,
     row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Dư nợ cũ ${formatVND(it.balance)} · ${escapeHtml(it.reason || '')}</div>` },
   newContracts: { tone: 'ok', title: (n) => `Hợp đồng mới: ${n}`,
-    row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Dư nợ ${formatVND(it.balance)}${it.dueDate ? ` · đến hạn ${formatDate(it.dueDate)}` : ''}</div>` },
+    row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div><div class="imp-muted">Dư nợ ${formatVND(it.balance)}${it.dueDate ? ` · đến hạn ${formatDate(it.dueDate)}` : ''}</div>${collateralLine(it)}` },
   changedContracts: { tone: 'warn', title: (n) => `Hợp đồng thay đổi: ${n}`,
     row: (it) => `<div>Hợp đồng <b>${escapeHtml(it.code)}</b> — ${who(it)}</div>${changesHtml(it.changes)}` },
   newCustomers: { tone: 'ok', title: (n) => `Khách hàng mới (tự tạo tài khoản): ${n}`,

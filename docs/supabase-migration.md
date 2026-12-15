@@ -4400,6 +4400,13 @@ Sau 10.181, chủ quỹ nhờ kiểm tra tiếp "hacker còn lấy được dữ
 ### 10.183 Lịch sử OA: bỏ dòng "Có người chưa nhận được tin này" khi đã có người nhận được (chỉ web, bản 1.0.95 — KHÔNG cần SQL, KHÔNG cần deploy)
 Ở cửa sổ "Nội dung tin đã gửi", khi tin gửi cho nhiều người (người vay và người cùng vay) mà chỉ một người chưa nhận được (VD số điện thoại chưa đăng ký Zalo), trước đây có thêm dòng vàng "Có người chưa nhận được tin này. Nội dung dưới đây là nội dung hệ thống đã định gửi." Chủ quỹ muốn bỏ dòng này khi **ít nhất một người đã nhận được**. Giờ dòng cảnh báo chỉ còn khi **không ai nhận được** ("Tin chưa gửi được. Nội dung dưới đây là nội dung hệ thống đã định gửi."). Vẫn giữ: tiêu đề "Gửi được 1/2 người", dấu màu ở từng người nhận (xanh đã nhận, đỏ chưa nhận), dòng lý do lỗi của người chưa nhận được và nội dung tin. Kiểm chứng: `tests/zaloLogLink.test.mjs` (dựng cửa sổ với 4 trường hợp: một người lỗi một người nhận được, không ai nhận được, tất cả nhận được, một người nhận được).
 
+### 10.184 Nhập file: danh sách "Hợp đồng mới" ghi rõ tài sản bảo đảm (web 1.0.96 + deploy `create-account` — KHÔNG cần SQL)
+Ở bản xem trước và kết quả nhập file, mỗi hợp đồng mới có thêm một dòng ngắn dưới "Dư nợ … · đến hạn …":
+- **Có tài sản**: `Tài sản: Sổ tiết kiệm · 120.000.000 ₫` (tên loại theo mã file: 01 Quyền sử dụng đất chính chủ, 02 Quyền sử dụng đất bên thứ 3, 04 Xe ô tô chính chủ, 06 Sổ tiết kiệm; giá trị 0 thì ghi "chưa ghi giá trị").
+- **Không có tài sản**: `Tài sản: Không có`.
+- **File ghi loại hệ thống không nhận** (VD 03) hoặc có giá trị mà thiếu loại: `Tài sản: Không có · file ghi loại 03, 50.000.000 ₫ nhưng chưa hợp lệ nên không tính`, để chủ quỹ phát hiện lỗi dữ liệu ngay lúc xem trước (hợp đồng đó cũng không được giảm trừ khi trích lập dự phòng).
+Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateralValue` cho từng hợp đồng mới trong `details.newContracts` (cùng dữ liệu được lưu vào hợp đồng, không đổi cách nhập). Chưa deploy hàm thì web chỉ không hiện dòng này; lịch sử nhập cũ (chưa lưu các trường này) cũng không hiện dòng này. `COLLATERAL_NAMES` thêm vào `js/lib/collateral.js` (bản thứ 3, `overview.js` và `customers.js` giữ bản riêng; bài kiểm thử đối chiếu cả 3 bản giống nhau). Kiểm chứng: `tests/importCollateralLine.test.mjs`.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

@@ -3702,7 +3702,7 @@ Deno.serve(async (req) => {
       const before = allContractById.get(row.id);
       const person = personOf(row.customer_id);
       if (!before) {
-        importDetails.newContracts.push({ code: row.code, name: person.name || '', cccd: person.cccd || '', balance: row.balance, principal: row.principal, dueDate: row.due_date });
+        importDetails.newContracts.push({ code: row.code, name: person.name || '', cccd: person.cccd || '', balance: row.balance, principal: row.principal, dueDate: row.due_date, hasCollateral: !!row.has_collateral, collateralType: row.collateral_type || null, collateralValue: Number(row.collateral_value) || 0 });
         importSnapshot.createdContractIds.push(row.id);
         contractWrites.push(row);
         if (row.has_collateral || Number(row.collateral_value) > 0) collateralChanged = true;
