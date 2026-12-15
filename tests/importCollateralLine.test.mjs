@@ -50,8 +50,9 @@ test('hàm nhập file báo tài sản của từng hợp đồng mới (xem tr�
 
 test('describeCollateral: có, không, loại lạ, lịch sử cũ', () => {
   assert.deepEqual(describeCollateral({ hasCollateral: true, collateralType: '06', collateralValue: 120e6 }), { has: true, name: 'Sổ tiết kiệm', value: 120e6 });
-  assert.deepEqual(describeCollateral({ hasCollateral: false, collateralType: null, collateralValue: 0 }), { has: false, code: '', value: 0 });
-  assert.deepEqual(describeCollateral({ hasCollateral: false, collateralType: '03', collateralValue: 50e6 }), { has: false, code: '03', value: 50e6 });
+  assert.deepEqual(describeCollateral({ hasCollateral: false, collateralType: null, collateralValue: 0 }), { has: false });
+  assert.deepEqual(describeCollateral({ hasCollateral: false, collateralType: 'KCDB', collateralValue: 0 }), { has: false }, 'KCDB trong file là không có bảo đảm');
+  assert.deepEqual(describeCollateral({ hasCollateral: false, collateralType: '03', collateralValue: 50e6 }), { has: false });
   assert.equal(describeCollateral({ code: '1/26', balance: 5 }), null, 'lịch sử nhập cũ chưa lưu thì không hiện gì');
   assert.equal(describeCollateral(null), null);
   const names = (src) => JSON.stringify([...src.matchAll(/'(\d\d)': '([^']+)'/g)].map((m) => [m[1], m[2]]));
@@ -76,8 +77,11 @@ test('màn nhập file: dòng tài sản ngắn gọn dưới "Dư nợ … · �
   assert.match(row({ hasCollateral: true, collateralType: '04', collateralValue: 0 }), /Tài sản: <b>Xe ô tô chính chủ<\/b> · chưa ghi giá trị/);
   const none = row({ hasCollateral: false, collateralType: null, collateralValue: 0 });
   assert.match(none, /Tài sản: <b>Không có<\/b><\/div>/);
-  assert.doesNotMatch(none, /file ghi/);
-  assert.match(row({ hasCollateral: false, collateralType: '03', collateralValue: 50e6 }), /Tài sản: <b>Không có<\/b> · file ghi loại 03, 50000000 đ nhưng chưa hợp lệ nên không tính/);
+  for (const type of ['KCDB', '03', '']) {
+    const other = row({ hasCollateral: false, collateralType: type, collateralValue: type ? 50e6 : 0 });
+    assert.match(other, /Tài sản: <b>Không có<\/b><\/div>/, `loại "${type}" không được nhận thì chỉ ghi Không có`);
+    assert.doesNotMatch(other, /file ghi|chưa hợp lệ|không tính/);
+  }
   assert.doesNotMatch(row({}), /Tài sản/, 'lịch sử nhập cũ (chưa lưu tài sản) không hiện dòng này');
   assert.match(row({ hasCollateral: true, collateralType: '99', collateralValue: 1 }), /Tài sản: <b>Loại 99<\/b>/);
 });

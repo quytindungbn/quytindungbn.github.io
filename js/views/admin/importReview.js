@@ -32,8 +32,7 @@ function collateralLine(it) {
   const c = describeCollateral(it);
   if (!c) return '';
   if (c.has) return `<div class="imp-muted">Tài sản: <b>${escapeHtml(c.name)}</b> · ${c.value ? escapeHtml(formatVND(c.value)) : 'chưa ghi giá trị'}</div>`;
-  const given = [c.code && `loại ${c.code}`, c.value && formatVND(c.value)].filter(Boolean).join(', ');
-  return `<div class="imp-muted">Tài sản: <b>Không có</b>${given ? ` · file ghi ${escapeHtml(given)} nhưng chưa hợp lệ nên không tính` : ''}</div>`;
+  return '<div class="imp-muted">Tài sản: <b>Không có</b></div>';
 }
 
 const SECTIONS = {

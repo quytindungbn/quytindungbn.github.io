@@ -13,8 +13,7 @@ export function describeCollateral(item) {
   if (!item || item.hasCollateral === undefined) return null;
   const value = Math.max(0, Number(item.collateralValue) || 0);
   const code = String(item.collateralType || '').trim().toUpperCase();
-  if (item.hasCollateral) return { has: true, name: COLLATERAL_NAMES[code] || `Loại ${code}`, value };
-  return { has: false, code, value };
+  return item.hasCollateral ? { has: true, name: COLLATERAL_NAMES[code] || `Loại ${code}`, value } : { has: false };
 }
 
 export function inheritCurrentCollateral(historical, current) {
