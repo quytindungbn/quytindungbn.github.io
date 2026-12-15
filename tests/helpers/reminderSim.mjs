@@ -22,6 +22,10 @@ function compare(a, b) {
   return a < b ? -1 : 1;
 }
 
+// Cột GENERATED ALWAYS của Postgres: ghi giá trị vào là lỗi, đọc thì luôn có giá trị tính sẵn.
+export const GENERATED_COLUMNS = { customers: ['has_password'], admins: ['has_password'] };
+const generatedValue = (col, row) => (col === 'has_password' ? !!(row.salt && row.hash) : undefined);
+
 export class Query {
   constructor(sim, table) {
     Object.assign(this, { sim, table, op: 'select', filters: [], orders: [], limitN: null, rangeAB: null, single: false, payload: null, returning: false, conflict: 'id' });
@@ -55,6 +59,12 @@ export class Query {
     if (injected) return { data: null, error: { message: String(injected) } };
     const table = sim.tables[name];
     if (!table) return { data: null, error: { message: `relation "${name}" does not exist` } };
+    const generated = (sim.generated ?? GENERATED_COLUMNS)[name] || [];
+    if (generated.length && ['insert', 'upsert', 'update'].includes(this.op)) {
+      const incoming = (Array.isArray(this.payload) ? this.payload : [this.payload]).filter(Boolean);
+      const col = generated.find((c) => incoming.some((r) => Object.prototype.hasOwnProperty.call(r, c)));
+      if (col) return { data: null, error: { message: this.op === 'update' ? `column "${col}" can only be updated to DEFAULT` : `cannot insert a non-DEFAULT value into column "${col}"` } };
+    }
     const match = (r) => this.filters.every((f) => f(r));
     if (this.op === 'insert') {
       const rows = (Array.isArray(this.payload) ? this.payload : [this.payload]).map((r) => ({ ...sim.defaults(name), ...r }));
@@ -90,7 +100,7 @@ export class Query {
     if (this.rangeAB) rows = rows.slice(this.rangeAB[0], this.rangeAB[1] + 1);
     rows = rows.slice(0, sim.maxRows); // PostgREST mặc định chỉ trả tối đa 1.000 dòng một lần
     if (this.limitN != null) rows = rows.slice(0, this.limitN);
-    rows = rows.map((r) => ({ ...r }));
+    rows = rows.map((r) => { const copy = { ...r }; for (const c of generated) copy[c] = generatedValue(c, r); return copy; });
     return { data: this.single ? (rows[0] ?? null) : rows, error: null };
   }
 }

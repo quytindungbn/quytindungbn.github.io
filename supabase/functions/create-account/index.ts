@@ -1261,6 +1261,14 @@ function diffFields(meta: Record<string, { label: string; kind: FieldKind }>, be
   }
   return changes;
 }
+// Cột Postgres tự sinh (GENERATED ALWAYS): không được ghi lại, ghi sẽ báo lỗi.
+const GENERATED_COLS = ['has_password'];
+function withoutGenerated<T extends Record<string, any>>(row: T): T {
+  const copy: Record<string, any> = { ...row };
+  for (const col of GENERATED_COLS) delete copy[col];
+  return copy as T;
+}
+
 function pickCols(row: any, cols: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const c of cols) out[c] = row?.[c] ?? null;
@@ -1623,7 +1631,7 @@ async function rollbackImportSnapshot(snapshot: any): Promise<{ errors: string[]
   const must = (error: any) => { if (error) throw new Error(error.message || String(error)); };
   const upsertAll = async (table: string, rows: any[], size: number) => {
     for (const part of chunkArray(rows || [], size)) {
-      const { error } = await admin.from(table).upsert(part, { onConflict: 'id' });
+      const { error } = await admin.from(table).upsert(part.map(withoutGenerated), { onConflict: 'id' });
       must(error);
     }
   };
@@ -3784,11 +3792,11 @@ Deno.serve(async (req) => {
     });
 
     if (newCustomerUpserts.length) {
-      const { error } = await admin.from('customers').upsert(newCustomerUpserts, { onConflict: 'id' });
+      const { error } = await admin.from('customers').upsert(newCustomerUpserts.map(withoutGenerated), { onConflict: 'id' });
       if (error) return json({ ok: false, reason: 'Lỗi ghi hồ sơ khách hàng mới; chưa xóa hợp đồng nào: ' + error.message }, 500);
     }
     if (existingCustomerWrites.length) {
-      const { error } = await admin.from('customers').upsert(existingCustomerWrites, { onConflict: 'id' });
+      const { error } = await admin.from('customers').upsert(existingCustomerWrites.map(withoutGenerated), { onConflict: 'id' });
       if (error) return json({ ok: false, reason: 'Lỗi cập nhật hồ sơ khách hàng; chưa xóa hợp đồng nào: ' + error.message }, 500);
     }
     if (contractWrites.length) {
