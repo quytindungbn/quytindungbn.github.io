@@ -107,6 +107,7 @@ function migrateState() {
   if (typeof state.chatUnreadCount !== 'number') state.chatUnreadCount = 0;
   if (!Array.isArray(state.monthlySnapshots)) state.monthlySnapshots = [];
   if (!state.rateConfig || typeof state.rateConfig !== 'object') state.rateConfig = rateConfigOf(null);
+  if (state.session?.role === 'admin' && Array.isArray(state.admins)) scopeStateToTerritory(state.session.id);
 }
 
 export async function init() {
@@ -1046,6 +1047,38 @@ export function isCustomerInTerritory(customer, adminId) {
   return !t || t.thon.has(customer.thon) || t.xom.has(xomKey(customer.thon, customer.xom));
 }
 
+// Nhân viên chỉ thấy dữ liệu của khách trong Thôn/Xóm được cấp; cờ Quản lý User/OA chỉ mở trang, không mở rộng địa bàn (docs mục 10.187).
+function rowIdFromToken(token) {
+  try {
+    const part = String(token || '').split('.')[1] || '';
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '='))).row_id || null;
+  } catch { return null; }
+}
+
+export function scopeStateToTerritory(adminId) {
+  const t = territoryOf(adminId);
+  if (!t || !state) return false;
+  state.customers = (state.customers || []).filter((c) => t.thon.has(c.thon) || t.xom.has(xomKey(c.thon, c.xom)));
+  const ids = new Set(state.customers.map((c) => c.id));
+  const own = (r) => ids.has(r.customerId);
+  state.contracts = (state.contracts || []).filter(own);
+  state.requests = (state.requests || []).filter(own);
+  state.pushSubscribedCustomerIds = (state.pushSubscribedCustomerIds || []).filter((id) => ids.has(id));
+  for (const key of ['zaloCustomers', 'zaloAutoSendList', 'zaloAutoOverview', 'zaloSendLog', 'callLogs', 'customerNotes', 'customerNoteLog']) {
+    if (Array.isArray(state[key])) state[key] = state[key].filter(own);
+  }
+  return true;
+}
+
+// Danh sách đọc thêm từ máy chủ (log cũ, hội thoại, tổng hợp gửi tự động): nhân viên chỉ giữ dòng của khách trong địa bàn.
+function keepInMyTerritory(rows, key = 'customerId') {
+  const me = getAdmin(state.session?.id);
+  if (!me || me.role !== 'staff') return rows;
+  const ids = new Set((state.customers || []).map((c) => c.id));
+  return rows.filter((r) => ids.has(r[key]));
+}
+
 export function territoryThonList(adminId) {
   const t = territoryOf(adminId);
   if (!t) return distinctThon();
@@ -1205,7 +1238,7 @@ export async function refreshZaloAutoOverview() {
   try {
     const res = await callCreateAccountFunction(session.sbToken, { type: 'list-zalo-auto-overview' });
     if (!res?.ok || !Array.isArray(res.rows)) return false;
-    const rows = res.rows.map((r) => ({ id: r.id, customerId: r.customerId, contractId: r.contractId, kind: r.kind, createdBy: r.createdBy || null, createdByName: r.createdByName || '' }));
+    const rows = keepInMyTerritory(res.rows.map((r) => ({ id: r.id, customerId: r.customerId, contractId: r.contractId, kind: r.kind, createdBy: r.createdBy || null, createdByName: r.createdByName || '' })));
     const changed = state.zaloAutoOverviewFor !== session.id || JSON.stringify(rows) !== JSON.stringify(state.zaloAutoOverview || []);
     state.zaloAutoOverview = rows;
     state.zaloAutoOverviewFor = session.id;
@@ -1220,8 +1253,8 @@ export async function fetchOlderZaloSendLog({ before, limit = 500 }) {
   const sb = getSupabaseClient(session?.sbToken);
   const { data, error } = await sb.from('zalo_send_log').select('*').lte('sent_at', before).order('sent_at', { ascending: false }).limit(limit);
   if (error) throw new Error('Không tải được thêm lịch sử gửi tin, thử lại sau.');
-  const rows = (data || []).map(mapZaloSendLogRow);
-  return { rows, hasMore: rows.length >= limit };
+  const all = (data || []).map(mapZaloSendLogRow);
+  return { rows: keepInMyTerritory(all), hasMore: all.length >= limit };
 }
 
 export function lastSuccessfulZaloSend(contractId) {
@@ -1769,6 +1802,16 @@ export async function checkForceLogout() {
   pendingForceLogoutSignal = signal;
 }
 
+// Nhân viên có chat: đếm tin khách chưa đọc chỉ của khách trong địa bàn (đếm đầu của máy chủ tính cả quỹ).
+async function refreshScopedChatUnread(sb) {
+  try {
+    const { data, error } = await sb.from('chat_messages').select('customer_id').eq('sender_role', 'customer').is('read_at', null).limit(5000);
+    if (error || !Array.isArray(data)) return;
+    const ids = new Set((state.customers || []).map((c) => c.id));
+    state.chatUnreadCount = data.filter((r) => ids.has(r.customer_id)).length;
+  } catch { /* giữ số cũ */ }
+}
+
 async function loadAdminSessionData(token, { snapshots = true } = {}) {
   const sb = getSupabaseClient(token);
   const [adminRes, customerRes, contractRes, requestRes, pushRes, zaloCustRes, zaloListRes, zaloLogRes, chatUnreadRes, snapshotRes, rateRes] = await Promise.all([
@@ -1808,6 +1851,8 @@ async function loadAdminSessionData(token, { snapshots = true } = {}) {
   if (queryOk(zaloListRes)) state.zaloAutoSendList = zaloListRes.data.map(mapZaloAutoSendRow);
   if (queryOk(zaloLogRes)) state.zaloSendLog = zaloLogRes.data.map(mapZaloSendLogRow);
   if (chatUnreadRes && !chatUnreadRes.error) state.chatUnreadCount = chatUnreadRes.count || 0;
+  const meId = state.session?.id || rowIdFromToken(token);
+  if (scopeStateToTerritory(meId) && getAdmin(meId)?.canManageUsers) await refreshScopedChatUnread(sb);
   applyRateRows(rateRes);
   lastRefreshOkAt = Date.now();
   return true;
@@ -2134,7 +2179,7 @@ export async function listChatConversations() {
     }
     if (m.senderRole === 'customer' && !m.readAt) conv.unreadCount++;
   }
-  return [...map.values()].sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
+  return keepInMyTerritory([...map.values()]).sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
 }
 
 function mapActivityLogRow(row) {

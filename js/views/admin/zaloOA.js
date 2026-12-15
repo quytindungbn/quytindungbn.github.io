@@ -107,9 +107,7 @@ function summaryHtml(isSuper) {
   const tile = (num, label, sub, cls = '') => `<div class="oa-kp ${cls}"><b>${num}</b><span>${label}</span><em>${sub}</em></div>`;
   const autoSub = S.hasZaloAutoOverview() ? 'cả nhóm' : 'của bạn';
 
-  const autoTile = isSuper
-    ? `<button type="button" class="oa-kp oa-kp-btn g" data-auto-breakdown aria-label="Xem số hợp đồng gửi tự động theo từng người"><b>${autoCount} <small>HĐTD</small></b><span>Báo lãi tự động</span><em>${autoSub} ›</em></button>`
-    : tile(`${autoCount} <small>HĐTD</small>`, 'Báo lãi tự động', autoSub, 'g');
+  const autoTile = `<button type="button" class="oa-kp oa-kp-btn g" data-auto-breakdown aria-label="Xem số hợp đồng gửi tự động theo từng người"><b>${autoCount} <small>HĐTD</small></b><span>Báo lãi tự động</span><em>${autoSub} ›</em></button>`;
   return `${banner}<div class="oa-kps">
     ${tile(S.listZaloCustomers().length, 'Khách OA', 'đã thêm')}
     ${autoTile}
@@ -124,10 +122,10 @@ function bindSummary(root, contentEl) {
 }
 
 function openAutoBreakdownModal() {
-  if (S.getAdmin(S.getSession()?.id)?.role !== 'super') return;
   oaLog('oa-view', null, 'xem **Gửi tự động theo từng người**');
   const { total, owners } = S.summarizeZaloAutoByOwner();
   const full = S.hasZaloAutoOverview();
+  const staffScoped = S.getAdmin(S.getSession()?.id)?.role === 'staff';
   openModal({
     title: 'Gửi tự động theo từng người',
     bodyHtml: `
@@ -139,7 +137,7 @@ function openAutoBreakdownModal() {
             <b>${o.count}<small> hợp đồng</small></b>
           </div>`).join('') : '<p class="text-sm text-muted">Chưa có hợp đồng nào trong gửi tự động.</p>'}
       </div>
-      <p class="text-sm text-muted mt-8">${full ? 'Mỗi người chỉ thấy danh sách chi tiết của chính mình ở tab "Gửi tự động"; con số tổng ai cũng thấy như nhau.' : 'Hiện mới xem được phần của bạn — cần cập nhật máy chủ (Edge Function) mới thấy được của người khác.'}</p>`,
+      <p class="text-sm text-muted mt-8">${full ? `Mỗi người chỉ thấy danh sách chi tiết của chính mình ở tab "Gửi tự động".${staffScoped ? ' Số liệu chỉ gồm khách thuộc địa bàn bạn được xem.' : ''}` : 'Hiện mới xem được phần của bạn — cần cập nhật máy chủ (Edge Function) mới thấy được của người khác.'}</p>`,
   });
 }
 

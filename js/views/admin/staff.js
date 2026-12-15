@@ -53,8 +53,10 @@ function permissionSummary(a) {
 
 function draw(contentEl) {
 
+  const viewerIsSuper = S.isSuperAdmin(S.getSession()?.id);
   const customers = S.getState().customers.filter((c) => c.hasAccount);
-  const admins = S.listAdmins();
+  const admins = viewerIsSuper ? S.listAdmins() : [];
+  if (!viewerIsSuper) filterRole = filterRole === 'admin' ? 'all' : filterRole;
   const lockedCount = customers.filter((c) => S.isCustomerLocked(c)).length;
   const loggedInCount = customers.filter((c) => S.hasCustomerLoggedIn(c)).length;
   const pushOnCount = customers.filter((c) => S.hasPushEnabled(c.id)).length;
@@ -72,17 +74,17 @@ function draw(contentEl) {
 
   if (!contentEl.querySelector('#us-body')) buildFrame(contentEl);
   contentEl.querySelector('#us-top').innerHTML = `
-    <div class="grid-4 mb-16">
+    <div class="${viewerIsSuper ? 'grid-4' : 'grid-3'} mb-16">
       <div class="stat-tile c-blue">
         <div class="stat-label">Use đã tạo</div>
         <div class="stat-value">${formatNumber(customers.length)}</div>
         ${lockedCount ? `<div class="stat-trend" style="color:var(--danger)">${formatNumber(lockedCount)} đang tạm khóa</div>` : `<div class="stat-trend">Tất cả đang hoạt động</div>`}
       </div>
-      <div class="stat-tile c-purple">
+      ${viewerIsSuper ? `<div class="stat-tile c-purple">
         <div class="stat-label">Quản trị viên đã tạo</div>
         <div class="stat-value">${formatNumber(admins.length)}</div>
         <div class="stat-trend">${formatNumber(admins.filter((a) => a.role === 'super').length)} toàn quyền · ${formatNumber(admins.filter((a) => a.role === 'staff').length)} chỉ xem</div>
-      </div>
+      </div>` : ''}
       <div class="stat-tile c-green" data-stat="logged-in" style="cursor:pointer">
         <div class="stat-label">Use đã đăng nhập</div>
         <div class="stat-line"><div class="stat-value">${formatNumber(loggedInCount)}</div><div class="stat-trend">/ ${formatNumber(customers.length)} Use</div></div>
@@ -96,7 +98,7 @@ function draw(contentEl) {
     <div class="chip-row mb-16">
       <button class="chip ${filterRole === 'all' ? 'active' : ''}" data-role="all">Tất cả</button>
       <button class="chip ${filterRole === 'use' ? 'active' : ''}" data-role="use">Use (khách hàng)</button>
-      <button class="chip ${filterRole === 'admin' ? 'active' : ''}" data-role="admin">Quản trị viên</button>
+      ${viewerIsSuper ? `<button class="chip ${filterRole === 'admin' ? 'active' : ''}" data-role="admin">Quản trị viên</button>` : ''}
     </div>
 
     <div class="card card-pad">
@@ -241,7 +243,7 @@ function adminPermissionSectionHtml(admin, tree, isSelf = false) {
       </label>
       ${isSelf
         ? `<div class="field-hint">Không thể tự bỏ quyền này của chính mình (sẽ tự mất quyền vào trang này ngay lập tức) — cần quản trị viên toàn quyền hoặc 1 nhân viên khác có quyền này thao tác giúp.</div>`
-        : `<div class="field-hint">Tích vào đây thì nhân viên này vào được trang "Quản lý User" — tự tạo/sửa/xóa Use và nhân viên khác (không tạo được tài khoản Toàn quyền, không đụng được tài khoản Toàn quyền khác).</div>`}
+        : `<div class="field-hint">Tích vào đây thì nhân viên này vào được trang "Quản lý User" — chỉ xem và cấp tài khoản, cấp lại mật khẩu cho Use (khách hàng) trong đúng Thôn/Xóm được gán; không xem được tài khoản quản trị viên.</div>`}
       <label class="flex items-center gap-8 mt-16" style="cursor:pointer;font-weight:700;font-size:14px">
         <input type="checkbox" name="canManageZaloOA" ${zaloChecked}/>
         Cho phép quản lý gửi tin Zalo OA
@@ -471,7 +473,7 @@ function openCreateUserModal(tree, contentEl) {
                 <input type="checkbox" name="canManageUsers"/>
                 Cho phép quản lý User
               </label>
-              <div class="field-hint">Tích vào đây thì nhân viên này vào được trang "Quản lý User" — tự tạo/sửa/xóa Use và nhân viên khác (không tạo được tài khoản Toàn quyền).</div>
+              <div class="field-hint">Tích vào đây thì nhân viên này vào được trang "Quản lý User" — chỉ xem và cấp tài khoản, cấp lại mật khẩu cho Use (khách hàng) trong đúng Thôn/Xóm được gán; không xem được tài khoản quản trị viên.</div>
               <label class="flex items-center gap-8 mt-16" style="cursor:pointer;font-weight:700;font-size:14px">
                 <input type="checkbox" name="canManageZaloOA"/>
                 Cho phép quản lý gửi tin Zalo OA

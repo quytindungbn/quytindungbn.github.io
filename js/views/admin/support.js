@@ -201,7 +201,9 @@ async function renderConversationList(contentEl, filterEl) {
 
 function drawConversationList(contentEl, filterEl) {
   const q = stripDiacritics(searchQuery.trim().toLowerCase());
+  const isStaff = S.getAdmin(S.getSession()?.id)?.role === 'staff';
   const rows = lastConversations.filter((conv) => {
+    if (isStaff && !S.getCustomer(conv.customerId)) return false; // bản lưu cũ của máy có thể còn hội thoại ngoài địa bàn
     if (!q) return true;
     const c = S.getCustomer(conv.customerId);
     const hay = stripDiacritics(`${c?.name || ''} ${c?.phone || ''}`.toLowerCase());

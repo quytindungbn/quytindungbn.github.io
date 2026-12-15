@@ -761,7 +761,7 @@ function buildDebtDashboardData() {
   const now = vnNow();
   const contracts = S.getState().contracts;
   const summary = S.debtGroupSummary(contracts, now);
-  const snapshots = S.listMonthlySnapshots();
+  const snapshots = currentRoles().isStaff ? [] : S.listMonthlySnapshots(); // số liệu các tháng đã chốt là của cả quỹ: nhân viên chỉ xem tháng hiện tại theo địa bàn (docs mục 10.187)
   const lastSnapshot = snapshots.length ? snapshots[snapshots.length - 1] : null;
 
   const interestRatio = (interest, balance) => (balance > 0 ? (interest / balance) * 100 : 0);

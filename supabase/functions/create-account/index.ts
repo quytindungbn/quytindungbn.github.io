@@ -2335,14 +2335,26 @@ Deno.serve(async (req) => {
       return json({ ok: false, reason: 'Chưa đăng nhập hoặc phiên đã hết hạn.' }, 401);
     }
     const { data: caller, error: callerError } = await admin.from('admins')
-      .select('role, can_manage_zalo_oa').eq('id', selfClaims.row_id).maybeSingle();
+      .select('role, can_manage_zalo_oa, allowed_thon, allowed_xom').eq('id', selfClaims.row_id).maybeSingle();
     if (callerError || !caller) return json({ ok: false, reason: 'Chưa đăng nhập hoặc phiên đã hết hạn.' }, 401);
     if (caller.role !== 'super' && caller.can_manage_zalo_oa !== true) {
       return json({ ok: false, reason: 'Bạn không có quyền quản lý gửi tin Zalo OA.' }, 403);
     }
-    const { data: rows, error: rowsError } = await admin.from('zalo_auto_send_list')
+    const { data: allRows, error: rowsError } = await admin.from('zalo_auto_send_list')
       .select('id, customer_id, contract_id, kind, created_by').limit(5000);
     if (rowsError) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
+    let rows: any[] = allRows || [];
+    if (caller.role !== 'super') {
+      const thonOk: string[] = caller.allowed_thon || [];
+      const xomOk: string[] = caller.allowed_xom || [];
+      const inScopeIds = new Set<string>();
+      for (const part of chunkArray([...new Set(rows.map((r: any) => r.customer_id).filter(Boolean))] as string[], 150)) {
+        const { data: custs, error: custsError } = await admin.from('customers').select('id, thon, xom').in('id', part);
+        if (custsError) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
+        for (const c of custs || []) if (thonOk.includes((c as any).thon) || xomOk.includes(`${(c as any).thon}||${(c as any).xom}`)) inScopeIds.add((c as any).id);
+      }
+      rows = rows.filter((r: any) => inScopeIds.has(r.customer_id));
+    }
     const ownerIds = [...new Set((rows || []).map((r: any) => r.created_by).filter(Boolean))];
     const { data: owners } = ownerIds.length
       ? await admin.from('admins').select('id, name, username').in('id', ownerIds)
@@ -2718,6 +2730,9 @@ Deno.serve(async (req) => {
   const isSuper = callerAdmin.role === 'super';
 
   const canManageUsers = isSuper || callerAdmin.can_manage_users === true;
+  const staffThon: string[] = callerAdmin.allowed_thon || [];
+  const staffXom: string[] = callerAdmin.allowed_xom || [];
+  const customerInScope = (cust: any) => isSuper || (!!cust && (staffThon.includes(cust.thon) || staffXom.includes(`${cust.thon}||${cust.xom}`)));
 
   if (body.type === 'get-management-provision') {
     if (!isSuper && callerAdmin.can_view_balance_sheet !== true) {
@@ -3160,6 +3175,9 @@ Deno.serve(async (req) => {
     const cred = await makeCredential(finalPassword);
 
     const { data: existing } = await admin.from('customers').select('*').eq('cccd', cccd).maybeSingle();
+    if (!isSuper && !customerInScope(existing)) {
+      return json({ ok: false, reason: 'Không tìm thấy khách hàng này trong địa bàn bạn được xem.' }, 403);
+    }
     if (existing && existing.salt && existing.hash) {
       return json({ ok: false, reason: 'Số CCCD này đã có tài khoản rồi — dùng chức năng cấp lại mật khẩu nếu cần đặt lại.' }, 409);
     }
@@ -3232,6 +3250,10 @@ Deno.serve(async (req) => {
   if (body.type === 'reset-customer-password') {
     const customerId = String(body.customerId || '').trim();
     if (!customerId) return json({ ok: false, reason: 'Thiếu mã khách hàng.' }, 400);
+    if (!isSuper) {
+      const { data: target } = await admin.from('customers').select('thon, xom').eq('id', customerId).maybeSingle();
+      if (!customerInScope(target)) return json({ ok: false, reason: 'Không tìm thấy khách hàng này trong địa bàn bạn được xem.' }, 403);
+    }
     const finalPassword = body.password && String(body.password).trim() ? String(body.password).trim() : genTempPassword();
     { const weak = weakPasswordReason(finalPassword); if (weak) return json({ ok: false, reason: weak }, 400); }
     const cred = await makeCredential(finalPassword);
@@ -3247,6 +3269,10 @@ Deno.serve(async (req) => {
   if (body.type === 'force-logout-customer') {
     const customerId = String(body.customerId || '').trim();
     if (!customerId) return json({ ok: false, reason: 'Thiếu mã khách hàng.' }, 400);
+    if (!isSuper) {
+      const { data: target } = await admin.from('customers').select('thon, xom').eq('id', customerId).maybeSingle();
+      if (!customerInScope(target)) return json({ ok: false, reason: 'Không tìm thấy khách hàng này trong địa bàn bạn được xem.' }, 403);
+    }
     const { data: updated, error } = await admin.from('customers').update({ force_logout_at: new Date().toISOString() }).eq('id', customerId).select('name').maybeSingle();
     if (error) return json({ ok: false, reason: 'Lỗi hệ thống, thử lại sau.' }, 500);
     await logActivity(callerAdmin.id, callerAdmin.name || callerAdmin.username, callerAdmin.username, 'force-logout-customer', `Đăng xuất ngay khách hàng "**${updated?.name || customerId}**"`);
