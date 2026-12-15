@@ -144,6 +144,39 @@ export function provisionFollowUp(previous, current, required) {
   return { ...base, gap: rounded, short: base.gap < 0, settled, comparedWith: current.year_month, total: Math.round(total), required: Math.round(mustHave) };
 }
 
+export const PROVISION_FREEZE_DAY = 7;
+
+const isoDay = (date) => `${monthKey(date)}-${String(date.getDate()).padStart(2, '0')}`;
+
+// Kết quả đối chiếu tháng trước lưu cùng báo cáo tháng này: nạp đến hết ngày 07 thì cập nhật theo số liệu mới; từ ngày 08 giữ nguyên, không tính lại.
+export function followUpToStore(previous, next, required, existing, today = vnNow()) {
+  if (!next || next.year_month !== monthKey(today)) return existing || null;
+  if (today.getDate() > PROVISION_FREEZE_DAY && existing) return existing;
+  const result = provisionFollowUp(previous, next, required);
+  return result && result.comparedWith ? { ...result, asOf: isoDay(today) } : null;
+}
+
+// Dòng nhắc tháng trước ở báo cáo tháng này: từ ngày 08 dùng kết quả đã chốt (nếu có), đến hết ngày 07 tính theo số liệu hiện có.
+export function followUpForDisplay(previous, current, required, today = vnNow()) {
+  const saved = current?.provision_followup;
+  if (today.getDate() > PROVISION_FREEZE_DAY && saved && saved.comparedWith === current.year_month && saved.yearMonth === previous?.year_month) return saved;
+  return provisionFollowUp(previous, current, required);
+}
+
+// Các dòng lưu vào balance_sheet_reports khi nạp file, kèm kết quả đối chiếu dự phòng tháng trước đã chốt (hoặc giữ bản đã chốt cũ).
+export function buildReportRows(selected, reports, { importedBy, importedAt, requiredOf, today = vnNow() }) {
+  const incoming = selected.map(({ file, parsed }) => ({
+    year_month: parsed.yearMonth, period_end: parsed.periodEnd, source_name: file.name, figures: { start: parsed.start, end: parsed.end },
+  }));
+  const pool = [...incoming, ...reports];
+  return incoming.map((row) => {
+    const previous = previousMonthReport(pool, row.year_month);
+    const required = previous ? requiredOf(previous.year_month) : null;
+    const existing = reports.find((report) => report.year_month === row.year_month)?.provision_followup ?? null;
+    return { ...row, imported_by: importedBy, imported_at: importedAt, provision_followup: required ? followUpToStore(previous, row, required, existing, today) : existing };
+  });
+}
+
 export function managementRatios(end) {
   if (!end) return null;
   const profit = Number(end.profit);

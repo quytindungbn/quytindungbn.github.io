@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, nextProvisionDeadline, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, PROVISION_REMINDER_LAST_DAY, PROVISION_TOLERANCE } from '../js/lib/balanceSheetMetrics.js';
+import { readFileSync } from 'node:fs';
+import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, nextProvisionDeadline, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, followUpToStore, followUpForDisplay, buildReportRows, PROVISION_FREEZE_DAY, PROVISION_REMINDER_LAST_DAY, PROVISION_TOLERANCE } from '../js/lib/balanceSheetMetrics.js';
 
 test('biến động dùng số gốc tuyệt đối và không tạo tỷ lệ giả khi gốc bằng 0', () => {
   assert.deepEqual(compareBalance(70_147_510_875, 70_726_277_233), {
@@ -251,4 +252,76 @@ test('mục con dư nợ cho vay theo kỳ hạn: loại không có số dư th�
   assert.deepEqual(loanTermChildren({ ...terms }, { loanTermShort: 100, loanTermMedium: 50 }), []);
   assert.deepEqual(loanTermChildren(undefined, undefined), []);
   assert.deepEqual(loanTermChildren(null, { grossLoans: 150 }, { showZero: true }), []);
+});
+
+// Chốt kết quả đối chiếu dự phòng tháng trước đến hết ngày 07 (docs mục 10.185).
+const REQ = { generalProvision: 380_000_000, specificProvision: 196_531_157 };
+const NOV = monthReport('2026-11', 572_000_000);
+const dec = (total) => monthReport('2026-12', total);
+
+test('chốt đối chiếu dự phòng: đến hết ngày 07 cập nhật theo số liệu mới, từ ngày 08 giữ nguyên dù số liệu đổi', () => {
+  const d3 = followUpToStore(NOV, dec(574_000_000), REQ, null, calendarDay(2026, 12, 3));
+  assert.deepEqual([d3.settled, d3.gap, d3.asOf], [false, -2_531_157, '2026-12-03']);
+  const d7 = followUpToStore(NOV, dec(580_000_000), REQ, d3, calendarDay(2026, 12, 7));
+  assert.deepEqual([d7.settled, d7.asOf], [true, '2026-12-07'], 'ngày 07 vẫn còn tính');
+  assert.deepEqual(followUpToStore(NOV, dec(570_000_000), REQ, d7, calendarDay(2026, 12, 12)), d7, 'sau ngày 07 phát sinh thiếu cũng không đổi');
+  const short7 = followUpToStore(NOV, dec(573_000_000), REQ, null, calendarDay(2026, 12, 7));
+  assert.equal(short7.settled, false);
+  assert.deepEqual(followUpToStore(NOV, dec(590_000_000), REQ, short7, calendarDay(2026, 12, 11)), short7, 'ngày 07 còn thiếu thì sau đó trích đủ vẫn báo thiếu đến hết ngày 15');
+});
+
+test('chốt đối chiếu: chưa có bản chốt thì lấy số liệu đầu tiên sau ngày 07 rồi giữ; chỉ chốt cho tháng hiện tại; không đối chiếu được thì không chốt', () => {
+  const first = followUpToStore(NOV, dec(580_000_000), REQ, null, calendarDay(2026, 12, 9));
+  assert.deepEqual([first.settled, first.asOf], [true, '2026-12-09']);
+  assert.equal(followUpToStore(NOV, dec(580_000_000), REQ, null, calendarDay(2027, 1, 5)), null, 'cân đối tháng 12 nạp trong tháng 1 không chốt');
+  assert.deepEqual(followUpToStore(NOV, dec(570_000_000), REQ, first, calendarDay(2027, 1, 5)), first, 'giữ bản đã có');
+  assert.equal(followUpToStore(NOV, { year_month: '2026-12', figures: { end: {} } }, REQ, null, calendarDay(2026, 12, 5)), null, 'cân đối không có dòng tổng dự phòng');
+  assert.equal(followUpToStore(monthReport('2026-11', 576_531_000), dec(580_000_000), REQ, null, calendarDay(2026, 12, 5)), null, 'tháng trước không lệch thì không có gì để chốt');
+});
+
+test('dòng nhắc tháng trước: đến hết ngày 07 tính theo số liệu hiện có, từ ngày 08 dùng bản đã chốt', () => {
+  const saved = followUpToStore(NOV, dec(580_000_000), REQ, null, calendarDay(2026, 12, 6));
+  const later = { ...dec(570_000_000), provision_followup: saved };
+  assert.equal(followUpForDisplay(NOV, later, REQ, calendarDay(2026, 12, 7)).settled, false, 'ngày 07 vẫn tính theo số liệu hiện có');
+  const shown = followUpForDisplay(NOV, later, REQ, calendarDay(2026, 12, 15));
+  assert.deepEqual([shown.settled, shown.total, shown.asOf], [true, 580_000_000, '2026-12-06']);
+  assert.equal(followUpForDisplay(NOV, dec(570_000_000), REQ, calendarDay(2026, 12, 15)).settled, false, 'chưa có bản chốt thì tính như cũ');
+  assert.equal(followUpForDisplay(NOV, { ...later, provision_followup: { ...saved, comparedWith: '2026-11' } }, REQ, calendarDay(2026, 12, 15)).settled, false, 'bản chốt của tháng khác bị bỏ qua');
+  assert.equal(followUpForDisplay(NOV, { ...later, provision_followup: { ...saved, yearMonth: '2026-10' } }, REQ, calendarDay(2026, 12, 15)).settled, false);
+  assert.equal(PROVISION_FREEZE_DAY, 7);
+});
+
+test('nạp file cân đối: dòng lưu kèm kết quả đã chốt; nạp cả tháng 11 và 12 cùng lúc dùng tháng 11 mới; sau ngày 07 giữ bản chốt cũ', () => {
+  const parsed = (ym, total) => ({ yearMonth: ym, periodEnd: `${ym}-30`, start: {}, end: { generalProvision: total / 2, specificProvision: total / 2, totalProvision: total } });
+  const opts = (day) => ({ importedBy: 'a1', importedAt: 'T', requiredOf: (ym) => (ym === '2026-11' ? REQ : null), today: calendarDay(2026, 12, day) });
+  const [dec4] = buildReportRows([{ file: { name: 't12.xlsx' }, parsed: parsed('2026-12', 580_000_000) }], [NOV], opts(4));
+  assert.equal(dec4.provision_followup.settled, true);
+  assert.deepEqual([dec4.imported_by, dec4.imported_at, dec4.source_name], ['a1', 'T', 't12.xlsx']);
+  const both = buildReportRows([{ file: { name: 't11.xlsx' }, parsed: parsed('2026-11', 572_000_000) }, { file: { name: 't12.xlsx' }, parsed: parsed('2026-12', 578_000_000) }], [], opts(5));
+  assert.equal(both[0].provision_followup, null, 'tháng 11 không phải tháng hiện tại');
+  assert.equal(both[1].provision_followup.settled, true, 'dùng bản tháng 11 vừa nạp');
+  const [dec12] = buildReportRows([{ file: { name: 't12b.xlsx' }, parsed: parsed('2026-12', 570_000_000) }], [NOV, { ...dec(580_000_000), provision_followup: dec4.provision_followup }], opts(12));
+  assert.deepEqual(dec12.provision_followup, dec4.provision_followup, 'sau ngày 07 nạp bản mới cũng không đổi kết quả đã chốt');
+  const [noRequired] = buildReportRows([{ file: { name: 'x.xlsx' }, parsed: parsed('2026-12', 580_000_000) }], [monthReport('2026-10', 1)], opts(4));
+  assert.equal(noRequired.provision_followup, null);
+});
+
+test('màn Cân đối: dòng nhắc ghi rõ số liệu đã chốt đến ngày nào; nạp file lưu kết quả chốt; đọc được cả khi chưa chạy SQL', () => {
+  const view = readFileSync(new URL('../js/views/admin/balanceSheet.js', import.meta.url), 'utf8');
+  const src = view.slice(view.indexOf('function provisionAlertLine(a) {'), view.indexOf('function provisionComparison(report)'));
+  const names = ['monthName', 'reportDate', 'money'];
+  const line = new Function(...names, `${src}\nreturn provisionAlertLine;`)((ym) => `Tháng ${ym.slice(5, 7)}/${ym.slice(0, 4)}`, (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`, (v) => `${Number(v).toLocaleString('vi-VN')} ₫`);
+  const base = { yearMonth: '2026-11', deadline: '07/12/2026', short: true, comparedWith: '2026-12', total: 572_000_000, required: 576_531_157 };
+  const lacking = line({ ...base, gap: -9_750_004, settled: false, asOf: '2026-12-07' });
+  assert.match(lacking, /Chưa trích đủ dự phòng — Tổng dự phòng thiếu <strong>9\.750\.004 ₫<\/strong> so với mức phải trích \(theo cân đối tháng 12\/2026, số liệu đến ngày 07\/12\/2026\); cần trích bổ sung chậm nhất ngày 07\/12\/2026\./);
+  assert.match(line({ ...base, gap: -9_750_004, settled: false }), /\(theo cân đối tháng 12\/2026\); cần trích bổ sung/, 'chưa có bản chốt thì giữ chữ như cũ');
+  assert.match(line({ ...base, gap: 3_000_000, settled: true, asOf: '2026-12-05' }), /Đã trích đủ dự phòng — .*mức phải trích tháng 11\/2026 là <strong>576\.531\.157 ₫<\/strong> \(số liệu đến ngày 05\/12\/2026\)\.<\/p>$/);
+  assert.match(line({ ...base, gap: 3_000_000, settled: true }), /<strong>576\.531\.157 ₫<\/strong>\.<\/p>$/);
+  assert.match(view, /followUpForDisplay\(target, report, required, today\)/);
+  assert.match(view, /buildReportRows\(selected, reports, \{ importedBy: session\.id, importedAt, requiredOf \}\)/);
+  assert.match(view, /error && \/provision_followup\/\.test\(error\.message \|\| ''\)/, 'chưa chạy SQL thì lưu lại không kèm cột này');
+  assert.match(view, /REPORT_COLUMNS = \[[^\]]*'provision_followup'\]/);
+  assert.equal((view.match(/S\.selectColumns\(client, 'balance_sheet_reports', REPORT_COLUMNS/g) || []).length, 2, 'cả hai chỗ đọc đều chịu được khi chưa có cột');
+  const sql = readFileSync(new URL('../supabase/migrations/20261215_balance_sheet_provision_followup.sql', import.meta.url), 'utf8');
+  assert.match(sql, /add column if not exists provision_followup jsonb/);
 });

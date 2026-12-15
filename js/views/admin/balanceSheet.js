@@ -6,7 +6,7 @@ import { openModal } from '../../components/modal.js';
 import { toast } from '../../components/toast.js';
 import { readExcelFirstSheet } from '../../lib/excelLite.js';
 import { parseBalanceSheetRows } from '../../lib/balanceSheet.js';
-import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, provisionFollowUp, PROVISION_TOLERANCE } from '../../lib/balanceSheetMetrics.js';
+import { compareBalance, yearOpeningReport, previousDecemberReport, historicAccountLines, accountDetailChanges, loanTermChildren, selectLatestBalanceImports, provisionDifference, managementRatios, monthlyProfit, previousMonthReport, provisionAlertTargets, provisionAdjustment, followUpForDisplay, buildReportRows, PROVISION_TOLERANCE } from '../../lib/balanceSheetMetrics.js';
 import { callCreateAccountFunction, getSupabaseClient } from '../../lib/supabaseClient.js';
 import { escapeHtml, formatNumber, formatVND, compactParts } from '../../utils.js';
 import { icon } from '../../icons.js';
@@ -171,13 +171,13 @@ async function loadRemoteProvision(yearMonth, contentEl) {
 
 const onThisPage = () => location.hash.split('?')[0] === '#/admin/can-doi-ke-toan';
 
-const SELECT_FULL = 'year_month, period_end, source_name, figures, imported_at';
+const REPORT_COLUMNS = ['year_month', 'period_end', 'source_name', 'figures', 'imported_at', 'provision_followup'];
 const cacheKey = (uid) => `balance:${uid}`;
 
 async function fetchReports(uid, cached) {
   const client = makeClient();
   if (!cached.length) {
-    const { data, error } = await client.from('balance_sheet_reports').select(SELECT_FULL).order('year_month', { ascending: true });
+    const { data, error } = await S.selectColumns(client, 'balance_sheet_reports', REPORT_COLUMNS, (q) => q.order('year_month', { ascending: true }));
     if (error) throw new Error(error.message);
     return { reports: data || [], changed: true };
   }
@@ -191,7 +191,7 @@ async function fetchReports(uid, cached) {
   }).map((m) => m.year_month);
   let fresh = [];
   if (stale.length) {
-    const { data, error } = await client.from('balance_sheet_reports').select(SELECT_FULL).in('year_month', stale).order('year_month', { ascending: true });
+    const { data, error } = await S.selectColumns(client, 'balance_sheet_reports', REPORT_COLUMNS, (q) => q.in('year_month', stale).order('year_month', { ascending: true }));
     if (error) throw new Error(error.message);
     fresh = data || [];
   }
@@ -507,6 +507,24 @@ function showProfitDetails(report) {
   });
 }
 
+// Một dòng nhắc dự phòng của tháng trước; kết quả đã chốt đến ngày 07 thì ghi rõ "số liệu đến ngày …".
+function provisionAlertLine(a) {
+  const lower = (ym) => monthName(ym).toLowerCase();
+  const head = `<b>${monthName(a.yearMonth)}:</b>`;
+  const asOf = a.asOf ? `số liệu đến ngày ${reportDate(a.asOf)}` : '';
+  const basis = a.comparedWith ? ` (theo cân đối ${lower(a.comparedWith)}${asOf ? `, ${asOf}` : ''})` : '';
+  if (a.settled) {
+    const tail = `${asOf ? ` (${asOf})` : ''}.</p>`;
+    return a.short
+      ? `<p>${head} Đã trích đủ dự phòng — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>${tail}`
+      : `<p>${head} Đã hoàn nhập đủ dự phòng dư — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>${tail}`;
+  }
+  const lead = a.comparedWith ? (a.gap < 0 ? 'Chưa trích đủ dự phòng — ' : 'Chưa hoàn nhập đủ dự phòng dư — ') : '';
+  return a.gap > 0
+    ? `<p>${head} ${lead}Tổng dự phòng dư <strong>${money(a.gap)}</strong> so với mức phải trích${basis}; cần hoàn nhập chậm nhất ngày ${a.deadline}.</p>`
+    : `<p>${head} ${lead}Tổng dự phòng thiếu <strong>${money(-a.gap)}</strong> so với mức phải trích${basis}; cần trích bổ sung chậm nhất ngày ${a.deadline}.</p>`;
+}
+
 function provisionComparison(report) {
   const snap = S.listMonthlySnapshots().find((x) => x.yearMonth === report.year_month);
   const end = report.figures.end;
@@ -522,7 +540,7 @@ function provisionComparison(report) {
 
   const adjustments = provisionAlertTargets(reports, report.year_month, today).map((target) => {
     const required = S.provisionFromSnapshot(S.listMonthlySnapshots().find((x) => x.yearMonth === target.year_month));
-    return target.year_month === report.year_month ? provisionAdjustment(target, required) : provisionFollowUp(target, report, required);
+    return target.year_month === report.year_month ? provisionAdjustment(target, required) : followUpForDisplay(target, report, required, today);
   }).filter(Boolean);
   const provisions = [
     ['Dự phòng chung', end.generalProvision, app?.generalProvision],
@@ -532,22 +550,8 @@ function provisionComparison(report) {
     const gap = provisionDifference(fileValue, appValue);
     return `<tr><th scope="row">${label}</th><td>${money(fileValue)}</td><td>${Number.isFinite(appValue) ? money(appValue) : 'Chưa có số liệu'}</td><td class="${gap == null ? '' : Math.abs(gap) <= PROVISION_TOLERANCE ? 'bs-match' : gap > 0 ? 'bs-overprovision' : 'bs-negative'}">${gap == null ? '—' : signed(gap)}</td></tr>`;
   };
-  const lower = (ym) => monthName(ym).toLowerCase();
-  const alertLine = (a) => {
-    const head = `<b>${monthName(a.yearMonth)}:</b>`;
-    const basis = a.comparedWith ? ` (theo cân đối ${lower(a.comparedWith)})` : '';
-    if (a.settled) {
-      return a.short
-        ? `<p>${head} Đã trích đủ dự phòng — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`
-        : `<p>${head} Đã hoàn nhập đủ dự phòng dư — Tổng dự phòng ${lower(a.comparedWith)} là <strong>${money(a.total)}</strong>, mức phải trích ${lower(a.yearMonth)} là <strong>${money(a.required)}</strong>.</p>`;
-    }
-    const lead = a.comparedWith ? (a.gap < 0 ? 'Chưa trích đủ dự phòng — ' : 'Chưa hoàn nhập đủ dự phòng dư — ') : '';
-    return a.gap > 0
-      ? `<p>${head} ${lead}Tổng dự phòng dư <strong>${money(a.gap)}</strong> so với mức phải trích${basis}; cần hoàn nhập chậm nhất ngày ${a.deadline}.</p>`
-      : `<p>${head} ${lead}Tổng dự phòng thiếu <strong>${money(-a.gap)}</strong> so với mức phải trích${basis}; cần trích bổ sung chậm nhất ngày ${a.deadline}.</p>`;
-  };
-  const alerts = adjustments.filter((a) => !a.settled).map(alertLine).join('');
-  const confirmations = adjustments.filter((a) => a.settled).map(alertLine).join('');
+  const alerts = adjustments.filter((a) => !a.settled).map(provisionAlertLine).join('');
+  const confirmations = adjustments.filter((a) => a.settled).map(provisionAlertLine).join('');
   return `<div class="card card-pad bs-section bs-provision-section" id="bs-sec-prov"><h3 class="bs-sec-h">Trích lập dự phòng${isUnclosedMonth ? ' <span class="bs-provision-pending">(Chưa chốt số liệu tháng này)</span>' : ''}</h3>
     ${remote?.error && !app ? '<p class="bs-warning">Không tải được số Phải trích. Bấm Làm mới để thử lại.</p>' : ''}
     ${alerts ? `<div class="bs-provision-alerts" role="status">${alerts}</div>` : ''}
@@ -733,12 +737,13 @@ async function previewImport(files, contentEl) {
           const session = S.getSession();
           if (!S.isSuperAdmin(session?.id)) { toast('Chỉ quản trị viên toàn quyền được nạp file.', 'error'); close(); return; }
           const importedAt = new Date().toISOString();
-          const rows = selected.map(({ file, parsed }) => ({
-            year_month: parsed.yearMonth, period_end: parsed.periodEnd,
-            source_name: file.name, figures: { start: parsed.start, end: parsed.end },
-            imported_by: session.id, imported_at: importedAt,
-          }));
-          const { error } = await makeClient().from('balance_sheet_reports').upsert(rows, { onConflict: 'year_month' });
+          const requiredOf = (ym) => S.provisionFromSnapshot(S.listMonthlySnapshots().find((x) => x.yearMonth === ym));
+          const rows = buildReportRows(selected, reports, { importedBy: session.id, importedAt, requiredOf });
+          let { error } = await makeClient().from('balance_sheet_reports').upsert(rows, { onConflict: 'year_month' });
+          // Chưa chạy SQL thêm cột provision_followup: vẫn lưu số liệu, chỉ chưa chốt được kết quả dự phòng đến ngày 07.
+          if (error && /provision_followup/.test(error.message || '')) {
+            ({ error } = await makeClient().from('balance_sheet_reports').upsert(rows.map(({ provision_followup, ...row }) => row), { onConflict: 'year_month' }));
+          }
           if (error) { toast(`Không lưu được: ${error.message}`, 'error'); button.disabled = false; return; }
           selectedMonth = selected.at(-1).parsed.yearMonth;
           S.logUiAction('bs-import', `Quản trị: lưu số liệu bảng cân đối **${selected.map(({ parsed }) => monthName(parsed.yearMonth)).join(', ')}** (${selected.length} kỳ)`);
