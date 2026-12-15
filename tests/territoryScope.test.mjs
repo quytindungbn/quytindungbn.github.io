@@ -50,6 +50,7 @@ export async function resolve(specifier, context, next) {
 let loginAs = 'a_staff';
 globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init?.body || '{}');
+  if (body.type === 'list-territory-snapshots' && globalThis.__territoryRows) return { ok: true, json: async () => ({ ok: true, rows: globalThis.__territoryRows }) };
   return { ok: true, json: async () => (body.type === 'login' ? { ok: true, token: jwtFor(loginAs), id: loginAs } : { ok: false }) };
 };
 // Dữ liệu cũ còn lưu trong máy (chưa lọc) của một phiên nhân viên.
@@ -95,6 +96,21 @@ test('nhân viên: log OA cũ và danh sách hội thoại đọc thêm cũng ch
   assert.deepEqual(convs.map((c) => c.customerId), ['c1']);
 });
 
+test('nhân viên: Tổng quan nhận lịch sử các tháng đã tính theo địa bàn từ máy chủ (lãi chưa tách được giữ là trống)', async () => {
+  globalThis.__territoryRows = [{ year_month: '2026-10', snapshot_date: '2026-10-31', total_balance: 300, interest_receivable: null, group_balances: { 1: 100, 3: 200 },
+    bad_debt_balance: 200, bad_debt_ratio: 66.7, general_provision: null, specific_provision: null, contracts_detail: [{ code: '1/26', balance: 100, group: 1 }] }];
+  loginAs = 'a_staff';
+  await S.loginAdmin('nv1', 'x');
+  await new Promise((r) => setTimeout(r, 30));
+  S.setSession({ id: 'a_staff', role: 'admin', sbToken: jwtFor('a_staff') });
+  const rows = S.listTerritorySnapshots();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].totalBalance, 300);
+  assert.equal(rows[0].interestReceivable, null);
+  assert.equal(rows[0].contractsDetail.length, 1);
+  globalThis.__territoryRows = null;
+});
+
 test('quản trị viên toàn quyền: không bị lọc gì', async () => {
   loginAs = 'a_super';
   S.setSession(null);
@@ -110,7 +126,9 @@ test('quản trị viên toàn quyền: không bị lọc gì', async () => {
 
 test('màn hình: Tổng quan, Quản lý OA, Quản lý User, Hỗ trợ theo đúng địa bàn', () => {
   const overview = read('js/views/admin/overview.js');
-  assert.match(overview, /const snapshots = currentRoles\(\)\.isStaff \? \[\] : S\.listMonthlySnapshots\(\);/, 'nhân viên không dùng số liệu tháng đã chốt của cả quỹ');
+  assert.match(overview, /const snapshots = currentRoles\(\)\.isStaff \? S\.listTerritorySnapshots\(\) : S\.listMonthlySnapshots\(\);/, 'nhân viên dùng lịch sử tính theo địa bàn, không dùng số của cả quỹ');
+  assert.match(overview, /const interest = m\.interest == null \? null :/, 'tháng chưa tách được lãi theo địa bàn thì không hiện 0');
+  assert.match(overview, /const countable = before\.hasDetail && \(useLive \|\| snap\.hasDetail\);/);
   const oa = read('js/views/admin/zaloOA.js');
   assert.match(oa, /const autoTile = `<button type="button" class="oa-kp oa-kp-btn g" data-auto-breakdown/, 'ô Báo lãi tự động bấm được cho mọi người vào được trang OA');
   assert.doesNotMatch(oa, /function openAutoBreakdownModal\(\) \{\n  if \(S\.getAdmin/, 'không còn chặn chỉ toàn quyền');
@@ -179,4 +197,51 @@ test('máy chủ: nhân viên Quản lý User chỉ cấp tài khoản / mật k
   }
   const sup = await sim.call({ type: 'reset-customer-password', customerId: 'c2' }, 'a_super');
   assert.equal(sup.status, 200, 'toàn quyền không bị giới hạn');
+});
+
+test('máy chủ: lịch sử các tháng của nhân viên tính lại chỉ trên hợp đồng trong địa bàn', { skip }, async (t) => {
+  const sim = await newSim(t);
+  sim.addContract({ id: 'k1', customer_id: 'c1', code: '1/26' });
+  sim.addContract({ id: 'k2', customer_id: 'c2', code: '2/26' });
+  sim.tables.monthly_snapshots.push(
+    { year_month: '2026-10', snapshot_date: '2026-10-31', total_balance: 600, interest_receivable: 9, group_balances: { 1: 300, 3: 300 }, bad_debt_balance: 300, bad_debt_ratio: 50,
+      general_provision: 1, specific_provision: 1, contracts_detail: [
+        { code: '1/26', name: 'Khách Thôn 1', address: 'Thôn 1, Xóm 1', balance: 100, group: 1 },
+        { code: '9/25', name: 'Khách đã tất toán Thôn 1', address: 'Thôn 1, Xóm 3, Quảng Nam', balance: 200, group: 3 },
+        { code: '2/26', name: 'Khách Thôn 2', address: 'Thôn 2, Xóm 1', balance: 300, group: 1 },
+      ] },
+    { year_month: '2026-11', snapshot_date: '2026-11-30', total_balance: 400, interest_receivable: 5, group_balances: { 1: 400 }, bad_debt_balance: 0, bad_debt_ratio: 0,
+      contracts_detail: [
+        { code: '1/26', thon: 'Thôn 1', xom: 'Xóm 1', balance: 150, group: 1, interest: 2 },
+        { code: '2/26', thon: 'Thôn 2', xom: 'Xóm 1', balance: 250, group: 1, interest: 3 },
+      ] },
+    { year_month: '2026-09', snapshot_date: '2026-09-30', total_balance: 999, contracts_detail: [] },
+  );
+  const res = await sim.call({ type: 'list-territory-snapshots' }, 'a_staff');
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const [oct, nov] = res.body.rows;
+  assert.equal(res.body.rows.length, 2, 'tháng không lưu chi tiết thì không tách được, bỏ qua');
+  assert.equal(oct.year_month, '2026-10');
+  assert.equal(oct.total_balance, 300, 'Thôn 1: 100 (còn trong hệ thống) + 200 (đã tất toán, nhận theo địa chỉ)');
+  assert.deepEqual(oct.contracts_detail.map((d) => d.code), ['1/26', '9/25']);
+  assert.equal(oct.bad_debt_balance, 200);
+  assert.equal(oct.bad_debt_ratio, (200 / 300) * 100);
+  assert.equal(oct.interest_receivable, null, 'tháng cũ chưa lưu lãi từng hợp đồng');
+  assert.equal(oct.general_provision, null, 'dự phòng tính lại từ chi tiết theo công thức sẵn có');
+  assert.equal(nov.total_balance, 150);
+  assert.equal(nov.interest_receivable, 2, 'tháng có lãi từng hợp đồng thì cộng đúng phần trong địa bàn');
+  const sup = await sim.call({ type: 'list-territory-snapshots' }, 'a_super');
+  assert.deepEqual(sup.body.rows, [], 'toàn quyền đọc thẳng bảng của cả quỹ');
+});
+
+test('chốt tháng (cả 2 hàm) lưu thêm thôn, xóm và lãi từng hợp đồng để sau này tách theo địa bàn', () => {
+  for (const f of ['supabase/functions/create-account/index.ts', 'supabase/functions/send-due-reminders/index.ts']) {
+    const src = read(f);
+    assert.match(src, /thon: cust\?\.thon \?\? null,\n\s+xom: cust\?\.xom \?\? null,/, f);
+    assert.match(src, /interest: rowInterest,/, f);
+    assert.match(src, /const rowInterest = g === 1 \? accruedInterest(Zalo)?\(ct, (now, rateCfg|asOf)\) : 0;\n\s+interestReceivable \+= rowInterest;/, `${f}: tổng lãi phải thu cộng đúng như cũ`);
+  }
+  const state = read('js/state.js');
+  assert.match(state, /type: 'list-territory-snapshots'/);
+  assert.match(state, /interestReceivable: row\.interest_receivable == null \? null :/);
 });

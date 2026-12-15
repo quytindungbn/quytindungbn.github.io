@@ -106,6 +106,7 @@ function migrateState() {
   if (!Array.isArray(state.customerNoteLog)) state.customerNoteLog = [];
   if (typeof state.chatUnreadCount !== 'number') state.chatUnreadCount = 0;
   if (!Array.isArray(state.monthlySnapshots)) state.monthlySnapshots = [];
+  if (!Array.isArray(state.territorySnapshots)) state.territorySnapshots = [];
   if (!state.rateConfig || typeof state.rateConfig !== 'object') state.rateConfig = rateConfigOf(null);
   if (state.session?.role === 'admin' && Array.isArray(state.admins)) scopeStateToTerritory(state.session.id);
 }
@@ -1802,6 +1803,25 @@ export async function checkForceLogout() {
   pendingForceLogoutSignal = signal;
 }
 
+// Lịch sử các tháng đã chốt của nhân viên: máy chủ tính lại chỉ trên hợp đồng thuộc địa bàn (docs mục 10.188).
+let territorySnapsAt = 0;
+const territorySnapshotsStale = (meId) => state.territorySnapshotsFor !== meId || Date.now() - territorySnapsAt > SNAPSHOTS_STALE_MS;
+async function loadTerritorySnapshots(token, meId) {
+  territorySnapsAt = Date.now();
+  try {
+    const res = await callCreateAccountFunction(token, { type: 'list-territory-snapshots' });
+    if (!res?.ok || !Array.isArray(res.rows)) { territorySnapsAt = 0; return false; }
+    const rows = res.rows.map((row) => ({ ...mapMonthlySnapshotRow(row), interestReceivable: row.interest_receivable == null ? null : Number(row.interest_receivable) || 0 }));
+    const changed = state.territorySnapshotsFor !== meId || JSON.stringify(rows) !== JSON.stringify(state.territorySnapshots || []);
+    state.territorySnapshots = rows;
+    state.territorySnapshotsFor = meId;
+    return changed;
+  } catch { territorySnapsAt = 0; return false; }
+}
+export function listTerritorySnapshots() {
+  return state.territorySnapshotsFor && state.territorySnapshotsFor === state.session?.id ? (state.territorySnapshots || []) : [];
+}
+
 // Nhân viên có chat: đếm tin khách chưa đọc chỉ của khách trong địa bàn (đếm đầu của máy chủ tính cả quỹ).
 async function refreshScopedChatUnread(sb) {
   try {
@@ -1852,7 +1872,9 @@ async function loadAdminSessionData(token, { snapshots = true } = {}) {
   if (queryOk(zaloLogRes)) state.zaloSendLog = zaloLogRes.data.map(mapZaloSendLogRow);
   if (chatUnreadRes && !chatUnreadRes.error) state.chatUnreadCount = chatUnreadRes.count || 0;
   const meId = state.session?.id || rowIdFromToken(token);
-  if (scopeStateToTerritory(meId) && getAdmin(meId)?.canManageUsers) await refreshScopedChatUnread(sb);
+  const scoped = scopeStateToTerritory(meId);
+  if (scoped && getAdmin(meId)?.canManageUsers) await refreshScopedChatUnread(sb);
+  if (scoped && territorySnapshotsStale(meId)) loadTerritorySnapshots(token, meId).then((changed) => { if (changed) notify(); });
   applyRateRows(rateRes);
   lastRefreshOkAt = Date.now();
   return true;

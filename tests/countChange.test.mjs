@@ -43,9 +43,9 @@ test('Khung Tổng dư nợ: Khách hàng, Hợp đồng, Nợ xấu đều có 
   assert.ok(overview.includes("${formatPercent(m.badDebtRatio || 0)}${trioMarkHtml(trend.bad"));
 });
 
-test('Quy tắc so sánh: Nợ xấu tăng là xấu theo đúng số %, số lượng chỉ so khi tháng trước có chi tiết hợp đồng, nhân viên ở tháng hiện tại không so (số liệu riêng so với số chốt toàn quỹ)', () => {
+test('Quy tắc so sánh: Nợ xấu tăng là xấu theo đúng số %, số lượng chỉ so khi tháng trước có chi tiết hợp đồng, nhân viên nay so được vì tháng trước cũng theo địa bàn (trước đây số liệu riêng so với số chốt toàn quỹ)', () => {
   assert.ok(trio.includes('countChange(m.badDebtRatio || 0, prev.badDebtRatio, { worseWhenUp: true, decimals: 1 })'));
-  assert.ok(trio.includes('before.hasDetail && (useLive ? !ctx.live.isStaff : snap.hasDetail)'));
+  assert.ok(trio.includes('before.hasDetail && (useLive || snap.hasDetail)'), 'nhân viên: tháng trước đã tính theo địa bàn (docs 10.188) nên so được');
   assert.ok(trio.includes('if (!prev) return {};'));
   assert.ok(trio.includes('aria-label="${text}" title="${text}"'));
   assert.ok(trio.includes("'Không đổi'") && trio.includes("'Tăng'") && trio.includes("'Giảm'"));

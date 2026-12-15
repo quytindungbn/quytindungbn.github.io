@@ -130,7 +130,7 @@ function isCurrentMonth(m) {
 function trioChanges(m, prev, ctx, useLive, snap) {
   if (!prev) return {};
   const before = snapshotOverview(prev);
-  const countable = before.hasDetail && (useLive ? !ctx.live.isStaff : snap.hasDetail);
+  const countable = before.hasDetail && (useLive || snap.hasDetail);
   return {
     customers: countable ? countChange(useLive ? ctx.live.activeCustomerCount : snap.customers, before.customers) : null,
     contracts: countable ? countChange(useLive ? ctx.live.activeContractCount : snap.contracts, before.contracts) : null,
@@ -163,14 +163,14 @@ function heroInnerHtml(m, ctx) {
   const prevLabel = prev ? prev.label : '';
   const change = prev && prev.balance > 0 ? moneyChange(balance, prev.balance) : null;
   const money = compactVnd(balance);
-  const interest = compactVnd(m.interest || 0);
+  const interest = m.interest == null ? null : compactVnd(m.interest || 0);
   const spark = months.filter((x) => x.yearMonth <= m.yearMonth).slice(-6).map((x) => x.balance);
   const customers = useLive ? formatNumber(ctx.live.activeCustomerCount) : (snap.hasDetail ? formatNumber(snap.customers) : '—');
   const contractCount = useLive ? formatNumber(ctx.live.activeContractCount) : (snap.hasDetail ? formatNumber(snap.contracts) : '—');
   return `
       <span class="lux-eyebrow">Tổng dư nợ${useLive ? '' : ` · ${m.label}`}</span>
       <div class="lux-num">${money.num}<small>${money.unit}</small></div>
-      <div class="lux-sub">${heroChangeHtml(change, prevLabel)}<span class="lux-int">lãi phải thu ${interest.num} ${interest.unit.replace(' ₫', '')}</span></div>
+      <div class="lux-sub">${heroChangeHtml(change, prevLabel)}${interest ? `<span class="lux-int">lãi phải thu ${interest.num} ${interest.unit.replace(' ₫', '')}</span>` : ''}</div>
       ${spark.length >= 2 ? `<div class="lux-spark">${sparklineSvg(spark)}</div>` : ''}
       <div class="lux-trio">
         <div><span class="lux-eyebrow">Khách hàng</span><b>${customers}${trioMarkHtml(trend.customers, (n) => `${formatNumber(n)} khách`, prevLabel)}</b></div>
@@ -761,10 +761,10 @@ function buildDebtDashboardData() {
   const now = vnNow();
   const contracts = S.getState().contracts;
   const summary = S.debtGroupSummary(contracts, now);
-  const snapshots = currentRoles().isStaff ? [] : S.listMonthlySnapshots(); // số liệu các tháng đã chốt là của cả quỹ: nhân viên chỉ xem tháng hiện tại theo địa bàn (docs mục 10.187)
+  const snapshots = currentRoles().isStaff ? S.listTerritorySnapshots() : S.listMonthlySnapshots(); // nhân viên: các tháng đã chốt tính lại theo địa bàn (docs mục 10.188)
   const lastSnapshot = snapshots.length ? snapshots[snapshots.length - 1] : null;
 
-  const interestRatio = (interest, balance) => (balance > 0 ? (interest / balance) * 100 : 0);
+  const interestRatio = (interest, balance) => (interest == null ? null : balance > 0 ? (interest / balance) * 100 : 0);
   const months = snapshots.map((s) => ({
     yearMonth: s.yearMonth, label: monthLabel(s.yearMonth),
     balance: s.totalBalance, interest: s.interestReceivable, badDebt: s.badDebtBalance, badDebtRatio: s.badDebtRatio,
@@ -821,16 +821,18 @@ function monthDetailCardsHtml(m, prevMonthOf, yearStartOf, months = []) {
     { key: 'badDebt', label: 'Nợ xấu', tone: 'red', mode: 'worse', ratio: m.badDebtRatio },
     { key: 'interest', label: 'Lãi phải thu', tone: 'gold', mode: 'better', ratio: m.interestRatio },
   ];
+  const base = (x, key) => (x && x[key] != null ? Number(x[key]) : null);
   return `<div class="lux-kpis">${items.map((it) => {
+    const missing = m[it.key] == null;
     const value = Number(m[it.key]) || 0;
     return `
       <article class="lux-kpi lux-kpi--${it.tone}">
         <header class="lux-kpi-head"><span class="lux-kpi-name">${it.label}</span>${it.ratio != null ? `<span class="lux-kpi-ratio">${formatPercent(it.ratio)} dư nợ</span>` : ''}</header>
-        <div class="lux-kpi-val">${formatNumber(value)}<small>đồng</small></div>
-        ${kpiSparkHtml(trail, it.key)}
+        <div class="lux-kpi-val">${missing ? '—' : formatNumber(value)}<small>${missing ? '' : 'đồng'}</small></div>
+        ${kpiSparkHtml(trail.filter((t) => t[it.key] != null), it.key)}
         <div class="lux-kpi-cmp">
-          ${kpiCompareHtml('So tháng trước', value, prev ? Number(prev[it.key]) : null, it.mode)}
-          ${kpiCompareHtml('So đầu năm', value, yearStart ? Number(yearStart[it.key]) : null, it.mode)}
+          ${kpiCompareHtml('So tháng trước', value, missing ? null : base(prev, it.key), it.mode)}
+          ${kpiCompareHtml('So đầu năm', value, missing ? null : base(yearStart, it.key), it.mode)}
         </div>
       </article>`;
   }).join('')}</div>`;
@@ -842,13 +844,13 @@ function monthDetailMobileHtml(m, prevMonthOf, yearStartOf) {
   const rows = [
     { label: 'Dư nợ', color: '#0c4a3f', value: m.balance, prevV: prev?.balance ?? null, yearStartV: yearStart ? yearStart.balance : null, mode: 'better' },
     { label: 'Nợ xấu', color: '#a8402f', value: m.badDebt, extra: formatPercent(m.badDebtRatio), prevV: prev?.badDebt ?? null, yearStartV: yearStart ? yearStart.badDebt : null, mode: 'worse' },
-    { label: 'Lãi phải thu', color: '#8a6a22', value: m.interest, extra: formatPercent(m.interestRatio), prevV: prev?.interest ?? null, yearStartV: yearStart ? yearStart.interest : null, mode: 'better' },
+    { label: 'Lãi phải thu', color: '#8a6a22', value: m.interest, extra: m.interestRatio == null ? '' : formatPercent(m.interestRatio), prevV: prev?.interest ?? null, yearStartV: yearStart ? yearStart.interest : null, mode: 'better' },
   ];
 
   const bodyRows = rows.map((r) => `
     <tr>
       <td class="ld-name" style="color:${r.color}">${r.label}</td>
-      <td class="ld-amt">${formatVND(r.value)}${r.extra ? `<span class="ld-ratio">(${r.extra})</span>` : ''}</td>
+      <td class="ld-amt">${r.value == null ? '—' : formatVND(r.value)}${r.extra && r.value != null ? `<span class="ld-ratio">(${r.extra})</span>` : ''}</td>
       <td class="ld-chip">${deltaChip(pct(r.value, r.prevV), { mode: r.mode })}</td>
       <td class="ld-chip">${r.yearStartV != null ? deltaChip(pct(r.value, r.yearStartV), { mode: r.mode }) : '<span style="font-size:10.5px;color:var(--text-faint)">—</span>'}</td>
     </tr>`).join('');
@@ -914,6 +916,14 @@ const DETAIL_METRICS = [
 
 function monthlyDetailPanelHtml(metric, months, prevMonthOf, yearStartOf) {
   const rows = [...months].reverse().map((x) => {
+    if (x[metric.key] == null) {
+      return `<div class="mdl-row">
+      <div class="mdl-m"><b><span class="mdl-t">Tháng </span>${x.yearMonth.slice(5, 7)}/${x.yearMonth.slice(0, 4)}</b></div>
+      <div class="mdl-v"><b>—</b><small>chưa tách được theo địa bàn</small></div>
+      ${kpiCompareHtml('So tháng trước', 0, null, metric.mode)}
+      ${kpiCompareHtml('So đầu năm', 0, null, metric.mode)}
+    </div>`;
+    }
     const value = Number(x[metric.key]) || 0;
     const prev = prevMonthOf(x.yearMonth);
     const yearStart = yearStartOf(x.yearMonth);
@@ -921,8 +931,8 @@ function monthlyDetailPanelHtml(metric, months, prevMonthOf, yearStartOf) {
     return `<div class="mdl-row">
       <div class="mdl-m"><b><span class="mdl-t">Tháng </span>${x.yearMonth.slice(5, 7)}/${x.yearMonth.slice(0, 4)}</b>${x.live ? '<small>đang cập nhật</small>' : ''}</div>
       <div class="mdl-v"><b>${big.num}</b> <span class="mdl-u">${big.unit}</span>${metric.ratioKey ? `<small>${formatPercent(x[metric.ratioKey])} dư nợ</small>` : '<small aria-hidden="true">&nbsp;</small>'}</div>
-      ${kpiCompareHtml('So tháng trước', value, prev ? Number(prev[metric.key]) : null, metric.mode)}
-      ${kpiCompareHtml('So đầu năm', value, yearStart ? Number(yearStart[metric.key]) : null, metric.mode)}
+      ${kpiCompareHtml('So tháng trước', value, prev && prev[metric.key] != null ? Number(prev[metric.key]) : null, metric.mode)}
+      ${kpiCompareHtml('So đầu năm', value, yearStart && yearStart[metric.key] != null ? Number(yearStart[metric.key]) : null, metric.mode)}
     </div>`;
   }).join('');
   return `
@@ -1158,7 +1168,7 @@ function selectMonth(root, ym) {
 }
 
 function pct(curr, prevVal) {
-  if (prevVal === null || prevVal === undefined || prevVal === 0) return null;
+  if (curr === null || curr === undefined || prevVal === null || prevVal === undefined || prevVal === 0) return null;
   return ((curr - prevVal) / Math.abs(prevVal)) * 100;
 }
 

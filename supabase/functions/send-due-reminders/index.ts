@@ -617,7 +617,8 @@ async function captureMonthlySnapshot(adminClient: any, asOf: Date): Promise<voi
     const balance = Number(ct.balance) || 0;
     groupBalances[String(g)] += balance;
     totalBalance += balance;
-    if (g === 1) interestReceivable += accruedInterest(ct, asOf);
+    const rowInterest = g === 1 ? accruedInterest(ct, asOf) : 0;
+    interestReceivable += rowInterest;
     if (g <= 4) generalBase += balance;
     const rate = SPECIFIC_PROVISION_RATE[g];
     if (rate) {
@@ -630,8 +631,11 @@ async function captureMonthlySnapshot(adminClient: any, asOf: Date): Promise<voi
       code: ct.code || null,
       name: cust?.name || null,
       address: (cust && [cust.thon, cust.xom, cust.tinh].filter(Boolean).join(', ')) || cust?.address || null,
+      thon: cust?.thon ?? null,
+      xom: cust?.xom ?? null,
       balance,
       group: g,
+      interest: rowInterest,
       daysOverdue: daysOverdue(ct, asOf),
 
       attention: attention.level,

@@ -2734,6 +2734,67 @@ Deno.serve(async (req) => {
   const staffXom: string[] = callerAdmin.allowed_xom || [];
   const customerInScope = (cust: any) => isSuper || (!!cust && (staffThon.includes(cust.thon) || staffXom.includes(`${cust.thon}||${cust.xom}`)));
 
+  // Lịch sử các tháng đã chốt tính riêng cho địa bàn của nhân viên (docs mục 10.188); toàn quyền đọc thẳng bảng.
+  if (body.type === 'list-territory-snapshots') {
+    if (isSuper) return json({ ok: true, rows: [] });
+    const { data: snaps, error: snapsError } = await admin.from('monthly_snapshots')
+      .select('year_month, snapshot_date, contracts_detail').order('year_month');
+    if (snapsError) return json({ ok: false, reason: 'Không đọc được số liệu các tháng.' }, 500);
+    const pageAll = async (table: string, columns: string) => {
+      const out: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await admin.from(table).select(columns).order('id').range(from, from + 999);
+        if (error) throw error;
+        out.push(...(data || []));
+        if ((data || []).length < 1000) return out;
+      }
+    };
+    const areaByCode = new Map<string, any>();
+    try {
+      const [cts, custs] = await Promise.all([pageAll('contracts', 'id, code, customer_id'), pageAll('customers', 'id, thon, xom')]);
+      const custById = new Map(custs.map((c: any) => [c.id, c]));
+      for (const ct of cts) {
+        const c = custById.get(ct.customer_id);
+        if (ct.code && c && !areaByCode.has(String(ct.code))) areaByCode.set(String(ct.code), c);
+      }
+    } catch { return json({ ok: false, reason: 'Không đọc được dữ liệu khách hàng.' }, 500); }
+    const norm = (v: unknown) => String(v ?? '').normalize('NFC').trim().toLowerCase();
+    const thonOk = new Set(staffThon.map(norm));
+    const xomOk = staffXom.map((k) => String(k).split('||').map(norm));
+    const inArea = (thon: unknown, xom: unknown) => thonOk.has(norm(thon)) || xomOk.some(([t, x]) => t === norm(thon) && x === norm(xom));
+    // Thứ tự: thôn/xóm lưu ngay trong dòng (tháng chốt từ nay) → hợp đồng còn trong hệ thống → địa chỉ chữ đã lưu.
+    const rowInScope = (d: any) => {
+      if (d && (d.thon != null || d.xom != null)) return inArea(d.thon, d.xom);
+      const c = d?.code ? areaByCode.get(String(d.code)) : null;
+      if (c) return inArea(c.thon, c.xom);
+      const parts = String(d?.address || '').split(',').map(norm).filter(Boolean);
+      return parts.some((p) => thonOk.has(p)) || xomOk.some(([t, x]) => parts.includes(t) && parts.includes(x));
+    };
+    const rows: any[] = [];
+    for (const s of snaps || []) {
+      const details = Array.isArray(s.contracts_detail) ? s.contracts_detail : [];
+      if (!details.length) continue;
+      const mine = details.filter(rowInScope);
+      const groups: Record<string, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+      let total = 0;
+      for (const d of mine) {
+        const balance = Number(d.balance) || 0;
+        total += balance;
+        if (groups[String(d.group)] != null) groups[String(d.group)] += balance;
+      }
+      const bad = groups['3'] + groups['4'] + groups['5'];
+      const hasInterest = mine.every((d: any) => Number(d.group) !== 1 || (d.interest != null && Number.isFinite(Number(d.interest))));
+      rows.push({
+        year_month: s.year_month, snapshot_date: s.snapshot_date,
+        total_balance: total,
+        interest_receivable: hasInterest ? mine.reduce((sum: number, d: any) => sum + (Number(d.group) === 1 ? Number(d.interest) || 0 : 0), 0) : null,
+        group_balances: groups, bad_debt_balance: bad, bad_debt_ratio: total > 0 ? (bad / total) * 100 : 0,
+        general_provision: null, specific_provision: null, contracts_detail: mine,
+      });
+    }
+    return json({ ok: true, rows });
+  }
+
   if (body.type === 'get-management-provision') {
     if (!isSuper && callerAdmin.can_view_balance_sheet !== true) {
       return json({ ok: false, reason: 'Không có quyền xem số liệu Quản trị.' }, 403);
@@ -3062,7 +3123,8 @@ Deno.serve(async (req) => {
       groupBalances[String(g)] += balance;
       totalBalance += balance;
 
-      if (g === 1) interestReceivable += accruedInterestZalo(ct, now, rateCfg);
+      const rowInterest = g === 1 ? accruedInterestZalo(ct, now, rateCfg) : 0;
+      interestReceivable += rowInterest;
       if (g <= 4) generalBase += balance;
       const rate = PROVISION_SPECIFIC_RATE[g];
       if (rate) {
@@ -3075,8 +3137,11 @@ Deno.serve(async (req) => {
         code: ct.code || null,
         name: cust?.name || null,
         address: (cust && [cust.thon, cust.xom, cust.tinh].filter(Boolean).join(', ')) || cust?.address || null,
+        thon: cust?.thon ?? null,
+        xom: cust?.xom ?? null,
         balance,
         group: g,
+        interest: rowInterest,
         daysOverdue: daysOverdueZalo(ct, now),
 
         attention: attention.level,
