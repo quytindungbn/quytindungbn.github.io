@@ -124,10 +124,10 @@ test('danh sách kỳ lãi: mỗi dòng "ngày – ngày: lãi", kỳ đang ch�
   ], '3 tháng: 4 kỳ, kỳ chưa đến mốc và bảng chưa có mức thì để ?');
   const html = panel(rows, c602);
   assert.doesNotMatch(text(html), /đủ \d+ tháng|đang chạy|chưa đến/);
-  // bảng đã có sẵn dòng sắp áp dụng trước mốc 02/03/2027 → kỳ đó đã biết mức
-  const announced = periodLines(panel([...rows, ['2027-01-15', 11.5]], c602, { months: 3 }));
-  assert.equal(announced[3].text, '03/03/2027 – 02/06/2027: 11.5%');
-  assert.equal(announced[3].unknown, false);
+  // bảng đã có sẵn dòng mới trước mốc 02/03/2027 nhưng chưa tới ngày điều chỉnh → vẫn ghi ? (docs 10.189)
+  const announced = periodLines(panel([...rows, ['2026-12-17', 11.5]], c602, { months: 3 }));
+  assert.equal(announced[3].text, '03/03/2027 – 02/06/2027: ?');
+  assert.equal(announced[3].unknown, true);
   // cố định N tháng đầu rồi mới mỗi M tháng
   const fixed = periodLines(panel(rows, c602, { months: 3, fixed: 6 }));
   assert.deepEqual(fixed.map((l) => l.text), ['02/06/2026 – 02/12/2026: 10.95%', '03/12/2026 – 02/03/2027: 10.95%', '03/03/2027 – 02/06/2027: ?']);

@@ -79,8 +79,8 @@ export function nextDayIso(iso) {
 
 // Các kỳ lãi suất của hợp đồng để hiển thị (danh sách trong ô Điều chỉnh, thanh thời hạn trên máy tính): mỗi mốc điều chỉnh chia một kỳ.
 // Kỳ đầu từ ngày vay đến hết mốc đầu; các kỳ sau từ ngày sau mốc trước đến hết mốc kế (kỳ cuối đến ngày đến hạn).
-// rate = mức hệ thống đang dùng cho kỳ đó (cùng cách tính với "Cách tính lãi"). known = false khi kỳ chưa bắt đầu và Bảng lãi suất
-// chưa có dòng nào áp dụng trước mốc đó (mốc ở tương lai, chưa biết mức) — khi đó rate = null và giao diện ghi "?".
+// rate = mức hệ thống đang dùng cho kỳ đó (cùng cách tính với "Cách tính lãi"). known = false khi chưa tới ngày điều chỉnh mở đầu kỳ,
+// kể cả khi Bảng lãi suất đã có dòng mới (chỉ hiện mức khi tới ngày điều chỉnh, docs mục 10.189) — khi đó rate = null và giao diện ghi "?".
 export function ratePeriods(contract, cfg, todayIso) {
   const start = rateIso(contract && contract.disbursedDate);
   const due = rateIso(contract && contract.dueDate);
@@ -91,8 +91,7 @@ export function ratePeriods(contract, cfg, todayIso) {
     const from = i === 0 ? start : nextDayIso(marks[i - 1]);
     const to = i < marks.length ? marks[i] : due;
     const begun = from <= todayIso;
-    // mức của kỳ đã biết khi mốc đã tới (Bảng lãi suất đã có dòng áp dụng đến mốc) hoặc khi bảng đã có sẵn dòng sắp áp dụng trước mốc
-    const known = i === 0 || marks[i - 1] <= todayIso || cfg.table.some((r) => r.from > todayIso && r.from <= marks[i - 1]);
+    const known = i === 0 || marks[i - 1] <= todayIso;
     periods.push({ from, to, rate: known ? rateAfter(contract, cfg, from, todayIso) : null, known, current: begun && todayIso <= to, mark: i > 0 ? marks[i - 1] : '' });
   }
   return periods;

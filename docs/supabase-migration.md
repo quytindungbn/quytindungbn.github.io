@@ -4446,6 +4446,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **Kiểm chứng**: `tests/territoryScope.test.mjs` thêm 3 bài (tải lịch sử theo địa bàn ở web; hàm máy chủ cộng đúng phần trong địa bàn kể cả hợp đồng đã tất toán nhận theo địa chỉ, lãi tháng cũ để trống, tháng mới cộng đúng; hai hàm chốt tháng lưu thêm thôn/xóm/lãi).
 - **Việc cần làm**: tải lại trang (1.0.100); deploy lại `create-account` (để có lịch sử theo địa bàn) và `send-due-reminders` (để các tháng chốt tự động từ nay có lãi theo địa bàn).
 
+### 10.189 Kỳ lãi chưa tới ngày điều chỉnh luôn ghi "?" (chỉ web, bản 1.0.102 — KHÔNG cần SQL, KHÔNG cần deploy)
+- **Chủ quỹ yêu cầu**: nhập Bảng lãi suất mới (vd dòng 10,59% áp dụng từ 17/12/2026) thì thanh thời hạn và danh sách kỳ lãi của hợp đồng vay 14/12/2026 đã ghi sẵn 10,59% cho các kỳ 15/06/2027, 15/12/2027, 15/06/2028. Kỳ nào chưa tới ngày điều chỉnh thì chỉ ghi "?"; tới ngày điều chỉnh mới hiện mức đúng của kỳ đó.
+- **Sửa**: `ratePeriods` (`js/lib/rateTable.js`) chỉ coi một kỳ là đã biết mức khi đó là kỳ đầu hoặc ngày điều chỉnh mở đầu kỳ đã tới (≤ hôm nay). Bỏ điều kiện cũ "Bảng lãi suất đã có dòng sắp áp dụng trước mốc" của mục 10.179. Áp dụng cho cả thanh thời hạn trên máy tính lẫn danh sách kỳ lãi (cả bản chỉ xem của nhân viên). Không đổi cách tính lãi; ô "Mức mới" trong bảng điều chỉnh của toàn quyền vẫn là mức dự kiến theo Bảng lãi suất như cũ.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
