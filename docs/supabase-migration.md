@@ -4473,6 +4473,23 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **Dọn**: bỏ hàm `zaloRateNumber` (không còn dùng) khỏi khối zalo-core ở cả 3 bản.
 - **Kiểm chứng**: các bài trong `tests/zaloTemplateData.test.mjs` (Kỳ tính lãi 200 ký tự, gửi tay Quá hạn, bậc rút gọn, gửi tự động rút gọn) đổi chuỗi mong đợi sang lãi tháng.
 
+### 10.193 File ghi lãi mới nhưng chưa tới kỳ điều chỉnh: kỳ đang chạy vẫn tính lãi cũ (web 1.0.106 + deploy lại `create-account` và `send-due-reminders` — KHÔNG cần SQL)
+- **Chủ quỹ yêu cầu** (HĐ 286/26 Huỳnh Ngọc Hoa, vay 29/06/2026, Không TSBĐ, điều chỉnh 6 tháng): phần mềm quỹ đổi lãi hiển thị theo Bảng lãi suất mới ngay khi bảng đổi, nên file xuất ra ghi lãi mới. Nhưng tiền lãi vẫn tính lãi cũ tới mốc điều chỉnh (29/12/2026), từ mốc đó mới tính lãi mới. Ứng dụng phải làm y như vậy.
+- **Trước đây**: hợp đồng chưa qua mốc nào thì tính cả kỳ theo lãi trong file. Nhập file có lãi khác thì lãi file áp từ đầu kỳ đang chạy, kèm cảnh báo lệch bảng. Kết quả là lãi mới bị tính sớm.
+- **Quy tắc mới** (khối rate-core, đủ 3 bản):
+  - Hàm mới `rateNewer(cfg, afterIso, cls)` trả về các mức Bảng lãi suất có hiệu lực **sau** ngày đầu kỳ đang chạy (mốc gần nhất, hoặc ngày vay nếu chưa qua mốc nào).
+  - `rateChecks` trả thêm `ahead`. Lãi file trùng một mức trong `ahead` thì `rateFollows` coi như theo bảng: mức gốc lấy theo bảng lúc vay, mỗi mốc lấy theo bảng tại mốc. Vì vậy kỳ đang chạy giữ mức tại đầu kỳ, mốc sau mới đổi.
+  - `rateLateFileRate` không coi trường hợp này là lãi quá hạn đã áp.
+- **Nhập file** (`ratePlanImport`): lãi file là mức bảng mới hơn đầu kỳ thì giữ `rate_initial` là lãi cũ (kỳ đầu) hoặc giữ nguyên các mức đã nhớ (kỳ sau mốc). Không thêm mức ghi đè từ đầu kỳ, không cảnh báo.
+- **Không đổi**:
+  - Lãi file khác cả bảng cũ lẫn bảng mới thì vẫn tính theo file và cảnh báo như trước.
+  - Dòng "Lãi suất" vẫn hiện lãi trong file (giống phần mềm quỹ).
+  - Thanh thời hạn hiện mức đang tính cho kỳ hiện tại, các kỳ chưa tới vẫn ghi "?".
+- **Ví dụ 286/26**: dư nợ 47.374.000 ₫, đã trả lãi đến 10/12/2026, file ghi 11.32% (bảng mới).
+  - Tính đến 18/12/2026: 8 ngày × 10.95% = 114.000 ₫.
+  - Tính đến 10/01/2027: 19 ngày × 10.95% + 12 ngày × 11.32%.
+- **Kiểm chứng**: `tests/rateUpcoming.test.mjs` (6 bài). Một bài giả định cũ trong `tests/rateAdjust.test.mjs` (bảng 10,95% có hiệu lực sau ngày mốc 1 ngày) nay cho cả kỳ 10,83% theo quy tắc mới.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

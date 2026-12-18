@@ -635,14 +635,14 @@ test('HĐTD 525/25 cho tin Zalo Quá hạn: lãi trong hạn 48 × 10,83% + 184 
   assert.deepEqual([parts.inTermInterest, parts.overdueInterest, parts.interest], [1528000, 188000, 1716000]);
 });
 
-test('Bảng lãi suất thiếu dòng cho ngày vay, hoặc lãi trong file khác bảng tại mốc: vẫn tin lãi trong file như trước (chủ quỹ đã chọn "giữ nguyên")', () => {
+test('Bảng lãi suất thiếu dòng cho ngày vay, hoặc lãi trong file khác bảng tại mốc: vẫn tin lãi trong file như trước (chủ quỹ đã chọn "giữ nguyên"); riêng lãi file là mức bảng mới hơn thì giữ mức tại mốc', () => {
   const noOld = cfg525([ROW('2026-05-01', 10.95, 10.95)]);
   assert.deepEqual(rateSegments(c525(), noOld, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'không có dòng bảng lúc vay: không đoán lãi cũ');
   assert.equal(rateLast(c525(), noOld, '2026-12-09'), null);
   const differs = cfg525([ROW('2025-06-01', 10.83, 10.83), ROW('2026-05-01', 11.2, 11.2)]);
   assert.deepEqual(rateSegments(c525(), differs, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'file 10,95% khác bảng 11,2% tại mốc: tin file cả kỳ');
   const after = cfg525([ROW('2025-06-01', 10.83, 10.83), ROW('2026-05-21', 10.95, 10.95)]);
-  assert.deepEqual(rateSegments(c525(), after, '2026-12-09'), [{ days: 251, rate: 10.95 }], 'bảng đặt 10,95% có hiệu lực sau ngày mốc: tại mốc bảng vẫn là 10,83% nên không khớp file');
+  assert.deepEqual(rateSegments(c525(), after, '2026-12-09'), [{ days: 251, rate: 10.83 }], 'bảng đặt 10,95% có hiệu lực sau ngày mốc: file ghi mức bảng mới nhưng tại mốc bảng vẫn 10,83% → cả kỳ 10,83%, mốc sau mới đổi (mục 10.193)');
   const early = contract({ disbursedDate: '2026-01-01', dueDate: '2027-01-01', interestRate: 6, interestPaidUntil: '2026-01-01' });
   assert.deepEqual(rateSegments(early, cfgOf([ROW('2026-01-01', 6, 6), ROW('2026-07-01', 10, 10)], { applyFrom: '2026-12-01' }), '2026-08-01'), [{ days: 212, rate: 6 }], 'ví dụ chọn A: file 6% bảng 10% tại mốc → giữ 6%');
 });

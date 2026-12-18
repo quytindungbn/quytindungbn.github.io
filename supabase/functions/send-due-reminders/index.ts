@@ -127,6 +127,12 @@ function rateTableAt(cfg: any, iso: string, cls: string): number | null {
   return rate > 0 ? rate : null;
 }
 
+// Mức Bảng lãi suất có hiệu lực SAU ngày đầu kỳ: phần mềm quỹ đã đổi lãi hiển thị theo mức này nhưng chỉ tính từ mốc điều chỉnh kế tiếp (docs 10.193).
+function rateNewer(cfg: any, afterIso: string, cls: string): number[] {
+  if (!cfg || cls === 'fixed' || !afterIso) return [];
+  return cfg.table.filter((row: any) => row.from > afterIso).map((row: any) => (cls === 'secured' ? row.secured : row.unsecured)).filter((rate: number) => rate > 0);
+}
+
 function rateMonthsOf(contract: any, cfg: any): number {
   const m = Number(contract && contract.rateAdjustMonths);
   if (Number.isInteger(m) && m >= 1 && m <= 120) return m;
@@ -166,7 +172,7 @@ function rateFrameStart(contract: any, cfg: any, iso: string): string {
   return marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate);
 }
 
-function rateChecks(contract: any, cfg: any, refIso: string): { now: number; tables: number[]; lateTables: number[]; loanTable: number | null } | null {
+function rateChecks(contract: any, cfg: any, refIso: string): { now: number; tables: number[]; ahead: number[]; lateTables: number[]; loanTable: number | null } | null {
   if (!refIso || !rateActive(contract, cfg)) return null;
   const now = Number(contract.interestRate);
   if (!(now > 0)) return null;
@@ -181,7 +187,8 @@ function rateChecks(contract: any, cfg: any, refIso: string): { now: number; tab
   const late = !!due && refIso > due;
   const tableOf = (list: string[]) => list.map((d: string) => rateTableAt(cfg, d, cls)).filter((t: number | null) => t != null) as number[];
   const loan = late ? tableOf([rateIso(contract.disbursedDate)]) : [];
-  return { now, tables: tableOf(dates), lateTables: late ? tableOf([...dates, due]) : [], loanTable: loan.length ? loan[0] : null };
+  const ahead = rateNewer(cfg, marks.length ? marks[marks.length - 1] : rateIso(contract.disbursedDate), cls);
+  return { now, tables: tableOf(dates), ahead, lateTables: late ? tableOf([...dates, due]) : [], loanTable: loan.length ? loan[0] : null };
 }
 
 function rateOverdueSame(table: number, now: number): boolean {
@@ -190,12 +197,12 @@ function rateOverdueSame(table: number, now: number): boolean {
 
 function rateFollows(contract: any, cfg: any, refIso: string): boolean {
   const c = rateChecks(contract, cfg, refIso);
-  return !!c && (c.tables.some((t: number) => rateSame(t, c.now)) || c.lateTables.some((t: number) => rateOverdueSame(t, c.now)) || (c.loanTable != null && rateOverdueSame(c.loanTable, c.now)));
+  return !!c && (c.tables.some((t: number) => rateSame(t, c.now)) || c.ahead.some((t: number) => rateSame(t, c.now)) || c.lateTables.some((t: number) => rateOverdueSame(t, c.now)) || (c.loanTable != null && rateOverdueSame(c.loanTable, c.now)));
 }
 
 function rateLateFileRate(contract: any, cfg: any, refIso: string): number {
   const c = rateChecks(contract, cfg, refIso);
-  if (!c || c.tables.some((t: number) => rateSame(t, c.now))) return 0;
+  if (!c || c.tables.some((t: number) => rateSame(t, c.now)) || c.ahead.some((t: number) => rateSame(t, c.now))) return 0;
   return c.lateTables.some((t: number) => rateOverdueSame(t, c.now)) || (c.loanTable != null && rateOverdueSame(c.loanTable, c.now)) ? c.now : 0;
 }
 
@@ -365,6 +372,7 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   const from = rateFrameStart(view, cfg, importIso);
   if (from === rateIso(view.disbursedDate)) {
     const first = rateAfter(view, cfg, importIso);
+    if (!rateSame(rate, first) && rateNewer(cfg, from, rateClassOf(view)).some((t: number) => rateSame(t, rate))) return { rateInitial, rateOverrides: keep.rateOverrides, warning: null };
     return { rateInitial: null, rateOverrides: [], warning: rateSame(rate, first) ? null : { expected: first, fileRate: rate } };
   }
   const mine = keep.rateOverrides.find((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) === from && Number(o && o.rate) > 0);
@@ -372,7 +380,8 @@ function ratePlanImport(existing: any, fileRate: any, cfg: any, importIso: strin
   const table = early ? rateTableAt(cfg, from, rateClassOf(view)) : null;
   const expected = mine ? Number(mine.rate) : table || rateAfter(view, cfg, importIso);
   const same = rateSame(rate, expected);
-  if (same && (mine || !early)) return { rateInitial, rateOverrides: rateRemember(view, cfg, from, keep.rateOverrides, paidIso).slice(-24), warning: null };
+  const upcoming = !same && rateNewer(cfg, from, rateClassOf(view)).some((t: number) => rateSame(t, rate));
+  if ((same && (mine || !early)) || upcoming) return { rateInitial, rateOverrides: rateRemember(view, cfg, from, keep.rateOverrides, paidIso).slice(-24), warning: null };
   const others = keep.rateOverrides.filter((o: any) => rateFrameStart(view, cfg, rateIso(o && o.from)) !== from);
   return { rateInitial, rateOverrides: rateRemember(view, cfg, from, [...others, { from, rate }], paidIso).slice(-24), warning: same ? null : { expected, fileRate: rate } };
 }
