@@ -4457,6 +4457,15 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **Không đổi**: tiền lãi vẫn tính theo lãi năm và số ngày như cũ; ô Kỳ tính lãi vẫn ghi cách tính theo lãi năm (vd `48 ngày × 10.83%`); màn hình ứng dụng, giấy báo vẫn ghi %/năm. Tin đã gửi trước đây giữ nguyên nội dung cũ trong Lịch sử OA.
 - **Kiểm chứng**: `tests/zaloTemplateData.test.mjs` thêm bài theo ví dụ của chủ quỹ; các bài kiểm tra ô Lãi suất (gửi tự động, gửi tay, quá hạn) đổi sang số theo tháng.
 
+### 10.191 Mở app không còn đứng mãi ở "Đang tải ứng dụng..." (chỉ web, bản 1.0.104 — KHÔNG cần SQL, KHÔNG cần deploy hàm)
+- **Chủ quỹ báo**: mở app trên điện thoại đứng ở "Đang tải ứng dụng..." mãi, không tự tải lại để vào app.
+- **Nguyên nhân**: thư viện kết nối Supabase (`@supabase/supabase-js`) tải từ CDN esm.sh qua importmap, bằng `import` tĩnh. Đây là phụ thuộc ngoài duy nhất của app. esm.sh chậm hoặc bị chặn (mạng di động, DNS) thì cả cây module đứng chờ, `app.js` không chạy, trang giữ nguyên chữ đang tải, không có gì báo lỗi.
+- **Sửa** (`js/lib/supabaseClient.js`): tải thư viện bằng `import()` có dự phòng. Nguồn chính là esm.sh (importmap giữ nguyên, mã băm CSP không đổi). Sau 6 giây chưa xong, hoặc esm.sh lỗi ngay, thì tải song song nguồn dự phòng `https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm`; nguồn nào xong trước thì dùng. Quá 20 giây cả hai vẫn chưa xong thì app vẫn mở với dữ liệu lần trước, kèm thanh đỏ "Chưa kết nối được máy chủ… Tải lại". Có export `supabaseLibReady`; `getSupabaseClient` báo lỗi rõ ràng khi chưa có thư viện.
+- **Canh khởi động** (`js/boot.js`, script thường nạp trước `app.js`): quá 25 giây app chưa mở thì tự tải lại trang 1 lần (cờ `qtd-boot-retry` trong sessionStorage). Lần sau vẫn chưa mở thì hiện "Chưa mở được ứng dụng" kèm nút "Tải lại". App mở xong gọi `__qtdBootDone()` để xóa cờ.
+- **`app.js`**: vì thư viện tải bằng top-level await, `app.js` có thể chạy sau DOMContentLoaded, nên khởi động ngay nếu `document.readyState` không còn là `loading`. Nếu không đổi chỗ này, app sẽ không bao giờ khởi động.
+- **CSP**: thêm `https://cdn.jsdelivr.net` vào `script-src` và `connect-src`.
+- **Đã thử trên Chromium với trang thật**: esm.sh bình thường thì vào app ngay; esm.sh treo thì sau khoảng 6 giây vào app bằng jsDelivr; esm.sh lỗi thì vào ngay bằng jsDelivr; cả hai lỗi hoặc cả hai treo thì vào app kèm thanh đỏ Tải lại; `app.js` treo thì tự tải lại 1 lần rồi hiện màn "Chưa mở được ứng dụng".
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

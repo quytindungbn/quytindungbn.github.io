@@ -3,6 +3,7 @@ import { buildShell, getNavPaths, lockNavAutoHide, showBottomNav, updateActiveNa
 import { closeAllModals } from './components/modal.js';
 import { toast } from './components/toast.js';
 import { registerServiceWorker, autoSubscribeIfPossible } from './lib/push.js';
+import { supabaseLibReady } from './lib/supabaseClient.js';
 import './lib/installPwa.js';
 import { initAutoInstallPrompt } from './components/installBtn.js';
 import { initAutoUpdate } from './lib/update.js';
@@ -264,12 +265,14 @@ window.addEventListener('hashchange', () => {
 window.addEventListener('qtd:refresh-failed', () => toast('Chưa tải được dữ liệu mới — đang hiện dữ liệu lần trước. Kiểm tra mạng rồi tải lại trang.', 'error'));
 window.addEventListener('qtd:logout', () => { closeAllModals(); S.logout(); location.hash = '#/'; renderApp(); });
 
-window.addEventListener('DOMContentLoaded', async () => {
+async function boot() {
   bindDiagLog();
   root = document.getElementById('root');
   registerServiceWorker();
   await S.init();
   renderApp();
+  window.__qtdBootDone?.();
+  if (!supabaseLibReady) window.__qtdBootError?.('Chưa kết nối được máy chủ (mạng chậm hoặc bị chặn) — đang hiện dữ liệu lần trước. Bấm Tải lại để thử lại.');
   S.refreshSessionData().finally(scheduleWarmUp);
   S.refreshOrgPublic();
   startAutoRefresh();
@@ -280,7 +283,10 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   initAutoInstallPrompt();
   initAutoUpdate();
-});
+}
+// Thư viện Supabase tải bằng top-level await nên app.js có thể chạy sau DOMContentLoaded: khởi động ngay nếu trang đã sẵn sàng.
+if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', boot);
+else boot();
 
 S.subscribe(() => {
   if (root) renderApp({ scrollTop: false, dataOnly: true });

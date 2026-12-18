@@ -1,10 +1,11 @@
 {
- "v": "1.0.103",
- "h": "91aa9e33ac00",
+ "v": "1.0.104",
+ "h": "c8ecf5b7736b",
  "files": [
   "css/styles.css",
   "index.html",
   "js/app.js",
+  "js/boot.js",
   "js/components/charts.js",
   "js/components/chatPanel.js",
   "js/components/customerHero.js",
