@@ -294,7 +294,7 @@ test('gửi tự động: hợp đồng quá hạn đã áp lãi suất quá h�
   assert.equal(calls[0].templateId, 'T_QUA');
   assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_PHAI_TRA, calls[0].data.SO_TIEN_CHUYEN_KHOAN], [String(IN_TERM), String(LATE), String(IN_TERM + LATE), String(429e6 + IN_TERM + LATE)]);
   assert.equal(calls[0].data.LAI_SUAT, '0.72% → 0.75% (từ 22/06/2023) → 1.13%/tháng (từ 22/06/2024)');
-  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 225 ngày × 8.8% + 366 ngày × 9.13% + 901 ngày × 13.69%');
+  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 225 ngày × 0.72% + 366 ngày × 0.75% + 901 ngày × 1.13%');
   assert.equal(S.accruedInterest(BIG, DEC9), IN_TERM + LATE, 'ứng dụng và tin Zalo cùng số');
 });
 
@@ -315,7 +315,7 @@ test('gửi tự động: hợp đồng quá hạn thường (lãi file là lãi
   const { calls } = await autoRun(t, { contract: { interest_rate: 10.95, balance: 22e6, principal: 22e6, interest_paid_until: '2026-04-02', disbursed_date: '2025-11-20', due_date: '2026-11-20' } });
   assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_PHAI_TRA], ['1528000', '188000', '1716000']);
   assert.equal(calls[0].data.LAI_SUAT, '0.89% → 0.90% (từ 21/05/2026) → 1.35%/tháng (từ 21/11/2026)');
-  assert.equal(calls[0].data.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 48 ngày × 10.83% + 184 ngày × 10.95% + 19 ngày × 16.425%');
+  assert.equal(calls[0].data.KY_TINH_LAI, '02/04/2026 – 09/12/2026 (251 ngày): 48 ngày × 0.89% + 184 ngày × 0.90% + 19 ngày × 1.35%');
 });
 
 const DB_TABLE_REAL = TABLE_REAL.map(([from, rate]) => ({ effective_from: from, rate_secured: rate, rate_unsecured: rate }));
@@ -326,7 +326,7 @@ test('gửi tự động: hợp đồng 500 triệu vay 21/06/2022 (chỉ khớp
   assert.equal(calls[0].templateId, 'T_QUA');
   assert.deepEqual([calls[0].data.LAI_TRONG_HAN, calls[0].data.LAI_QUA_HAN, calls[0].data.LAI_PHAI_TRA], [String(REAL_IN), String(REAL_LATE), String(REAL_IN + REAL_LATE)]);
   assert.equal(calls[0].data.LAI_SUAT, '0.75% → 0.85% (từ 22/06/2023) → 1.13%/tháng (từ 22/06/2024)');
-  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 225 ngày × 9.13% + 366 ngày × 10.34% + 901 ngày × 13.69%');
+  assert.equal(calls[0].data.KY_TINH_LAI, '08/11/2022 – 09/12/2026 (1492 ngày): 225 ngày × 0.75% + 366 ngày × 0.85% + 901 ngày × 1.13%');
   const flagged = await autoRun(t, { contract: { ...REAL_ROW, no_overdue_interest: true }, table: DB_TABLE_REAL });
   assert.deepEqual(flagged.calls[0].data, calls[0].data);
   const bd = interestBreakdown({ balance: 429e6, goc: 429e6, segments: interestSegments(REAL, cfgReal, DEC9), overdueDays: 901, lateRate: rateLateFileRate(REAL, cfgReal, rateIso(DEC9)) });

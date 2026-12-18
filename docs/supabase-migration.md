@@ -4466,6 +4466,13 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **CSP**: thêm `https://cdn.jsdelivr.net` vào `script-src` và `connect-src`.
 - **Đã thử trên Chromium với trang thật**: esm.sh bình thường thì vào app ngay; esm.sh treo thì sau khoảng 6 giây vào app bằng jsDelivr; esm.sh lỗi thì vào ngay bằng jsDelivr; cả hai lỗi hoặc cả hai treo thì vào app kèm thanh đỏ Tải lại; `app.js` treo thì tự tải lại 1 lần rồi hiện màn "Chưa mở được ứng dụng".
 
+### 10.192 Tin Zalo OA: cách tính trong ô Kỳ tính lãi cũng ghi theo lãi tháng (deploy lại `create-account` và `send-due-reminders` — KHÔNG cần SQL)
+- **Chủ quỹ yêu cầu**: sau mục 10.190 (ô Lãi suất theo tháng), ô Kỳ tính lãi cũng "chuyển qua tháng luôn".
+- **Đổi**: khi lãi đổi trong kỳ, phần cách tính trong `KY_TINH_LAI` ghi từng đoạn theo lãi tháng, cùng công thức `zaloMonthlyRate` (lãi năm × 30 ÷ 365, làm tròn 2 số lẻ). Ví dụ `12/10/2026 – 07/12/2026 (56 ngày): 48 ngày × 0.55% + 8 ngày × 0.85%` (trước đây là `× 6.69% + × 10.34%`). Lãi quá hạn 1,5 lần cũng quy ra tháng (15.75%/năm → 1.29%).
+- **Không đổi**: tiền lãi vẫn tính theo lãi năm và số ngày; "Cách tính lãi" trên ứng dụng vẫn ghi lãi năm như phần mềm quỹ; các bậc rút gọn khi Zalo báo vượt độ dài giữ nguyên (chuỗi ngắn hơn 2 ký tự). Tin đã gửi trước đây trong Lịch sử OA vẫn hiện đúng nội dung đã gửi.
+- **Dọn**: bỏ hàm `zaloRateNumber` (không còn dùng) khỏi khối zalo-core ở cả 3 bản.
+- **Kiểm chứng**: các bài trong `tests/zaloTemplateData.test.mjs` (Kỳ tính lãi 200 ký tự, gửi tay Quá hạn, bậc rút gọn, gửi tự động rút gọn) đổi chuỗi mong đợi sang lãi tháng.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

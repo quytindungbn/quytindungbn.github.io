@@ -23,11 +23,7 @@ function zaloContractNumber(code, agreementCode, maxLen) {
   return text.length <= maxLen ? text : main;
 }
 
-function zaloRateNumber(rate) {
-  return String(Number(rate));
-}
-
-// Ô Lãi suất trong tin Zalo ghi theo tháng: lãi năm × 30 ÷ 365, làm tròn 2 số lẻ (10.34%/năm → 0.85%/tháng), docs mục 10.190.
+// Ô Lãi suất và cách tính trong ô Kỳ tính lãi ghi theo tháng: lãi năm × 30 ÷ 365, làm tròn 2 số lẻ (10.34%/năm → 0.85%/tháng), docs 10.190–10.192.
 function zaloMonthlyRate(rate) {
   const n = Number(rate);
   if (!Number.isFinite(n)) return String(rate ?? '');
@@ -64,7 +60,7 @@ function zaloPeriodText(paidUntilIso, asOfIso, segments, max = ZALO_PERIOD_MAX) 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(paidUntilIso) || !/^\d{4}-\d{2}-\d{2}$/.test(asOfIso)) return `${days} ngày`;
   const base = `${zaloViDate(paidUntilIso)} – ${zaloViDate(asOfIso)} (${days} ngày)`;
   if (segments.length < 2) return base;
-  const text = `${base}: ${segments.map((s) => `${s.days} ngày × ${zaloRateNumber(s.rate)}%`).join(' + ')}`;
+  const text = `${base}: ${segments.map((s) => `${s.days} ngày × ${zaloMonthlyRate(s.rate)}%`).join(' + ')}`; // lãi tháng như ô Lãi suất (docs mục 10.191)
   return text.length <= max ? text : base;
 }
 
