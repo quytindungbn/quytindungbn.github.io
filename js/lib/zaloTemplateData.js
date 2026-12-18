@@ -27,6 +27,13 @@ function zaloRateNumber(rate) {
   return String(Number(rate));
 }
 
+// Ô Lãi suất trong tin Zalo ghi theo tháng: lãi năm × 30 ÷ 365, làm tròn 2 số lẻ (10.34%/năm → 0.85%/tháng), docs mục 10.190.
+function zaloMonthlyRate(rate) {
+  const n = Number(rate);
+  if (!Number.isFinite(n)) return String(rate ?? '');
+  return (Math.round((n * 30 / 365) * 100 + 1e-9) / 100).toFixed(2);
+}
+
 function zaloViDate(iso) {
   return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 }
@@ -38,17 +45,17 @@ function zaloAddDays(iso, days) {
 
 // Đổi lãi trong kỳ: ghi các mức theo thứ tự, mức mới kèm "(từ ngày …)" là ngày đầu tiên áp mức đó (hôm sau mốc điều chỉnh).
 function zaloRateText(segments, rateNow, paidUntilIso = '') {
-  if (!segments.length) return `${zaloRateNumber(rateNow)}%/năm`;
+  if (!segments.length) return `${zaloMonthlyRate(rateNow)}%/tháng`;
   const steps = [];
   let before = 0;
   for (const s of segments) {
-    const rate = zaloRateNumber(s.rate);
+    const rate = zaloMonthlyRate(s.rate);
     if (!steps.length || steps[steps.length - 1].rate !== rate) steps.push({ rate, before });
     before += s.days;
   }
   return steps.map((step, i) => {
     const from = i > 0 && /^\d{4}-\d{2}-\d{2}$/.test(paidUntilIso) ? zaloAddDays(paidUntilIso, step.before + 1) : '';
-    return `${step.rate}%${i === steps.length - 1 ? '/năm' : ''}${from ? ` (từ ${zaloViDate(from)})` : ''}`;
+    return `${step.rate}%${i === steps.length - 1 ? '/tháng' : ''}${from ? ` (từ ${zaloViDate(from)})` : ''}`;
   }).join(' → ');
 }
 
@@ -260,4 +267,4 @@ async function zaloSendFitted(
 }
 // </zalo-core>
 
-export { ZALO_DEFAULT_NEAR_DAYS, ZALO_DEFAULT_HDTD_MAX, ZALO_PERIOD_MAX, ZALO_PERIOD_MAX_INTEREST, ZALO_OVERDUE_FACTOR, zaloText, zaloContractNumber, zaloAddDays, zaloRateText, zaloPeriodText, zaloPickTemplate, zaloNotePick, zaloPickWithNote, zaloPayVerb, zaloOverdueRate, zaloInterestParts, zaloExtraData, ZALO_SHRINK_TRIES, ZALO_SHRINK_STEPS, zaloFitValue, zaloFitData, zaloShrinkNext, ZALO_DOTTED_KEYS, ZALO_DOTTED_KINDS, zaloDottedKeys, zaloDotted, zaloPlainNext, zaloSendFitted };
+export { ZALO_DEFAULT_NEAR_DAYS, ZALO_DEFAULT_HDTD_MAX, ZALO_PERIOD_MAX, ZALO_PERIOD_MAX_INTEREST, ZALO_OVERDUE_FACTOR, zaloText, zaloContractNumber, zaloAddDays, zaloRateText, zaloMonthlyRate, zaloPeriodText, zaloPickTemplate, zaloNotePick, zaloPickWithNote, zaloPayVerb, zaloOverdueRate, zaloInterestParts, zaloExtraData, ZALO_SHRINK_TRIES, ZALO_SHRINK_STEPS, zaloFitValue, zaloFitData, zaloShrinkNext, ZALO_DOTTED_KEYS, ZALO_DOTTED_KINDS, zaloDottedKeys, zaloDotted, zaloPlainNext, zaloSendFitted };

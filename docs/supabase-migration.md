@@ -4450,6 +4450,13 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **Chủ quỹ yêu cầu**: nhập Bảng lãi suất mới (vd dòng 10,59% áp dụng từ 17/12/2026) thì thanh thời hạn và danh sách kỳ lãi của hợp đồng vay 14/12/2026 đã ghi sẵn 10,59% cho các kỳ 15/06/2027, 15/12/2027, 15/06/2028. Kỳ nào chưa tới ngày điều chỉnh thì chỉ ghi "?"; tới ngày điều chỉnh mới hiện mức đúng của kỳ đó.
 - **Sửa**: `ratePeriods` (`js/lib/rateTable.js`) chỉ coi một kỳ là đã biết mức khi đó là kỳ đầu hoặc ngày điều chỉnh mở đầu kỳ đã tới (≤ hôm nay). Bỏ điều kiện cũ "Bảng lãi suất đã có dòng sắp áp dụng trước mốc" của mục 10.179. Áp dụng cho cả thanh thời hạn trên máy tính lẫn danh sách kỳ lãi (cả bản chỉ xem của nhân viên). Không đổi cách tính lãi; ô "Mức mới" trong bảng điều chỉnh của toàn quyền vẫn là mức dự kiến theo Bảng lãi suất như cũ.
 
+### 10.190 Tin Zalo OA: ô Lãi suất ghi theo tháng (deploy lại `create-account` và `send-due-reminders` — KHÔNG cần SQL)
+- **Chủ quỹ yêu cầu**: ô Lãi suất (`LAI_SUAT`) trong tin Zalo ghi lãi suất tháng thay cho lãi năm, quy đổi đúng như phần mềm quỹ: 10,34%/năm → 0,85%/tháng; 11,32 → 0,93; 10,59 → 0,87.
+- **Công thức**: lãi tháng = lãi năm × 30 ÷ 365, làm tròn 2 số lẻ (`zaloMonthlyRate` trong khối zalo-core; khớp cả 3 ví dụ của chủ quỹ, chia 12 thì không khớp: 0,86 / 0,94 / 0,88). Luôn ghi 2 số lẻ (10,95 → 0,90). Lãi quá hạn 16,425%/năm → 1,35%/tháng.
+- **Đổi lãi trong kỳ**: vẫn ghi từng mức kèm ngày áp mức mới, nay theo tháng: `0.89% → 0.90% (từ 21/05/2026) → 1.35%/tháng (từ 21/11/2026)`; hai mức năm ra cùng mức tháng thì gộp một. Rút gọn khi ô ngắn giữ nguyên (bỏ "(từ …)", rồi chỉ còn mức đang tính).
+- **Không đổi**: tiền lãi vẫn tính theo lãi năm và số ngày như cũ; ô Kỳ tính lãi vẫn ghi cách tính theo lãi năm (vd `48 ngày × 10.83%`); màn hình ứng dụng, giấy báo vẫn ghi %/năm. Tin đã gửi trước đây giữ nguyên nội dung cũ trong Lịch sử OA.
+- **Kiểm chứng**: `tests/zaloTemplateData.test.mjs` thêm bài theo ví dụ của chủ quỹ; các bài kiểm tra ô Lãi suất (gửi tự động, gửi tay, quá hạn) đổi sang số theo tháng.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
