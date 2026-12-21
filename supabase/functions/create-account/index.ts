@@ -3735,7 +3735,8 @@ Deno.serve(async (req) => {
       const heirName = Object.prototype.hasOwnProperty.call(row, 'heirName') ? (String(row.heirName || '').trim().slice(0, 200) || null) : (ct?.heir_name || null);
       const contractRow = {
         id: contractId, customer_id: cust.id, code,
-        principal: row.principal != null && row.principal !== '' ? Number(row.principal) || 0 : bal,
+        // Số tiền vay ban đầu cố định: không nhỏ hơn số đã lưu, không nhỏ hơn dư nợ (file ghi nhỏ hơn dư nợ thì lấy dư nợ), docs 10.194.
+        principal: Math.max(row.principal != null && row.principal !== '' ? Number(row.principal) || 0 : bal, Number(ct?.principal) || 0, bal),
         disbursed_date: disbursed,
         due_date: row.dueDate || addDaysISO(disbursed, 365),
         interest_rate: row.interestRate != null && row.interestRate !== '' ? Number(row.interestRate) || 0 : (ct ? ct.interest_rate : 0),

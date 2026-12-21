@@ -4490,6 +4490,17 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
   - Tính đến 10/01/2027: 19 ngày × 10.95% + 12 ngày × 11.32%.
 - **Kiểm chứng**: `tests/rateUpcoming.test.mjs` (6 bài). Một bài giả định cũ trong `tests/rateAdjust.test.mjs` (bảng 10,95% có hiệu lực sau ngày mốc 1 ngày) nay cho cả kỳ 10,83% theo quy tắc mới.
 
+### 10.194 Số tiền vay ban đầu không nhỏ hơn dư nợ và giữ cố định (web 1.0.107 + deploy lại `create-account` + chạy SQL `20261221_principal_at_least_balance.sql`)
+- **Chủ quỹ yêu cầu**: có hợp đồng mới tải lên mà file ghi số tiền vay ban đầu (167.971.000 ₫) nhỏ hơn dư nợ hiện tại (400.000.000 ₫). Gặp trường hợp này thì lấy số tiền vay ban đầu bằng dư nợ và cố định, để sau này khách trả gốc thì biết đúng đã trả bao nhiêu.
+- **Gốc đã trả** (không đổi công thức): = số tiền vay ban đầu (`principal`) − dư nợ hiện tại (`balance`), âm thì ghi 0 (`js/views/admin/customers.js`, `js/lib/loanSummary.js`). Vì vậy ví dụ trên hiện 0 ₫.
+- **Nhập file** (`create-account`, type `import`; bản lưu trong máy `upsertContractCore` trong `js/state.js` làm giống hệt):
+  - `principal = max(số trong file, số đã lưu, dư nợ)`. File không có cột số tiền vay thì "số trong file" là dư nợ, như cũ.
+  - Hợp đồng mới có dư nợ lớn hơn số tiền vay trong file thì lấy dư nợ.
+  - Các lần nhập sau không kéo số tiền vay xuống theo file, nên khi dư nợ giảm thì gốc đã trả hiện đúng.
+  - File ghi số lớn hơn số đã lưu thì lấy số lớn hơn.
+- **Sửa một lần hợp đồng đã nhập trước đây**: chạy `supabase/migrations/20261221_principal_at_least_balance.sql`. Câu lệnh đặt `principal = balance` cho mọi hợp đồng có dư nợ lớn hơn số tiền vay, rồi hiện danh sách vừa sửa. Chạy lại không sao: lần sau danh sách rỗng. Nên chạy trước lần nhập file kế tiếp, vì nếu khách đã trả bớt gốc thì lần nhập sau chỉ còn biết dư nợ mới.
+- **Kiểm chứng**: `tests/principalFloor.test.mjs` (5 bài, chạy thật hàm nhập file trên CSDL giả). SQL đã chạy thử 2 lần trên Postgres 16 tạm: chỉ sửa đúng hợp đồng lệch, lần 2 không đổi gì.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

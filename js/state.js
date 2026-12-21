@@ -1123,7 +1123,7 @@ function upsertContractCore({ customerId, code, principal, disbursedDate, dueDat
     customerId,
     code: code || (ct ? ct.code : autoContractCode(customer?.cccd || customerId)),
     autoCode: !code,
-    principal: principal != null && principal !== '' ? Number(principal) || 0 : bal,
+    principal: Math.max(principal != null && principal !== '' ? Number(principal) || 0 : bal, Number(ct?.principal) || 0, bal), // không nhỏ hơn số đã lưu và dư nợ (docs 10.194)
     disbursedDate,
     dueDate: dueDate || addDays(new Date(disbursedDate), 365).toISOString().slice(0, 10),
     interestRate: interestRate != null && interestRate !== '' ? Number(interestRate) || 0 : (ct ? ct.interestRate : 0),
