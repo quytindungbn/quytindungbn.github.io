@@ -1526,20 +1526,27 @@ export async function importFromPastedTable(text, { fullSync = false, fileName =
   };
 }
 
+// Một Số HĐ có nhiều khế ước (nhiều dòng trong file số 2) gộp thành 1 hợp đồng: cộng phân kỳ từng năm, khế ước để chung số HĐ (docs mục 10.195).
 function buildSupplementRows(rawRows) {
   if (!Array.isArray(rawRows) || !rawRows.length) throw new Error('File số 2 không có hợp đồng hợp lệ.');
-  return rawRows.map((raw) => {
+  const byCode = new Map();
+  for (const raw of rawRows) {
     const code = String(raw.code || '').trim();
     if (!code) throw new Error('File số 2 có dòng thiếu Số HĐ.');
-    const installmentSchedule = {};
+    const agreement = String(raw.agreementCode || '').trim();
+    let item = byCode.get(code);
+    if (!item) { item = { code, agreements: [], installmentSchedule: {} }; byCode.set(code, item); }
+    if (agreement && item.agreements.includes(agreement)) continue; // cùng một khế ước lặp lại thì không cộng hai lần
+    item.agreements.push(agreement);
     for (const [year, amountRaw] of Object.entries(raw.installmentSchedule || {})) {
       if (!/^\d{4}$/.test(year)) continue;
       const amount = parseVNNumber(amountRaw);
-      if (amount > 0) installmentSchedule[year] = amount;
+      if (amount > 0) item.installmentSchedule[year] = (item.installmentSchedule[year] || 0) + amount;
     }
-
-    return { code, agreementCode: String(raw.agreementCode || '').trim() || null, installmentSchedule };
-  });
+  }
+  return [...byCode.values()].map(({ code, agreements, installmentSchedule }) => (
+    { code, agreementCode: agreements.length === 1 ? agreements[0] || null : null, installmentSchedule }
+  ));
 }
 
 export async function previewSupplementRows(rawRows) {

@@ -4501,6 +4501,18 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **Sửa một lần hợp đồng đã nhập trước đây**: chạy `supabase/migrations/20261221_principal_at_least_balance.sql`. Câu lệnh đặt `principal = balance` cho mọi hợp đồng có dư nợ lớn hơn số tiền vay, rồi hiện danh sách vừa sửa. Chạy lại không sao: lần sau danh sách rỗng. Nên chạy trước lần nhập file kế tiếp, vì nếu khách đã trả bớt gốc thì lần nhập sau chỉ còn biết dư nợ mới.
 - **Kiểm chứng**: `tests/principalFloor.test.mjs` (5 bài, chạy thật hàm nhập file trên CSDL giả). SQL đã chạy thử 2 lần trên Postgres 16 tạm: chỉ sửa đúng hợp đồng lệch, lần 2 không đổi gì.
 
+### 10.195 File số 2: Số HĐ có nhiều khế ước được gộp thành 1 hợp đồng, phân kỳ cộng theo năm (chỉ web, bản 1.0.108 — KHÔNG cần SQL, KHÔNG cần deploy hàm)
+- **Chủ quỹ báo**: tải file số 2 thì báo "File số 2 có Số HĐ 578/26 bị trùng". Lý do: file số 1 chỉ có 1 dòng tổng cho mỗi HĐTD, còn file số 2 có 1 dòng cho mỗi khế ước, nên HĐTD có 2 khế ước (578/26-01, 578/26-02) có 2 dòng.
+- **Yêu cầu**: khế ước cùng ngày thì không tách; giữ hợp đồng tổng như hiện tại, cộng phân kỳ các khế ước lại. Ví dụ 578/26-01 kỳ 2027 là 10 triệu, 578/26-02 kỳ 2027 là 10 triệu thì 578/26 kỳ 2027 là 20 triệu, hiển thị chung là 578/26.
+- **Sửa**:
+  - `parseSupplementReportRows` (`js/lib/xlsxLite.js`) không báo trùng nữa, giữ đủ các dòng.
+  - `buildSupplementRows` (`js/state.js`) gộp theo Số HĐ: cộng số tiền phân kỳ từng năm. Cùng một mã khế ước lặp 2 dòng thì chỉ tính 1 lần.
+  - Có từ 2 khế ước trở lên thì gửi `agreementCode = null`, nên máy chủ giữ số khế ước cũ, hoặc lấy chính số HĐTD nếu chưa có. Có 1 khế ước thì như cũ.
+  - Máy chủ nhận mỗi Số HĐ đúng 1 dòng, nên `create-account` không đổi gì. Quy tắc 10.163 giữ nguyên: chỉ ghi phân kỳ cho hợp đồng chưa có phân kỳ.
+  - Bản xem trước có thêm ghi chú "Gộp N hợp đồng có nhiều khế ước…", liệt kê số HĐ và các khế ước. Chú thích dưới ô "File số 2" ghi thêm quy tắc gộp.
+- **Chưa làm: khế ước khác ngày.** Chủ quỹ nói khế ước khác ngày thì tách riêng. Nhưng file số 2 hiện chưa đọc cột ngày của khế ước, và file số 1 chỉ có dòng tổng của HĐTD (dư nợ tổng), nên chưa đủ dữ liệu để tách. Hiện tất cả khế ước cùng Số HĐ đều được gộp. Cần chủ quỹ cho biết tên cột ngày trong file số 2 và cách file số 1 thể hiện trường hợp này.
+- **Kiểm chứng**: `tests/supplementMultiAgreement.test.mjs` chạy thật từ lúc đọc file → `state.js` → `create-account` giả lập. Đã thử đảo ngược: trả `state.js` hoặc `xlsxLite.js` về bản cũ thì bài kiểm thử báo lỗi.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

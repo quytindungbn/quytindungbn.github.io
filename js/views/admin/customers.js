@@ -8,7 +8,7 @@ import { toast } from '../../components/toast.js';
 import { formatVND, formatDate, formatNumber, daysUntil, daysBetween, startOfDay, parseViDate, maskViDate, toDateInputValue, copyText, colorFor, initials, debounce, stripDiacritics, stripDiacriticsKeepCase, escapeHtml, boldDigits } from '../../utils.js';
 import { rateRowHtml, mountContractRate, termMarkerHtml, termSegmentsHtml } from './contractRate.js';
 import { readExcelFirstSheet, rowsToTsv, remapReportTemplateRows } from '../../lib/excelLite.js';
-import { isSupplementReportRows, parseSupplementReportRows } from '../../lib/xlsxLite.js';
+import { isSupplementReportRows, parseSupplementReportRows, supplementMultiAgreements } from '../../lib/xlsxLite.js';
 import { buildVietQrUrl, qrImageSrc, downloadQrImage, shareQrImage, bindMoneyInput } from '../contractDetail.js';
 import { transferContent } from '../../lib/transferContent.js';
 import { noteCardShellHtml, mountNoteCard } from './customerNotes.js';
@@ -63,6 +63,15 @@ const manualOaSending = new Set();
 const manualOaSentAt = new Map();
 
 const URGENCY_FILTER_LABELS = { all: 'Tất cả', qua_han: 'Nợ quá hạn', gan_den_han: 'Gần đến hạn' };
+
+// Ghi chú ở bản xem trước file số 2: các Số HĐ có nhiều khế ước đã được gộp thành 1 hợp đồng, phân kỳ cộng theo năm (docs mục 10.195).
+function multiAgreementNotes(rows) {
+  const groups = supplementMultiAgreements(rows);
+  if (!groups.length) return [];
+  const text = (g) => `${g.code} (${g.agreements.filter(Boolean).join(' + ') || `${g.agreements.length} khế ước`})`;
+  const shown = groups.slice(0, 8).map(text).join(', ');
+  return [`Gộp ${groups.length} hợp đồng có nhiều khế ước thành 1 hợp đồng, phân kỳ cộng theo từng năm: ${shown}${groups.length > 8 ? `, … và ${groups.length - 8} hợp đồng khác` : ''}.`];
+}
 
 export function resetFilters() {
   query = ''; filterThon = []; filterXom = []; urgencyFilter = 'all'; sortMode = 'default';
@@ -2260,7 +2269,7 @@ function openImportModal() {
       <div class="field mt-16">
         <label for="file-input-2" class="fw-700 text-sm">File số 2 — bổ sung số khế ước và phân kỳ trả nợ</label>
         <input type="file" id="file-input-2" accept=".xls,.xlsx"/>
-        <div class="field-hint">Có thể tải sau file số 1 hoặc ở tháng sau. Chỉ bổ sung vào hợp đồng khớp Số HĐTD: số khế ước khác và phân kỳ cho hợp đồng chưa có phân kỳ. Hợp đồng đã có phân kỳ giữ nguyên, không báo; không xóa hợp đồng và không thay dữ liệu chính.</div>
+        <div class="field-hint">Có thể tải sau file số 1 hoặc ở tháng sau. Chỉ bổ sung vào hợp đồng khớp Số HĐTD: số khế ước khác và phân kỳ cho hợp đồng chưa có phân kỳ. Hợp đồng đã có phân kỳ giữ nguyên, không báo; không xóa hợp đồng và không thay dữ liệu chính. Số HĐ có nhiều khế ước thì gộp thành 1 hợp đồng, phân kỳ cộng theo từng năm.</div>
       </div>
       <button class="btn btn-outline btn-block mt-8" id="btn-upload-file-2" disabled>${icon('upload', 'icon-sm')} Bổ sung file số 2</button>
       <div id="supplement-result"></div>
@@ -2378,7 +2387,7 @@ function openImportModal() {
           const prev = await S.previewSupplementRows(rows);
           openImportPreview({
             title: 'Xem trước — file số 2', kind: 'supplement', summary: prev.summary, details: prev.details, confirmLabel: 'Xác nhận bổ sung',
-            notes: [`File: ${file.name}`],
+            notes: [`File: ${file.name}`, ...multiAgreementNotes(rows)],
             async onConfirm() {
               const res = await S.importSupplementRows(rows, { fileName: file.name });
               try {

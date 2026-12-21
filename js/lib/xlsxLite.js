@@ -225,16 +225,14 @@ export function parseSupplementReportRows(rows) {
     const match = header[idx].match(INSTALLMENT_COLUMN_RE);
     if (match) installmentCols.push([match[1], idx]);
   }
+  // Một Số HĐ có nhiều khế ước thì có nhiều dòng: giữ đủ các dòng, state.js gộp lại thành 1 hợp đồng (docs mục 10.195).
   const out = [];
-  const seenCodes = new Set();
   for (const row of rows.slice(headerIdx + 1)) {
     const code = String(row?.[7] ?? '').trim();
     if (!code) continue;
 
     const cccd = String(row?.[4] ?? '').trim().replace(/\s/g, '');
     if (!/^\d{9,12}$/.test(cccd)) continue;
-    if (seenCodes.has(code)) throw new Error(`File số 2 có Số HĐ ${code} bị trùng.`);
-    seenCodes.add(code);
     const schedule = {};
     for (const [year, idx] of installmentCols) {
       const value = String(row[idx] ?? '').trim();
@@ -244,6 +242,13 @@ export function parseSupplementReportRows(rows) {
   }
   if (!out.length) throw new Error('File số 2 không có hợp đồng hợp lệ.');
   return out;
+}
+
+// Các Số HĐ có từ 2 khế ước trở lên trong file số 2 (để ghi chú ở bản xem trước): [{ code, agreements: ['578/26-01', '578/26-02'] }].
+export function supplementMultiAgreements(rows) {
+  const byCode = new Map();
+  for (const r of rows || []) byCode.set(r.code, [...(byCode.get(r.code) || []), String(r.agreementCode || '').trim()]);
+  return [...byCode].filter(([, list]) => list.length > 1).map(([code, agreements]) => ({ code, agreements }));
 }
 
 export function remapReportTemplateRows(rows) {
