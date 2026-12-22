@@ -11,7 +11,7 @@ import { shortPersonName, logRecipient } from '../../lib/coBorrower.js';
 import { formatPhoneDisplay } from '../../lib/callHistory.js';
 import { groupSendLogs } from '../../lib/sendLogGroups.js';
 import { logTemplateKind, logKindChip } from '../../lib/zaloLogTemplate.js';
-import { zaloMessageCard } from '../../lib/zaloMessageView.js';
+import { zaloMessageCard, zaloAmountQuery, zaloDataHasAmount } from '../../lib/zaloMessageView.js';
 import { zaloTemplateCardHtml } from '../../lib/zaloMessageHtml.js';
 import { zaloTemplateStatus, joinVi, ZALO_TEMPLATE_PARAMS } from '../../lib/zaloTemplates.js';
 import { describeThonXom, describeDateRange, trailText } from '../../lib/activityLabels.js';
@@ -915,7 +915,9 @@ function logMatchesQuery(raw) {
   const words = stripDiacritics(raw).split(' ').filter(Boolean);
   const digits = String(raw).replace(/[\s.\-()]/g, '');
   const phoneQ = digits.length >= 3 && /^\+?\d+$/.test(digits) ? digits.replace(/^\+?84/, '0') : '';
+  const amountQ = zaloAmountQuery(raw);
   return (it) => {
+    if (amountQ && it.recips.some((r) => zaloDataHasAmount(r.l.templateData, amountQ))) return true;
     const phones = [it.customer && it.customer.phone, ...it.recips.map((r) => r.rc.phone)].filter(Boolean).map((p) => String(p).replace(/[^\d+]/g, '').replace(/^\+?84/, '0'));
     if (phoneQ && phones.some((p) => p.includes(phoneQ))) return true;
     const hay = stripDiacritics([it.customer && it.customer.name, it.contract && it.contract.code, it.contract && it.contract.heirName, ...it.recips.map((r) => r.rc.name), ...phones].filter(Boolean).join(' '));
@@ -1021,7 +1023,7 @@ function drawLogTab(slot) {
   const failedFrom = new Set();
   slot.innerHTML = `
     <div class="lg-bar">
-      <div class="oa-search lg-search">${searchBoxHtml('log-search', 'Tìm tên khách, số HĐTD, số điện thoại...', escapeHtml(logQuery))}</div>
+      <div class="oa-search lg-search">${searchBoxHtml('log-search', 'Tìm tên khách, số HĐTD, SĐT, số tiền...', escapeHtml(logQuery))}</div>
       <label class="lg-date"><span>Từ ngày</span><input type="date" id="log-from" value="${logFromDate}"/></label>
       <label class="lg-date"><span>Đến ngày</span><input type="date" id="log-to" value="${logToDate}"/></label>
     </div>

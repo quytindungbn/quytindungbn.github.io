@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, canStrip } from './helpers/reminderSim.mjs';
 import { createAccountSim } from './helpers/accountSim.mjs';
-import { zaloMoneyText, zaloNumberText, zaloMessageCard, ZALO_BANK } from '../js/lib/zaloMessageView.js';
+import { zaloMoneyText, zaloNumberText, zaloMessageCard, ZALO_BANK, zaloAmountQuery, zaloDataHasAmount } from '../js/lib/zaloMessageView.js';
 import { zaloTemplateCardHtml } from '../js/lib/zaloMessageHtml.js';
 import { buildVietQrPayload } from '../js/lib/vietQrLocal.js';
 
@@ -268,4 +268,20 @@ test('web: cửa sổ nội dung tin dùng thẻ mẫu khi có (kèm nội dung 
   assert.ok(read('../js/lib/zaloMessageHtml.js').includes("logoSrc = 'icons/logo-zns-header.png'"));
   const css = read('../css/styles.css');
   for (const rule of ['.zt {', '.zt-row {', '.zt-box {', '.zt-qr {', '.zt-btn.is-main {', '.zt-logo {', '.zm-phone.is-tpl {', '.modal-sheet.sheet-zm {']) assert.ok(css.includes(rule), rule);
+});
+
+test('tìm theo số tiền trong Lịch sử gửi: gõ số tiền kiểu nào cũng nhận, so khớp đúng số ở mọi ô tiền của tin đã gửi (docs 10.197)', () => {
+  for (const q of ['1.350.000', '1,350,000', '1350000', '1 350 000', '1.350.000 đ', '1.350.000đ', '1350000 VNĐ', ' 1.350.000 ']) assert.equal(zaloAmountQuery(q), '1350000', q);
+  for (const q of ['', 'Phạm Văn Công', '578/26', '1.35', '13,5', 'abc 1.350.000', '12']) assert.equal(zaloAmountQuery(q), '', q);
+  const sent = { SO_DU: '22.000.000', GOC_PHAI_TRA: 3000000, LAI_PHAI_TRA: '1.350.000', LAI_QUA_HAN: '', SO_TIEN_CHUYEN_KHOAN: '4350000', KY_TINH_LAI: '30 ngày × 0.85%', NGAY_DAO_HAN: '10/12/2026' };
+  for (const amount of ['22000000', '3000000', '1350000', '4350000']) assert.equal(zaloDataHasAmount(sent, amount), true, amount);
+  assert.equal(zaloDataHasAmount(sent, '350000'), false, 'không khớp một phần: 350.000 không ra tin 1.350.000');
+  assert.equal(zaloDataHasAmount(sent, '13500000'), false);
+  assert.equal(zaloDataHasAmount(sent, '10122026'), false, 'ngày đến hạn không phải ô tiền');
+  assert.equal(zaloDataHasAmount(null, '1350000'), false, 'tin cũ chưa lưu nội dung');
+  assert.equal(zaloDataHasAmount(sent, ''), false);
+  const view = read('../js/views/admin/zaloOA.js');
+  assert.ok(view.includes('const amountQ = zaloAmountQuery(raw);'));
+  assert.ok(view.includes('if (amountQ && it.recips.some((r) => zaloDataHasAmount(r.l.templateData, amountQ))) return true;'), 'ô tìm kiếm Lịch sử gửi dùng số tiền của tin đã gửi');
+  assert.ok(view.includes("'Tìm tên khách, số HĐTD, SĐT, số tiền...'"));
 });

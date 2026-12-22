@@ -12,6 +12,19 @@ export function zaloMoneyText(value) {
   return digits ? `${digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} đ` : '';
 }
 
+// Ô tìm kiếm Lịch sử gửi: chuỗi chỉ gồm số tiền ("1.350.000", "1,350,000 đ", "1350000") → các chữ số, không phải số tiền → '' (docs 10.197).
+export function zaloAmountQuery(raw) {
+  const text = String(raw == null ? '' : raw).trim().replace(/\s*(đồng|vnđ|vnd|đ|₫)$/i, '');
+  if (!/^\d{1,3}([.,\s]\d{3})+$|^\d{3,}$/.test(text)) return '';
+  return text.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+}
+
+// Tin đã gửi có số tiền này ở bất kỳ ô tiền nào (dư nợ, gốc, lãi, tổng cần thanh toán) không.
+export function zaloDataHasAmount(data, digits) {
+  if (!digits || !data || typeof data !== 'object' || Array.isArray(data)) return false;
+  return [...MONEY_KEYS].some((key) => String(data[key] == null ? '' : data[key]).replace(/\D/g, '').replace(/^0+(?=\d)/, '') === digits);
+}
+
 export const ZALO_BANK = { name: 'Ngân hàng Hợp tác xã Việt Nam (COOPBANK)', bin: '970446', account: '5200000000825012', holder: 'QUỸ TÍN DỤNG NHÂN DÂN BÌNH NGUYÊN' };
 
 // Mẫu Zalo đã duyệt (docs mục 10.177): chữ cố định, thứ tự dòng, dấu câu đúng như bản xem trước của Zalo; {KEY} là ô dữ liệu (in đậm).

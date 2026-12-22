@@ -4538,6 +4538,19 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
   - Phân kỳ khác bản cộng dồn thì giữ nguyên.
   - Nhập lại lần nữa thì không đổi gì.
 
+### 10.197 Lịch sử gửi: tìm được theo số tiền trong tin OA đã gửi (chỉ web, bản 1.0.110 — KHÔNG cần SQL, KHÔNG cần deploy hàm)
+- **Yêu cầu**: ô tìm kiếm ở tab "Lịch sử gửi" tìm được cả số tiền có trong nội dung tin OA đã gửi.
+- **Sửa**:
+  - `js/lib/zaloMessageView.js` có thêm 2 hàm:
+    - `zaloAmountQuery(raw)`: nhận chuỗi chỉ gồm một số tiền. Chấp nhận các cách gõ "1.350.000", "1,350,000", "1 350 000", "1350000", có hoặc không có "đ/₫/VNĐ" ở cuối. Trả về dãy chữ số; chuỗi không phải số tiền (tên, "578/26", "1.35") thì trả ''.
+    - `zaloDataHasAmount(data, digits)`: so **đúng** số tiền với mọi ô tiền của tin đã gửi (`SO_DU`, `GOC_PHAI_TRA`, `LAI_PHAI_TRA`, `LAI_TRONG_HAN`, `LAI_QUA_HAN`, `SO_TIEN_CHUYEN_KHOAN`) trong `template_data`.
+  - `logMatchesQuery` (`js/views/admin/zaloOA.js`): tin có số tiền khớp thì hiện. Cách tìm cũ theo tên, số HĐTD, SĐT giữ nguyên. Chữ gợi ý trong ô đổi thành "Tìm tên khách, số HĐTD, SĐT, số tiền...".
+- **Vì sao so đúng, không so một phần**: gõ 350.000 không ra tin 1.350.000 hay 13.500.000, nên kết quả không bị lẫn.
+- **Giới hạn**:
+  - Tin gửi trước khi hệ thống lưu nội dung (không có `template_data`) thì không tìm theo số tiền được.
+  - Chỉ tìm trong khoảng ngày đang xem (mặc định 30 ngày); muốn tìm xa hơn thì chọn "Từ ngày".
+- **Kiểm chứng**: `tests/zaloMessageView.test.mjs`, bài "tìm theo số tiền trong Lịch sử gửi".
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
