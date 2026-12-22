@@ -64,13 +64,16 @@ const manualOaSentAt = new Map();
 
 const URGENCY_FILTER_LABELS = { all: 'Tất cả', qua_han: 'Nợ quá hạn', gan_den_han: 'Gần đến hạn' };
 
-// Ghi chú ở bản xem trước file số 2: các Số HĐ có nhiều khế ước đã được gộp thành 1 hợp đồng, phân kỳ cộng theo năm (docs mục 10.195).
+// Ghi chú ở bản xem trước file số 2: các Số HĐ có nhiều khế ước đã được gộp thành 1 hợp đồng, dùng chung 1 kế hoạch trả nợ (docs mục 10.195, 10.196).
 function multiAgreementNotes(rows) {
   const groups = supplementMultiAgreements(rows);
   if (!groups.length) return [];
   const text = (g) => `${g.code} (${g.agreements.filter(Boolean).join(' + ') || `${g.agreements.length} khế ước`})`;
-  const shown = groups.slice(0, 8).map(text).join(', ');
-  return [`Gộp ${groups.length} hợp đồng có nhiều khế ước thành 1 hợp đồng, phân kỳ cộng theo từng năm: ${shown}${groups.length > 8 ? `, … và ${groups.length - 8} hợp đồng khác` : ''}.`];
+  const list = (items) => `${items.slice(0, 8).map(text).join(', ')}${items.length > 8 ? `, … và ${items.length - 8} hợp đồng khác` : ''}`;
+  const notes = [`Gộp ${groups.length} hợp đồng có nhiều khế ước thành 1 hợp đồng, dùng chung 1 kế hoạch trả nợ: ${list(groups)}.`];
+  const differ = groups.filter((g) => !g.samePlan);
+  if (differ.length) notes.push(`Lưu ý: ${differ.length} hợp đồng có kế hoạch trả nợ khác nhau giữa các khế ước, đang lấy theo khế ước đầu tiên — nên kiểm tra lại: ${list(differ)}.`);
+  return notes;
 }
 
 export function resetFilters() {
@@ -2269,7 +2272,7 @@ function openImportModal() {
       <div class="field mt-16">
         <label for="file-input-2" class="fw-700 text-sm">File số 2 — bổ sung số khế ước và phân kỳ trả nợ</label>
         <input type="file" id="file-input-2" accept=".xls,.xlsx"/>
-        <div class="field-hint">Có thể tải sau file số 1 hoặc ở tháng sau. Chỉ bổ sung vào hợp đồng khớp Số HĐTD: số khế ước khác và phân kỳ cho hợp đồng chưa có phân kỳ. Hợp đồng đã có phân kỳ giữ nguyên, không báo; không xóa hợp đồng và không thay dữ liệu chính. Số HĐ có nhiều khế ước thì gộp thành 1 hợp đồng, phân kỳ cộng theo từng năm.</div>
+        <div class="field-hint">Có thể tải sau file số 1 hoặc ở tháng sau. Chỉ bổ sung vào hợp đồng khớp Số HĐTD: số khế ước khác và phân kỳ cho hợp đồng chưa có phân kỳ. Hợp đồng đã có phân kỳ giữ nguyên, không báo; không xóa hợp đồng và không thay dữ liệu chính. Số HĐ có nhiều khế ước (cùng ngày, cùng lãi suất) thì gộp thành 1 hợp đồng, dùng chung 1 kế hoạch trả nợ.</div>
       </div>
       <button class="btn btn-outline btn-block mt-8" id="btn-upload-file-2" disabled>${icon('upload', 'icon-sm')} Bổ sung file số 2</button>
       <div id="supplement-result"></div>

@@ -1526,7 +1526,9 @@ export async function importFromPastedTable(text, { fullSync = false, fileName =
   };
 }
 
-// Một Số HĐ có nhiều khế ước (nhiều dòng trong file số 2) gộp thành 1 hợp đồng: cộng phân kỳ từng năm, khế ước để chung số HĐ (docs mục 10.195).
+// Một Số HĐ có nhiều khế ước (nhiều dòng trong file số 2) gộp thành 1 hợp đồng, khế ước để chung số HĐ. Máy quỹ xuất CÙNG một kế hoạch
+// trả nợ của cả HĐTD ở mỗi dòng khế ước nên chỉ lấy 1 kế hoạch (dòng đầu có phân kỳ), không cộng. legacySum = bản cộng dồn bản 1.0.108 đã ghi,
+// để máy chủ tự sửa hợp đồng bị gấp đôi (docs mục 10.195, 10.196).
 function buildSupplementRows(rawRows) {
   if (!Array.isArray(rawRows) || !rawRows.length) throw new Error('File số 2 không có hợp đồng hợp lệ.');
   const byCode = new Map();
@@ -1535,18 +1537,21 @@ function buildSupplementRows(rawRows) {
     if (!code) throw new Error('File số 2 có dòng thiếu Số HĐ.');
     const agreement = String(raw.agreementCode || '').trim();
     let item = byCode.get(code);
-    if (!item) { item = { code, agreements: [], installmentSchedule: {} }; byCode.set(code, item); }
-    if (agreement && item.agreements.includes(agreement)) continue; // cùng một khế ước lặp lại thì không cộng hai lần
-    item.agreements.push(agreement);
+    if (!item) { item = { code, agreements: [], installmentSchedule: {}, legacySum: {} }; byCode.set(code, item); }
+    const plan = {};
     for (const [year, amountRaw] of Object.entries(raw.installmentSchedule || {})) {
       if (!/^\d{4}$/.test(year)) continue;
       const amount = parseVNNumber(amountRaw);
-      if (amount > 0) item.installmentSchedule[year] = (item.installmentSchedule[year] || 0) + amount;
+      if (amount > 0) plan[year] = amount;
     }
+    if (!Object.keys(item.installmentSchedule).length) item.installmentSchedule = plan;
+    if (agreement && item.agreements.includes(agreement)) continue;
+    item.agreements.push(agreement);
+    for (const [year, amount] of Object.entries(plan)) item.legacySum[year] = (item.legacySum[year] || 0) + amount;
   }
-  return [...byCode.values()].map(({ code, agreements, installmentSchedule }) => (
-    { code, agreementCode: agreements.length === 1 ? agreements[0] || null : null, installmentSchedule }
-  ));
+  return [...byCode.values()].map(({ code, agreements, installmentSchedule, legacySum }) => (agreements.length > 1
+    ? { code, agreementCode: null, installmentSchedule, legacySum }
+    : { code, agreementCode: agreements[0] || null, installmentSchedule }));
 }
 
 export async function previewSupplementRows(rawRows) {

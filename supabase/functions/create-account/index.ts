@@ -527,6 +527,19 @@ function restoreLeadingInstallment(
   return entries;
 }
 
+// Phân kỳ { năm: số tiền > 0 } hợp lệ, hoặc null.
+function cleanPlan(plan: any): Record<string, number> | null {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return null;
+  const out: Record<string, number> = {};
+  for (const [year, amount] of Object.entries(plan)) if (/^\d{4}$/.test(year) && Number.isFinite(Number(amount)) && Number(amount) > 0) out[year] = Number(amount);
+  return Object.keys(out).length ? out : null;
+}
+
+function samePlan(a: any, b: any): boolean {
+  const key = (p: any) => JSON.stringify(Object.entries(cleanPlan(p) || {}).sort(([x], [y]) => x.localeCompare(y)));
+  return key(a) === key(b);
+}
+
 function mergeInstallmentSchedule(existing: any, incoming: Record<string, number>): Record<string, number> | null {
   const years = Object.keys(incoming || {}).map(Number).filter(Number.isFinite);
   if (!years.length) return existing || null;
@@ -3488,7 +3501,7 @@ Deno.serve(async (req) => {
       return json({ ok: false, reason: 'File bổ sung không có hợp đồng hoặc vượt quá 5.000 dòng.' }, 400);
     }
     const seen = new Set<string>();
-    const rows: { code: string; agreementCode: string | null; installmentSchedule: Record<string, number> }[] = [];
+    const rows: { code: string; agreementCode: string | null; installmentSchedule: Record<string, number>; legacySum: Record<string, number> | null }[] = [];
     for (const raw of incoming) {
       const code = String(raw?.code || '').trim();
       const agreementCode = String(raw?.agreementCode || '').trim() || null;
@@ -3506,7 +3519,7 @@ Deno.serve(async (req) => {
         if (value > 0) installments[year] = value;
       }
 
-      rows.push({ code, agreementCode, installmentSchedule: installments });
+      rows.push({ code, agreementCode, installmentSchedule: installments, legacySum: cleanPlan(raw?.legacySum) });
     }
 
     const contractsByCode = new Map<string, any[]>();
@@ -3537,7 +3550,9 @@ Deno.serve(async (req) => {
       }
 
       const hasPlan = !!ct.installment_schedule && typeof ct.installment_schedule === 'object' && Object.keys(ct.installment_schedule).length > 0;
-      const addPlan = !hasPlan && Object.keys(row.installmentSchedule).length ? row.installmentSchedule : null;
+      // Phân kỳ bị cộng gấp đôi ở bản 1.0.108 (khớp đúng tổng các khế ước) thì thay bằng kế hoạch chung, docs 10.196.
+      const doubled = hasPlan && !!row.legacySum && samePlan(ct.installment_schedule, row.legacySum) && !samePlan(row.legacySum, row.installmentSchedule);
+      const addPlan = (!hasPlan || doubled) && Object.keys(row.installmentSchedule).length ? row.installmentSchedule : null;
       const addAgreement = row.agreementCode && row.agreementCode !== (ct.agreement_code || ct.code) ? row.agreementCode : null;
       const after = { ...ct, agreement_code: addAgreement || ct.agreement_code, installment_schedule: addPlan || ct.installment_schedule };
       const changes = addPlan || addAgreement ? diffFields(SUPP_FIELDS, ct, after) : [];

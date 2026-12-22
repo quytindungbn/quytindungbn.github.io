@@ -244,11 +244,15 @@ export function parseSupplementReportRows(rows) {
   return out;
 }
 
-// Các Số HĐ có từ 2 khế ước trở lên trong file số 2 (để ghi chú ở bản xem trước): [{ code, agreements: ['578/26-01', '578/26-02'] }].
+// Các Số HĐ có từ 2 khế ước trở lên trong file số 2 (để ghi chú ở bản xem trước):
+// [{ code, agreements: ['578/26-01', '578/26-02'], samePlan: true }] — samePlan: các dòng ghi cùng một kế hoạch trả nợ.
 export function supplementMultiAgreements(rows) {
+  const planKey = (plan) => JSON.stringify(Object.entries(plan || {}).map(([y, v]) => [y, String(v ?? '').replace(/\D/g, '').replace(/^0+/, '')]).filter(([, v]) => v).sort());
   const byCode = new Map();
-  for (const r of rows || []) byCode.set(r.code, [...(byCode.get(r.code) || []), String(r.agreementCode || '').trim()]);
-  return [...byCode].filter(([, list]) => list.length > 1).map(([code, agreements]) => ({ code, agreements }));
+  for (const r of rows || []) byCode.set(r.code, [...(byCode.get(r.code) || []), r]);
+  return [...byCode].filter(([, list]) => list.length > 1).map(([code, list]) => ({
+    code, agreements: list.map((r) => String(r.agreementCode || '').trim()), samePlan: new Set(list.map((r) => planKey(r.installmentSchedule))).size === 1,
+  }));
 }
 
 export function remapReportTemplateRows(rows) {

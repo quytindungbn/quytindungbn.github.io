@@ -4501,7 +4501,7 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - **Sửa một lần hợp đồng đã nhập trước đây**: chạy `supabase/migrations/20261221_principal_at_least_balance.sql`. Câu lệnh đặt `principal = balance` cho mọi hợp đồng có dư nợ lớn hơn số tiền vay, rồi hiện danh sách vừa sửa. Chạy lại không sao: lần sau danh sách rỗng. Nên chạy trước lần nhập file kế tiếp, vì nếu khách đã trả bớt gốc thì lần nhập sau chỉ còn biết dư nợ mới.
 - **Kiểm chứng**: `tests/principalFloor.test.mjs` (5 bài, chạy thật hàm nhập file trên CSDL giả). SQL đã chạy thử 2 lần trên Postgres 16 tạm: chỉ sửa đúng hợp đồng lệch, lần 2 không đổi gì.
 
-### 10.195 File số 2: Số HĐ có nhiều khế ước được gộp thành 1 hợp đồng, phân kỳ cộng theo năm (chỉ web, bản 1.0.108 — KHÔNG cần SQL, KHÔNG cần deploy hàm)
+### 10.195 File số 2: Số HĐ có nhiều khế ước được gộp thành 1 hợp đồng (chỉ web, bản 1.0.108 — KHÔNG cần SQL, KHÔNG cần deploy hàm; cách cộng phân kỳ đã được thay ở mục 10.196)
 - **Chủ quỹ báo**: tải file số 2 thì báo "File số 2 có Số HĐ 578/26 bị trùng". Lý do: file số 1 chỉ có 1 dòng tổng cho mỗi HĐTD, còn file số 2 có 1 dòng cho mỗi khế ước, nên HĐTD có 2 khế ước (578/26-01, 578/26-02) có 2 dòng.
 - **Yêu cầu**: khế ước cùng ngày thì không tách; giữ hợp đồng tổng như hiện tại, cộng phân kỳ các khế ước lại. Ví dụ 578/26-01 kỳ 2027 là 10 triệu, 578/26-02 kỳ 2027 là 10 triệu thì 578/26 kỳ 2027 là 20 triệu, hiển thị chung là 578/26.
 - **Sửa**:
@@ -4512,6 +4512,31 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
   - Bản xem trước có thêm ghi chú "Gộp N hợp đồng có nhiều khế ước…", liệt kê số HĐ và các khế ước. Chú thích dưới ô "File số 2" ghi thêm quy tắc gộp.
 - **Chưa làm: khế ước khác ngày.** Chủ quỹ nói khế ước khác ngày thì tách riêng. Nhưng file số 2 hiện chưa đọc cột ngày của khế ước, và file số 1 chỉ có dòng tổng của HĐTD (dư nợ tổng), nên chưa đủ dữ liệu để tách. Hiện tất cả khế ước cùng Số HĐ đều được gộp. Cần chủ quỹ cho biết tên cột ngày trong file số 2 và cách file số 1 thể hiện trường hợp này.
 - **Kiểm chứng**: `tests/supplementMultiAgreement.test.mjs` chạy thật từ lúc đọc file → `state.js` → `create-account` giả lập. Đã thử đảo ngược: trả `state.js` hoặc `xlsxLite.js` về bản cũ thì bài kiểm thử báo lỗi.
+
+### 10.196 File số 2: khế ước của cùng một HĐTD dùng chung 1 kế hoạch trả nợ, không cộng; tự sửa hợp đồng đã bị gấp đôi (bản 1.0.109 — CẦN deploy `create-account`, KHÔNG cần SQL)
+- **Chủ quỹ báo**: sau bản 1.0.108, 578/26 không báo trùng nữa nhưng số phải trả cuối kỳ tăng gấp đôi. Phần mềm quỹ xuất **cùng một** kế hoạch trả nợ của cả HĐTD ở mỗi dòng khế ước. Ví dụ 578/26-01 và 578/26-02 (cùng ngày 21/12/2026, cùng lãi 10,59%) đều ghi 20.000.000 / 20.000.000 / 360.000.000, nên cộng lại thành 40tr / 40tr / 720tr là sai.
+- **Yêu cầu**: khế ước trùng ngày, trùng lãi suất, chỉ khác số khế ước thì là 1 hợp đồng tín dụng, dùng chung 1 kế hoạch trả nợ.
+- **Sửa (web, `js/state.js` `buildSupplementRows`)**:
+  - Gộp theo Số HĐ và lấy phân kỳ của dòng đầu tiên có phân kỳ, không cộng.
+  - Khế ước để chung số HĐ như mục 10.195.
+  - Với hợp đồng nhiều khế ước, gửi thêm `legacySum`: tổng cộng dồn theo đúng cách bản 1.0.108 đã tính.
+- **Sửa (máy chủ, `create-account`, `import-supplement`)**:
+  - Quy tắc 10.163 vẫn giữ: hợp đồng đã có phân kỳ thì không ghi đè.
+  - Thêm một ngoại lệ: phân kỳ đang lưu **khớp đúng** `legacySum` (tức là bản bị cộng gấp đôi ở 1.0.108) và khác kế hoạch chung. Khi đó phân kỳ được thay bằng kế hoạch chung. Bản xem trước hiện thay đổi này như mọi thay đổi khác, và có thể quay lại bằng "Quay lại bản trước".
+  - Hàm phụ `cleanPlan` và `samePlan` dùng để so sánh hai phân kỳ theo năm và số tiền.
+- **Bản xem trước**:
+  - Ghi "Gộp N hợp đồng có nhiều khế ước thành 1 hợp đồng, dùng chung 1 kế hoạch trả nợ: …".
+  - Nếu các khế ước của cùng một HĐTD ghi kế hoạch **khác nhau**, có thêm dòng "Lưu ý: … đang lấy theo khế ước đầu tiên — nên kiểm tra lại".
+- **Việc cần chủ quỹ làm**:
+  1. Deploy `create-account`.
+  2. Tải lại trang để lấy bản 1.0.109.
+  3. Nhập lại file số 2. Các hợp đồng như 578/26 sẽ trở về 20tr / 20tr / 360tr.
+- **Chưa làm: khế ước khác ngày** (như mục 10.195): vẫn đang gộp.
+- **Kiểm chứng**: `tests/supplementMultiAgreement.test.mjs` có 3 bài, chạy thật từ đọc file → `state.js` → `create-account` giả lập:
+  - Kế hoạch chung không gấp đôi.
+  - 40/40/720 được sửa về 20/20/360.
+  - Phân kỳ khác bản cộng dồn thì giữ nguyên.
+  - Nhập lại lần nữa thì không đổi gì.
 
 ---
 
