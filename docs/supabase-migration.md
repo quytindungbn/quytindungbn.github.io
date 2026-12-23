@@ -4560,6 +4560,12 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Khoản nhỏ ghi bằng đường dẫn phía trên. `fitCapitalUse` đo bề rộng thật: đoạn lớn bị hẹp thì xếp 2–3 dòng rồi chuyển thành đường dẫn; nhãn đè nhau thì nâng bậc; sát mép trái thì quay sang phải.
 - Thiếu số liệu hoặc có khoản âm thì ẩn cả khối. Chỉ thay đổi web, không cần SQL hay deploy hàm.
 
+### 10.199. Thanh "Sử dụng vốn": lãi phải thu đứng riêng (web)
+
+- Thay định nghĩa ở mục 10.198: **Đã sử dụng** = cho vay sau dự phòng + "Tài sản, vốn góp" (gồm cả phải thu nội bộ). Lãi, phí phải thu **không** tính vào, vì là tiền chưa thu về chứ quỹ không chi ra.
+- Ba phần: đã sử dụng + lãi phải thu + còn lại = tổng nguồn vốn (đủ 100%). Đoạn lãi màu xám, nằm giữa hai ngoặc.
+- Chỉ thay đổi web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

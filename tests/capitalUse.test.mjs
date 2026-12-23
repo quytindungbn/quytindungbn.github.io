@@ -6,19 +6,24 @@ import { capitalUseParts, capitalUseHtml } from '../js/lib/capitalUse.js';
 const ty = (v) => Math.round(v * 1e9);
 const figures = (over = {}) => ({ assets: ty(68.46), cash: ty(0.46), tctdDeposits: ty(21.73), grossLoans: ty(45.96), totalProvision: ty(0.36), accruedReceivables: ty(0.31), ...over });
 
-test('cho vay đã trừ dự phòng; đã sử dụng + còn lại = tổng nguồn vốn', () => {
+test('cho vay đã trừ dự phòng; lãi phải thu đứng riêng, không tính vào đã sử dụng', () => {
   const p = capitalUseParts(figures());
   assert.equal(p.loans, ty(45.6));
   assert.equal(p.property, ty(0.36));
-  assert.equal(p.used, ty(46.27));
+  assert.equal(p.used, ty(45.96));
+  assert.equal(p.accrued, ty(0.31));
   assert.equal(p.left, ty(22.19));
-  assert.equal(p.used + p.left, p.total);
+  assert.equal(p.used + p.accrued + p.left, p.total);
 });
 
-test('hiển thị đúng tỷ lệ, số tiền tỷ; lãi đứng trước tài sản', () => {
+test('hiển thị đúng tỷ lệ, số tiền tỷ; lãi nằm ngoài hai ngoặc', () => {
   const html = capitalUseHtml(figures());
-  for (const text of ['67,6%', '32,4%', '66,6%', '31,7%', '45,60 tỷ', '46,27 tỷ', '22,19 tỷ', '68,46 tỷ đ']) assert.ok(html.includes(text), text);
-  assert.ok(html.indexOf('Lãi phải thu') < html.indexOf('Tài sản, vốn góp'));
+  for (const text of ['67,1%', '32,4%', '66,6%', '31,7%', '45,60 tỷ', '45,96 tỷ', '22,19 tỷ', '68,46 tỷ đ']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /67,6%|46,27 tỷ/);
+  // thứ tự trên thanh: tài sản (đã sử dụng) rồi mới tới lãi, hai ngoặc cách nhau đúng chỗ đoạn lãi
+  assert.ok(html.indexOf('Tài sản, vốn góp') < html.indexOf('Lãi phải thu'));
+  assert.ok(html.indexOf('class="is-used"') < html.indexOf('class="is-gap"'));
+  assert.ok(html.indexOf('class="is-gap"') < html.indexOf('class="is-left"'));
   assert.doesNotMatch(html, /đã trừ/);
 });
 

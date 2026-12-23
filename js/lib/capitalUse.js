@@ -1,4 +1,4 @@
-// Thanh "Sử dụng vốn" ở mục Cơ cấu của Quản trị: nguồn vốn đang nằm ở đâu (docs mục 10.198).
+// Thanh "Sử dụng vốn" ở mục Cơ cấu của Quản trị: nguồn vốn đang nằm ở đâu (docs mục 10.198, 10.199).
 const ty = (value) => `${(value / 1e9).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tỷ`;
 const pc = (value) => `${value.toFixed(1).replace('.', ',')}%`;
 
@@ -14,31 +14,35 @@ export function capitalUseParts(figures) {
   const rest = total - cash - tctd - loans - accrued;
   const property = Math.abs(rest) < 1000 ? 0 : rest;
   if (!(total > 0) || ![cash, tctd, loans, accrued, property].every((v) => Number.isFinite(v) && v >= 0)) return null;
-  return { total, loans, accrued, property, tctd, cash, used: loans + accrued + property, left: tctd + cash };
+  return { total, loans, accrued, property, tctd, cash, used: loans + property, left: tctd + cash };
 }
 
 export function capitalUseHtml(figures) {
   const p = capitalUseParts(figures);
   if (!p) return '';
   const share = (value) => (value / p.total) * 100;
-  const leftShare = Math.round(share(p.left) * 10) / 10;
+  const round = (value) => Math.round(value * 10) / 10;
+  const leftShare = round(share(p.left));
+  // Lãi phải thu đứng riêng, nên ba phần cộng lại đủ 100%.
+  const usedShare = round(100 - leftShare - round(share(p.accrued)));
   const call = (value, name, color, kind) => `<span class="bs-use-call is-${kind}" style="--l:${color}"><span>${name}<small><span>${ty(value)}</span><span class="sep"> · </span><span>${pc(share(value))}</span></small></span></span>`;
-  const segment = (value, color, inner, className = '') => (value > 0
-    ? `<i${className ? ` class="${className}"` : ''} style="flex:${share(value).toFixed(3)} 1 0;background:${color}">${inner}</i>` : '');
+  const segment = (side, value, color, inner, className = '') => (value > 0
+    ? `<i data-side="${side}"${className ? ` class="${className}"` : ''} style="flex:${share(value).toFixed(3)} 1 0;background:${color}">${inner}</i>` : '');
   // Đoạn lớn ghi chữ bên trong; hẹp quá thì fitCapitalUse đổi sang đường dẫn kèm sẵn.
-  const big = (value, color, name, prefix = '') => segment(value, color, `<span class="nm"><strong>${prefix ? `<u>${prefix} </u>` : ''}${name}</strong><small>${ty(value)}</small></span><span class="pc">${pc(share(value))}</span>${call(value, prefix ? `${prefix} ${name}` : name, color, 'low')}`, 'is-big');
+  const big = (side, value, color, name, prefix = '') => segment(side, value, color, `<span class="nm"><strong>${prefix ? `<u>${prefix} </u>` : ''}${name}</strong><small>${ty(value)}</small></span><span class="pc">${pc(share(value))}</span>${call(value, prefix ? `${prefix} ${name}` : name, color, 'low')}`, 'is-big');
   return `<section class="bs-use">
     <div class="bs-use-top"><h3>Sử dụng vốn</h3><span>Tổng nguồn vốn <b>${ty(p.total)} đ</b></span></div>
     <div class="bs-use-bar">
-      ${big(p.loans, '#0c4a3f', 'Cho vay')}
-      ${segment(p.accrued, '#9dbcb1', call(p.accrued, 'Lãi phải thu', '#7fa597', 'used'))}
-      ${segment(p.property, '#4d8474', call(p.property, 'Tài sản, vốn góp', '#4d8474', 'used'))}
-      ${big(p.tctd, '#b08d3c', 'TCTD', 'Gửi')}
-      ${segment(p.cash, '#dcc27d', call(p.cash, 'Tiền mặt', '#c7a95a', 'low'))}
+      ${big('used', p.loans, '#0c4a3f', 'Cho vay')}
+      ${segment('used', p.property, '#4d8474', call(p.property, 'Tài sản, vốn góp', '#4d8474', 'pair'))}
+      ${segment('wait', p.accrued, '#b9c4bf', call(p.accrued, 'Lãi phải thu', '#8f9d97', 'pair'))}
+      ${big('left', p.tctd, '#b08d3c', 'TCTD', 'Gửi')}
+      ${segment('left', p.cash, '#dcc27d', call(p.cash, 'Tiền mặt', '#c7a95a', 'low'))}
     </div>
     <div class="bs-use-brk">
-      <div class="is-used" style="flex:${share(p.used).toFixed(3)} 1 0"><b>${pc(100 - leftShare)}</b>đã sử dụng<u> · </u>${ty(p.used)}</div>
-      <div class="is-left" style="flex:${share(p.left).toFixed(3)} 1 0"><b>${pc(leftShare)}</b>còn lại<u> · </u>${ty(p.left)}</div>
+      <div class="is-used" data-side="used" style="flex:${share(p.used).toFixed(3)} 1 0"><b>${pc(usedShare)}</b>đã sử dụng<u> · </u>${ty(p.used)}</div>
+      <div class="is-gap" style="flex:${share(p.accrued).toFixed(3)} 1 0"></div>
+      <div class="is-left" data-side="left" style="flex:${share(p.left).toFixed(3)} 1 0"><b>${pc(leftShare)}</b>còn lại<u> · </u>${ty(p.left)}</div>
     </div>
   </section>`;
 }
@@ -70,9 +74,9 @@ export function fitCapitalUse(box) {
   const calls = [...bar.querySelectorAll('.bs-use-call')].filter((c) => c.getClientRects().length);
   for (const call of calls) { call.style.height = ''; call.classList.remove('flip'); }
   const flipped = new Set(calls.filter((c) => c.firstElementChild.getBoundingClientRect().left < card.left + 4));
-  // Lãi và tài sản đứng sát nhau nên phải quay cùng một phía.
-  const used = calls.filter((c) => c.classList.contains('is-used'));
-  if (used.some((c) => flipped.has(c))) used.forEach((c) => flipped.add(c));
+  // Tài sản và lãi đứng sát nhau nên phải quay cùng một phía.
+  const pair = calls.filter((c) => c.classList.contains('is-pair'));
+  if (pair.some((c) => flipped.has(c))) pair.forEach((c) => flipped.add(c));
   flipped.forEach((c) => c.classList.add('flip'));
   // Để đường dẫn không cắt chữ: nhãn quay trái xếp từ trái sang, nhãn quay phải xếp từ phải sang.
   const order = [...calls.filter((c) => !flipped.has(c)), ...calls.filter((c) => flipped.has(c)).reverse()];
@@ -87,6 +91,14 @@ export function fitCapitalUse(box) {
       height += label.offsetHeight + 3;
     }
     placed.push({ label: label.getBoundingClientRect(), stem: call.getBoundingClientRect() });
+  }
+  // Ngoặc bám đúng mép các đoạn; chia theo flex thì lệch khi đoạn quá nhỏ.
+  for (const brk of box.querySelectorAll('.bs-use-brk [data-side]')) {
+    const segments = bar.querySelectorAll(`:scope > i[data-side="${brk.dataset.side}"]`);
+    if (!segments.length) continue;
+    const from = segments[0].getBoundingClientRect().left;
+    brk.style.setProperty('--a', `${from - brk.getBoundingClientRect().left}px`);
+    brk.style.setProperty('--w', `${segments[segments.length - 1].getBoundingClientRect().right - from}px`);
   }
   // Nhãn được nằm ngang hàng tiêu đề nhưng không được đè chữ hay ra khỏi khung.
   const heads = [...box.querySelectorAll('.bs-use-top > *')].map((e) => e.getBoundingClientRect());
