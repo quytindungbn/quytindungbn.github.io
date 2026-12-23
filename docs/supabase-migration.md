@@ -4566,6 +4566,14 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Ba phần: đã sử dụng + lãi phải thu + còn lại = tổng nguồn vốn (đủ 100%). Đoạn lãi màu xám, nằm giữa hai ngoặc.
 - Chỉ thay đổi web.
 
+### 10.200. Thanh "Sử dụng vốn": bỏ hẳn lãi phải thu (web)
+
+- Thay mục 10.199: lãi, phí phải thu không còn đoạn riêng trên thanh.
+- Tổng trên thanh ghi "Nguồn vốn thực tế" = tổng nguồn vốn − lãi phải thu, nên đã sử dụng + còn lại đủ 100%. Số này nhỏ hơn "Tổng nguồn vốn" ở ô Cơ cấu đúng bằng lãi phải thu.
+- Phân loại theo tiền có chi ra hay không: **đã sử dụng** = cho vay sau dự phòng, TSCĐ sau hao mòn, XDCB dở dang, công cụ/vật liệu, vốn góp, đầu tư, phải thu nội bộ và bên ngoài, chi phí chờ phân bổ. **Không tính**: mọi lãi, phí phải thu (TK 39). **Còn lại**: TK 10, 11, 13.
+- Bộ đọc bảng cân đối lưu thêm `accruedAll` (TK 39) và `otherFunds` (TK 10 ngoài 101, TK 11). Tháng nạp trước 1.0.113 chưa có hai số này thì chỉ trừ TK 391, 394; nạp lại file là đủ.
+- Chỉ thay đổi web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

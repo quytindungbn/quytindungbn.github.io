@@ -132,6 +132,9 @@ export function parseBalanceSheetRows(rows) {
     const fixedCapital = fixedAssetsNet + capitalContribution;
     const internalReceivables = debit('36');
     const accruedReceivables = debit('391') + debit('394');
+    // Cho thanh Sử dụng vốn: mọi lãi, phí phải thu (TK 39) và tiền còn nằm ngoài TK 101, 13.
+    const accruedAll = debit('39');
+    const otherFunds = debit('10') - cash + debit('11');
     const otherAssets = assets - cash - tctdDeposits - loanNet - fixedCapital - internalReceivables - accruedReceivables;
     const customerDeposits = credit('423');
     const interestPayable = credit('49');
@@ -168,7 +171,7 @@ export function parseBalanceSheetRows(rows) {
       nhHtxDemand, nhHtxTerm, otherTctdDemand, liquidity: cash + tctdDeposits,
       grossLoans, ...loanTerms, totalProvision, generalProvision, specificProvision, otherProvision, loanNet, fixedCapital,
       fixedAssetsGross, accumulatedDepreciation, fixedAssetsNet, capitalContribution,
-      internalReceivables, accruedReceivables, otherAssets, customerDeposits,
+      internalReceivables, accruedReceivables, accruedAll, otherFunds, otherAssets, customerDeposits,
       interestPayable, equity, equityParts, revenue, expenses, profit, otherLiabilities, accountDetails };
   };
   return { ...period, start: metrics('start'), end: metrics('end') };

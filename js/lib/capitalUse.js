@@ -1,4 +1,4 @@
-// Thanh "Sử dụng vốn" ở mục Cơ cấu của Quản trị: nguồn vốn đang nằm ở đâu (docs mục 10.198, 10.199).
+// Thanh "Sử dụng vốn" ở mục Cơ cấu của Quản trị: nguồn vốn đang nằm ở đâu (docs mục 10.198 – 10.200).
 const ty = (value) => `${(value / 1e9).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tỷ`;
 const pc = (value) => `${value.toFixed(1).replace('.', ',')}%`;
 
@@ -6,42 +6,42 @@ export function capitalUseParts(figures) {
   const f = figures || {};
   const provision = f.totalProvision ?? Number(f.generalProvision) + Number(f.specificProvision);
   const total = Number(f.assets);
-  const cash = Number(f.cash);
+  // Số liệu nạp trước 1.0.113 chưa có accruedAll, otherFunds.
+  const funds = Number(f.otherFunds ?? 0);
+  const cash = Number(f.cash) + funds;
   const tctd = Number(f.tctdDeposits);
   const loans = Number(f.grossLoans) - Number(provision);
-  const accrued = Number(f.accruedReceivables);
+  const accrued = Number(f.accruedAll ?? f.accruedReceivables);
   // Phần còn lại = TSCĐ sau hao mòn, vốn góp, phải thu nội bộ, tài sản khác (đúng dòng gộp ở ô Cơ cấu tài sản).
   const rest = total - cash - tctd - loans - accrued;
   const property = Math.abs(rest) < 1000 ? 0 : rest;
   if (!(total > 0) || ![cash, tctd, loans, accrued, property].every((v) => Number.isFinite(v) && v >= 0)) return null;
-  return { total, loans, accrued, property, tctd, cash, used: loans + property, left: tctd + cash };
+  // Lãi phải thu chưa thành tiền nên không đưa vào thanh, cả ở tổng.
+  const used = loans + property;
+  const left = tctd + cash;
+  return used + left > 0 ? { total: used + left, loans, property, tctd, cash, funds, used, left } : null;
 }
 
 export function capitalUseHtml(figures) {
   const p = capitalUseParts(figures);
   if (!p) return '';
   const share = (value) => (value / p.total) * 100;
-  const round = (value) => Math.round(value * 10) / 10;
-  const leftShare = round(share(p.left));
-  // Lãi phải thu đứng riêng, nên ba phần cộng lại đủ 100%.
-  const usedShare = round(100 - leftShare - round(share(p.accrued)));
+  const leftShare = Math.round(share(p.left) * 10) / 10;
   const call = (value, name, color, kind) => `<span class="bs-use-call is-${kind}" style="--l:${color}"><span>${name}<small><span>${ty(value)}</span><span class="sep"> · </span><span>${pc(share(value))}</span></small></span></span>`;
   const segment = (side, value, color, inner, className = '') => (value > 0
     ? `<i data-side="${side}"${className ? ` class="${className}"` : ''} style="flex:${share(value).toFixed(3)} 1 0;background:${color}">${inner}</i>` : '');
   // Đoạn lớn ghi chữ bên trong; hẹp quá thì fitCapitalUse đổi sang đường dẫn kèm sẵn.
   const big = (side, value, color, name, prefix = '') => segment(side, value, color, `<span class="nm"><strong>${prefix ? `<u>${prefix} </u>` : ''}${name}</strong><small>${ty(value)}</small></span><span class="pc">${pc(share(value))}</span>${call(value, prefix ? `${prefix} ${name}` : name, color, 'low')}`, 'is-big');
   return `<section class="bs-use">
-    <div class="bs-use-top"><h3>Sử dụng vốn</h3><span>Tổng nguồn vốn <b>${ty(p.total)} đ</b></span></div>
+    <div class="bs-use-top"><h3>Sử dụng vốn</h3><span>Nguồn vốn thực tế <b>${ty(p.total)} đ</b></span></div>
     <div class="bs-use-bar">
       ${big('used', p.loans, '#0c4a3f', 'Cho vay')}
-      ${segment('used', p.property, '#4d8474', call(p.property, 'Tài sản, vốn góp', '#4d8474', 'pair'))}
-      ${segment('wait', p.accrued, '#b9c4bf', call(p.accrued, 'Lãi phải thu', '#8f9d97', 'pair'))}
+      ${segment('used', p.property, '#4d8474', call(p.property, 'Tài sản, vốn góp', '#4d8474', 'used'))}
       ${big('left', p.tctd, '#b08d3c', 'TCTD', 'Gửi')}
-      ${segment('left', p.cash, '#dcc27d', call(p.cash, 'Tiền mặt', '#c7a95a', 'low'))}
+      ${segment('left', p.cash, '#dcc27d', call(p.cash, p.funds > 0 ? 'Tiền mặt, gửi NHNN' : 'Tiền mặt', '#c7a95a', 'low'))}
     </div>
     <div class="bs-use-brk">
-      <div class="is-used" data-side="used" style="flex:${share(p.used).toFixed(3)} 1 0"><b>${pc(usedShare)}</b>đã sử dụng<u> · </u>${ty(p.used)}</div>
-      <div class="is-gap" style="flex:${share(p.accrued).toFixed(3)} 1 0"></div>
+      <div class="is-used" data-side="used" style="flex:${share(p.used).toFixed(3)} 1 0"><b>${pc(100 - leftShare)}</b>đã sử dụng<u> · </u>${ty(p.used)}</div>
       <div class="is-left" data-side="left" style="flex:${share(p.left).toFixed(3)} 1 0"><b>${pc(leftShare)}</b>còn lại<u> · </u>${ty(p.left)}</div>
     </div>
   </section>`;
@@ -74,9 +74,6 @@ export function fitCapitalUse(box) {
   const calls = [...bar.querySelectorAll('.bs-use-call')].filter((c) => c.getClientRects().length);
   for (const call of calls) { call.style.height = ''; call.classList.remove('flip'); }
   const flipped = new Set(calls.filter((c) => c.firstElementChild.getBoundingClientRect().left < card.left + 4));
-  // Tài sản và lãi đứng sát nhau nên phải quay cùng một phía.
-  const pair = calls.filter((c) => c.classList.contains('is-pair'));
-  if (pair.some((c) => flipped.has(c))) pair.forEach((c) => flipped.add(c));
   flipped.forEach((c) => c.classList.add('flip'));
   // Để đường dẫn không cắt chữ: nhãn quay trái xếp từ trái sang, nhãn quay phải xếp từ phải sang.
   const order = [...calls.filter((c) => !flipped.has(c)), ...calls.filter((c) => flipped.has(c)).reverse()];
@@ -90,7 +87,9 @@ export function fitCapitalUse(box) {
       if (!placed.some((o) => hits(r, o.label) || hits(r, o.stem))) break;
       height += label.offsetHeight + 3;
     }
-    placed.push({ label: label.getBoundingClientRect(), stem: call.getBoundingClientRect() });
+    const stem = call.getBoundingClientRect();
+    // chừa hở 4px hai bên đường dẫn để chữ nhãn sau không dính sát
+    placed.push({ label: label.getBoundingClientRect(), stem: { left: stem.left - 4, right: stem.right + 4, top: stem.top, bottom: stem.bottom } });
   }
   // Ngoặc bám đúng mép các đoạn; chia theo flex thì lệch khi đoạn quá nhỏ.
   for (const brk of box.querySelectorAll('.bs-use-brk [data-side]')) {
