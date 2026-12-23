@@ -61,3 +61,16 @@ test('phí phải thu khác không tính là đã sử dụng; tiền gửi NHNN
   assert.equal(p.total, 340e7);
   assert.match(capitalUseHtml(end), /Tiền mặt, gửi NHNN/);
 });
+
+test('phải thu nội bộ có dòng riêng, vẫn nằm trong đã sử dụng', () => {
+  const f = figures({ internalReceivables: ty(0.02) });
+  const p = capitalUseParts(f);
+  assert.equal(p.internal, ty(0.02));
+  assert.equal(p.property, ty(0.34));
+  assert.equal(p.used, ty(45.96));
+  const html = capitalUseHtml(f);
+  for (const text of ['Phải thu nội bộ', '0,02 tỷ', '&lt;0,1%']) assert.ok(html.includes(text), text);
+  assert.ok(html.indexOf('Phải thu nội bộ') < html.indexOf('Tài sản, vốn góp'));
+  assert.match(capitalUseHtml(figures({ internalReceivables: 2_500_000 })), /2,5 triệu/);
+  assert.doesNotMatch(capitalUseHtml(figures({ internalReceivables: 0 })), /Phải thu nội bộ/);
+});

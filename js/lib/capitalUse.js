@@ -1,6 +1,9 @@
-// Thanh "Sử dụng vốn" ở mục Cơ cấu của Quản trị: nguồn vốn đang nằm ở đâu (docs mục 10.198 – 10.200).
-const ty = (value) => `${(value / 1e9).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tỷ`;
-const pc = (value) => `${value.toFixed(1).replace('.', ',')}%`;
+// Thanh "Sử dụng vốn" ở mục Cơ cấu của Quản trị: nguồn vốn đang nằm ở đâu (docs mục 10.198 – 10.201).
+// Dưới 0,01 tỷ thì ghi bằng triệu để không hiện "0,00 tỷ".
+const ty = (value) => (value > 0 && value < 1e7
+  ? `${(value / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} triệu`
+  : `${(value / 1e9).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tỷ`);
+const pc = (value) => (value > 0 && value < 0.05 ? '&lt;0,1%' : `${value.toFixed(1).replace('.', ',')}%`);
 
 export function capitalUseParts(figures) {
   const f = figures || {};
@@ -19,7 +22,8 @@ export function capitalUseParts(figures) {
   // Lãi phải thu chưa thành tiền nên không đưa vào thanh, cả ở tổng.
   const used = loans + property;
   const left = tctd + cash;
-  return used + left > 0 ? { total: used + left, loans, property, tctd, cash, funds, used, left } : null;
+  const internal = Math.min(Math.max(Number(f.internalReceivables) || 0, 0), property);
+  return used + left > 0 ? { total: used + left, loans, internal, property: property - internal, tctd, cash, funds, used, left } : null;
 }
 
 export function capitalUseHtml(figures) {
@@ -36,6 +40,7 @@ export function capitalUseHtml(figures) {
     <div class="bs-use-top"><h3>Sử dụng vốn</h3><span>Nguồn vốn thực tế <b>${ty(p.total)} đ</b></span></div>
     <div class="bs-use-bar">
       ${big('used', p.loans, '#0c4a3f', 'Cho vay')}
+      ${segment('used', p.internal, '#9dbcb1', call(p.internal, 'Phải thu nội bộ', '#7fa597', 'used'))}
       ${segment('used', p.property, '#4d8474', call(p.property, 'Tài sản, vốn góp', '#4d8474', 'used'))}
       ${big('left', p.tctd, '#b08d3c', 'TCTD', 'Gửi')}
       ${segment('left', p.cash, '#dcc27d', call(p.cash, p.funds > 0 ? 'Tiền mặt, gửi NHNN' : 'Tiền mặt', '#c7a95a', 'low'))}
@@ -74,6 +79,9 @@ export function fitCapitalUse(box) {
   const calls = [...bar.querySelectorAll('.bs-use-call')].filter((c) => c.getClientRects().length);
   for (const call of calls) { call.style.height = ''; call.classList.remove('flip'); }
   const flipped = new Set(calls.filter((c) => c.firstElementChild.getBoundingClientRect().left < card.left + 4));
+  // Hai nhãn bên đã sử dụng đứng sát nhau nên phải quay cùng một phía.
+  const pair = calls.filter((c) => c.classList.contains('is-used'));
+  if (pair.some((c) => flipped.has(c))) pair.forEach((c) => flipped.add(c));
   flipped.forEach((c) => c.classList.add('flip'));
   // Để đường dẫn không cắt chữ: nhãn quay trái xếp từ trái sang, nhãn quay phải xếp từ phải sang.
   const order = [...calls.filter((c) => !flipped.has(c)), ...calls.filter((c) => flipped.has(c)).reverse()];

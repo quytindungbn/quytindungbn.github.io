@@ -4574,6 +4574,12 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Bộ đọc bảng cân đối lưu thêm `accruedAll` (TK 39) và `otherFunds` (TK 10 ngoài 101, TK 11). Tháng nạp trước 1.0.113 chưa có hai số này thì chỉ trừ TK 391, 394; nạp lại file là đủ.
 - Chỉ thay đổi web.
 
+### 10.201. Thanh "Sử dụng vốn": phải thu nội bộ có dòng riêng (web)
+
+- Phải thu nội bộ (TK 36) trước gộp trong "Tài sản, vốn góp", nay tách thành đoạn riêng, vẫn thuộc **đã sử dụng**. Số dư bằng 0 thì không hiện.
+- Số dưới 0,01 tỷ ghi bằng triệu, tỷ lệ dưới 0,05% ghi "<0,1%".
+- Chỉ thay đổi web; số TK 36 đã được lưu từ trước nên không cần nạp lại file.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
