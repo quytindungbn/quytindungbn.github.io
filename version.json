@@ -1,6 +1,6 @@
 {
- "v": "1.0.110",
- "h": "801f89ad594d",
+ "v": "1.0.111",
+ "h": "246a32f71b91",
  "files": [
   "css/styles.css",
   "index.html",
@@ -21,6 +21,7 @@
   "js/lib/balanceSheet.js",
   "js/lib/balanceSheetMetrics.js",
   "js/lib/callHistory.js",
+  "js/lib/capitalUse.js",
   "js/lib/coBorrower.js",
   "js/lib/coPhoneFile.js",
   "js/lib/collateral.js",

@@ -11,6 +11,7 @@ import { callCreateAccountFunction, getSupabaseClient } from '../../lib/supabase
 import { escapeHtml, formatNumber, formatVND, compactParts } from '../../utils.js';
 import { icon } from '../../icons.js';
 import { periodStepperHtml } from '../../components/ui.js';
+import { capitalUseHtml, mountCapitalUse } from '../../lib/capitalUse.js';
 import { kvGet, kvSet } from '../../lib/kvCache.js';
 import { trailText } from '../../lib/activityLabels.js';
 
@@ -626,7 +627,7 @@ function draw(contentEl) {
     <div class="card card-pad bs-section bs-trend-section" id="bs-sec-trend"><h3 class="bs-sec-h">Biến động</h3>${trendChart(reports)}</div>
     ${profitSection(report)}
     <div class="bs-comp-wrap" id="bs-sec-comp"><h3 class="bs-sec-h bs-d-only">Cơ cấu</h3><div class="bs-two-col"><div class="card card-pad bs-section bs-comp-card">${assetComposition(end)}</div>
-      <div class="card card-pad bs-section bs-comp-card">${fundingComposition(end)}</div></div></div>
+      <div class="card card-pad bs-section bs-comp-card">${fundingComposition(end)}</div></div>${capitalUseHtml(end)}</div>
     <div class="bs-management bs-section" id="bs-sec-mgmt"><div class="bs-management-title"><h3 class="bs-sec-h">Cân đối rút gọn</h3></div>
       ${managementSection('Tài sản', `${numberedManagementRows(assetItems, start, end, yearStart, 'ts')}
         ${managementRow('Tổng tài sản', 'assets', start, end, yearStart, { total: true })}`)}
@@ -636,6 +637,7 @@ function draw(contentEl) {
     ${provisionComparison(report)}
     ${ratiosHtml}`}</div></div>`;
 
+  mountCapitalUse(contentEl);
   contentEl.querySelectorAll('.bs-bar .period-step-btn').forEach((button) => button.addEventListener('click', () => {
     const target = reports[reports.findIndex((r) => r.year_month === selectedMonth) + Number(button.dataset.step)];
     if (!target) return;

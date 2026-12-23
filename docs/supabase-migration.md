@@ -4551,6 +4551,15 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
   - Chỉ tìm trong khoảng ngày đang xem (mặc định 30 ngày); muốn tìm xa hơn thì chọn "Từ ngày".
 - **Kiểm chứng**: `tests/zaloMessageView.test.mjs`, bài "tìm theo số tiền trong Lịch sử gửi".
 
+### 10.198. Quản trị › Cơ cấu: thanh "Sử dụng vốn" (web)
+
+- Dưới hai ô Cơ cấu, một thanh cho biết tổng nguồn vốn đang nằm ở đâu, theo số cuối kỳ đang chọn (`js/lib/capitalUse.js`).
+- **Đã sử dụng** = cho vay sau dự phòng (dư nợ − TK 219) + lãi, phí phải thu + "Tài sản, vốn góp" (tổng tài sản trừ các khoản còn lại: TSCĐ sau hao mòn, vốn góp NHHTX, phải thu nội bộ, tài sản khác — đúng dòng gộp ở ô Cơ cấu tài sản).
+- **Còn lại** = tiền gửi tại TCTD + tiền mặt. Hai phần cộng lại đúng bằng tổng nguồn vốn.
+- Phần trăm chia cho tổng tài sản đã trừ dự phòng, nên khác nhẹ ô Cơ cấu tài sản (ô đó chia cho tổng chưa trừ dự phòng).
+- Khoản nhỏ ghi bằng đường dẫn phía trên. `fitCapitalUse` đo bề rộng thật: đoạn lớn bị hẹp thì xếp 2–3 dòng rồi chuyển thành đường dẫn; nhãn đè nhau thì nâng bậc; sát mép trái thì quay sang phải.
+- Thiếu số liệu hoặc có khoản âm thì ẩn cả khối. Chỉ thay đổi web, không cần SQL hay deploy hàm.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
