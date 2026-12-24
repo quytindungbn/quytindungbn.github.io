@@ -4725,6 +4725,14 @@ select 'Đã tạo bảng kế hoạch năm' as ket_qua, count(*) as so_quy_tac
 from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 ```
 
+### 10.221 Chỉ tiêu kế hoạch: tính theo phần tăng, đặt cuối trang (1.0.135)
+
+- Đổi tên "Kế hoạch năm" thành "Chỉ tiêu kế hoạch năm …", chuyển xuống cuối trang Quản trị.
+- Tổng tài sản, dư nợ, huy động, vốn điều lệ: tỷ lệ = (số đang xem − số cuối năm trước) ÷ (kế hoạch − số cuối năm trước). Ví dụ 50 → 55 tỷ, kế hoạch 60 tỷ là 50%.
+- Lợi nhuận lũy kế: lấy toàn bộ ÷ kế hoạch cả năm.
+- Số cuối năm trước = cuối kỳ tháng 12, không có thì đầu kỳ tháng 01. Không có cả hai thì để "—".
+- Chỉ sửa web, không phải chạy thêm SQL.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

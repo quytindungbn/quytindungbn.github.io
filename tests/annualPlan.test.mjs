@@ -3,35 +3,61 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { planProgress, percentText, planSectionHtml, planFormHtml, planTargetsFrom, groupDigits, amountHint } from '../js/lib/annualPlan.js';
 
-const end = { assets: 236.4e9, grossLoans: 168.2e9, customerDeposits: 205.7e9, equityParts: { charterCapital: 6.35e9 }, profit: 3.12e9 };
-const targets = { assets: 245e9, grossLoans: 175e9, customerDeposits: 200e9, charterCapital: 6.5e9, profit: 3.3e9 };
+const end = { assets: 236.4e9, grossLoans: 55e9, customerDeposits: 205.7e9, equityParts: { charterCapital: 6.35e9 }, profit: 3.12e9 };
+const lastYear = { assets: 220e9, grossLoans: 50e9, customerDeposits: 180e9, equityParts: { charterCapital: 6e9 }, profit: 2.9e9 };
+const targets = { assets: 245e9, grossLoans: 60e9, customerDeposits: 200e9, charterCapital: 6.5e9, profit: 3.3e9 };
 const report = { year_month: '2026-11', period_end: '2026-11-30', figures: { end } };
 const plan = { year: 2026, targets, visible: true };
-const html = (over) => planSectionHtml({ report, plan, ready: true, superAdmin: false, ...over });
+const html = (over) => planSectionHtml({ report, sources: [lastYear], plan, ready: true, superAdmin: false, ...over });
 const text = (s) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-test('tỷ lệ = thực hiện chia kế hoạch, lấy đúng từng chỉ tiêu trên bảng cân đối', () => {
-  const items = planProgress(targets, end);
-  assert.deepEqual(items.map((i) => i.actual), [236.4e9, 168.2e9, 205.7e9, 6.35e9, 3.12e9]);
-  assert.deepEqual(items.map(percentText), ['96,5%', '96,1%', '102,9%', '97,7%', '94,5%']);
-  assert.deepEqual(items.map((i) => i.reached), [false, false, true, false, false]);
+test('tỷ lệ = phần đã tăng so cuối năm trước chia phần kế hoạch tăng: 50 → 55 trên 60 là 50%', () => {
+  const loans = planProgress(targets, end, [lastYear])[1];
+  assert.equal(percentText(loans), '50,0%');
+  assert.deepEqual([loans.done, loans.need, loans.gap], [5e9, 10e9, 5e9]);
+});
+
+test('lợi nhuận lũy kế lấy toàn bộ chia kế hoạch, không trừ số cuối năm trước', () => {
+  const profit = planProgress(targets, end, [lastYear])[4];
+  assert.equal(percentText(profit), '94,5%');
+  assert.equal(planProgress(targets, end, [])[4].pct, profit.pct);
+});
+
+test('đủ 5 chỉ tiêu; vượt kế hoạch, sụt giảm, kế hoạch giữ nguyên, kế hoạch giảm', () => {
+  assert.deepEqual(planProgress(targets, end, [lastYear]).map(percentText), ['65,6%', '50,0%', '128,5%', '70,0%', '94,5%']);
+  const [down] = planProgress({ assets: 245e9 }, { assets: 215e9 }, [lastYear]);
+  assert.equal(percentText(down), '-20,0%');
+  assert.equal(down.reached, false);
+  const [same] = planProgress({ assets: 220e9 }, { assets: 221e9 }, [lastYear]);
+  assert.deepEqual([same.pct, same.reached], [100, true]);
+  const [less] = planProgress({ assets: 200e9 }, { assets: 210e9 }, [lastYear]);
+  assert.deepEqual([less.pct, less.reached], [50, false]);
+});
+
+test('số cuối năm lấy tháng 12, không có thì đầu kỳ tháng 01; không có cả hai thì để trống', () => {
+  assert.equal(planProgress(targets, end, [{ assets: 230e9 }, lastYear])[0].base, 230e9);
+  assert.equal(planProgress(targets, end, [{}, lastYear])[0].base, 220e9);
+  const items = planProgress(targets, end, []);
+  assert.deepEqual(items.map((i) => i.pct === null), [true, true, true, true, false]);
+  assert.match(text(html({ sources: [] })), /chưa có số cuối năm 2025/);
 });
 
 test('gần đạt không được làm tròn thành 100%; thiếu số thì để trống', () => {
-  const [near] = planProgress({ assets: 100e9 }, { assets: 99.96e9 });
+  const [near] = planProgress({ assets: 100e9 }, { assets: 99.996e9 }, [{ assets: 90e9 }]);
   assert.equal(percentText(near), '99,9%');
   assert.equal(near.reached, false);
-  const items = planProgress({ assets: 1e9 }, {});
-  assert.equal(items[0].pct, null, 'chưa có số thực hiện');
-  assert.equal(items[1].pct, null, 'chưa nhập kế hoạch');
+  assert.equal(planProgress({ assets: 1e9 }, {}, [lastYear])[0].pct, null, 'chưa có số thực hiện');
+  assert.equal(planProgress({}, end, [lastYear])[1].pct, null, 'chưa nhập kế hoạch');
 });
 
 test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quyền có nút', () => {
   const viewer = html();
   assert.equal(viewer.match(/class="bs-plan-tile[ "]/g).length, 5);
-  assert.match(text(viewer), /Kế hoạch năm 2026/);
-  assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · đã qua 11\/12 tháng/);
+  assert.match(text(viewer), /Chỉ tiêu kế hoạch năm 2026/);
+  assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · mức tăng so với cuối năm 2025/);
   assert.match(text(viewer), /1\/5 chỉ tiêu đã đạt/);
+  assert.match(text(viewer), /Tăng 5,00 \/ 10,00 tỷ/);
+  assert.match(text(viewer), /50,0 → 55,0 · KH 60,0/);
   assert.match(text(viewer), /Đạt · vượt 5,70 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);
   assert.match(html({ superAdmin: true }), /data-plan-edit/);
@@ -47,14 +73,21 @@ test('ẩn, chưa nhập hoặc chưa chạy SQL: người xem không thấy gì
   assert.equal(html({ report: undefined, superAdmin: true }), '');
 });
 
-test('ô nhập: chấm hàng nghìn, đổi ra tỷ, nút tích hiện / ẩn', () => {
+test('ô nhập: chấm hàng nghìn, đổi ra tỷ kèm mức tăng, nút tích hiện / ẩn', () => {
   assert.equal(groupDigits('0245000000000đ'), '245.000.000.000');
-  assert.equal(amountHint('245.000.000.000'), '= 245,0 tỷ');
+  assert.equal(amountHint('60.000.000.000', 50e9, 2026), '= 60,0 tỷ · tăng 10,0 tỷ (20,0%) so với 50,0 tỷ cuối 2025');
+  assert.equal(amountHint('3.300.000.000'), '= 3,30 tỷ');
+  assert.equal(amountHint('', 50e9, 2026), 'Cuối năm 2025: 50,0 tỷ');
   assert.equal(amountHint(''), '');
   assert.deepEqual(planTargetsFrom([['assets', '245.000.000.000'], ['profit', ''], ['grossLoans', '0']]), { assets: 245e9 });
   assert.match(planFormHtml({ year: '2026', plan }), /data-visible checked/);
   assert.doesNotMatch(planFormHtml({ year: '2026', plan: { ...plan, visible: false } }), /data-visible checked/);
   assert.match(planFormHtml({ year: '2026' }), /data-visible checked/, 'năm mới mặc định hiện');
+});
+
+test('trang Quản trị đặt mục chỉ tiêu kế hoạch ở cuối cùng', () => {
+  const view = readFileSync(new URL('../js/views/admin/balanceSheet.js', import.meta.url), 'utf8');
+  assert.match(view, /\$\{ratiosHtml\}\s+\$\{planSectionHtml\([^\n]+\}`\}<\/div><\/div>`;/);
 });
 
 test('SQL: bảng riêng, chỉ toàn quyền được ghi, không mở cho người chưa đăng nhập', () => {

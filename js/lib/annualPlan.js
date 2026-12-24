@@ -6,17 +6,33 @@ export const PLAN_ITEMS = [
   { key: 'grossLoans', label: 'Dư nợ cho vay', actual: (end) => end?.grossLoans },
   { key: 'customerDeposits', label: 'Huy động tiền gửi', actual: (end) => end?.customerDeposits },
   { key: 'charterCapital', label: 'Vốn điều lệ', actual: (end) => end?.equityParts?.charterCapital },
-  { key: 'profit', label: 'Lợi nhuận lũy kế', inputLabel: 'Lợi nhuận cả năm', actual: (end) => end?.profit },
+  { key: 'profit', label: 'Lợi nhuận lũy kế', inputLabel: 'Lợi nhuận cả năm', flow: true, actual: (end) => end?.profit },
 ];
 
-export function planProgress(targets, end) {
+const num = (v) => (Number.isFinite(v) ? v : null);
+
+// Số cuối năm trước của một chỉ tiêu: lấy nguồn đầu tiên có số (cuối tháng 12, rồi đầu kỳ tháng 01).
+export function planBase(item, sources = []) {
+  for (const figures of sources) { const value = num(item.actual(figures)); if (value !== null) return value; }
+  return null;
+}
+
+// Lợi nhuận: lũy kế chia kế hoạch năm. Còn lại: phần đã tăng so cuối năm trước chia phần kế hoạch tăng.
+export function planProgress(targets, end, sources = []) {
   return PLAN_ITEMS.map((item) => {
     const target = Number(targets?.[item.key]) || 0;
-    const raw = item.actual(end);
-    const actual = Number.isFinite(raw) ? raw : null;
-    const ready = target > 0 && actual !== null;
-    return { key: item.key, label: item.label, target, actual,
-      pct: ready ? (actual / target) * 100 : null, reached: ready && actual >= target, gap: ready ? actual - target : null };
+    const actual = num(item.actual(end));
+    const flow = !!item.flow;
+    const base = flow ? 0 : planBase(item, sources);
+    const out = { key: item.key, label: item.label, flow, target, actual, base, done: null, need: null, pct: null, reached: false, gap: null };
+    if (actual === null || base === null) return out;
+    out.done = actual - base;
+    if (!(target > 0)) return out;
+    out.need = target - base;
+    out.reached = out.need < 0 ? actual <= target : actual >= target;
+    out.pct = out.need === 0 ? (out.reached ? 100 : 0) : (out.done / out.need) * 100;
+    out.gap = Math.abs(actual - target);
+    return out;
   });
 }
 
@@ -30,50 +46,80 @@ const RADIUS = 46;
 const LENGTH = 2 * Math.PI * RADIUS;
 const CHECK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-function tileHtml(item) {
+const exact = (v) => vi(Math.abs(v) / 1e9, 2);
+const verb = (v) => (v < 0 ? 'Giảm' : 'Tăng');
+
+function figuresHtml(item, year) {
+  const amount = (v) => (v === null ? '—' : billion(v));
+  const target = item.target > 0 ? billion(item.target) : '—';
+  if (item.flow) return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: 'lũy kế từ đầu năm' };
+  if (item.done === null) {
+    return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: item.actual === null ? '' : `chưa có số cuối năm ${year - 1}` };
+  }
+  let main = `${verb(item.done)} <b>${exact(item.done)}</b> tỷ`;
+  if (item.need !== null) {
+    main = item.done * item.need < 0
+      ? `${verb(item.done)} <b>${exact(item.done)}</b> · KH ${verb(item.need).toLowerCase()} ${exact(item.need)} tỷ`
+      : `${verb(item.need)} <b>${exact(item.done)}</b> / ${exact(item.need)} tỷ`;
+  }
+  return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}` };
+}
+
+function tileHtml(item, year) {
   const share = item.pct === null ? 0 : Math.min(Math.max(item.pct, 0), 100) / 100;
   const center = item.pct === null ? '—' : percentText(item);
-  const figures = `<b>${item.actual === null ? '—' : billion(item.actual)}</b> / ${item.target > 0 ? billion(item.target) : '—'} tỷ`;
-  let note = `<span>${item.target > 0 ? 'Chưa có số thực hiện' : 'Chưa nhập kế hoạch'}</span>`;
+  const figures = figuresHtml(item, year);
+  let note = item.target > 0 ? '' : '<span>Chưa nhập kế hoạch</span>';
   if (item.reached) note = `<span class="bs-plan-ok">${CHECK}${item.gap > 0 ? `Đạt · vượt ${gapAmount(item.gap)}` : 'Đạt kế hoạch'}</span>`;
   else if (item.pct !== null) note = `<span>còn thiếu ${gapAmount(item.gap)}</span>`;
   return `<div class="bs-plan-tile${item.reached ? ' is-reached' : ''}" data-plan="${item.key}"><strong class="bs-plan-name">${item.label}</strong>
     <svg class="bs-plan-ring" viewBox="0 0 118 118" role="img" aria-label="${item.label}: ${center}"><circle class="track" cx="59" cy="59" r="${RADIUS}"/>${share > 0 ? `<circle class="fill" cx="59" cy="59" r="${RADIUS}" stroke-dasharray="${(share * LENGTH).toFixed(2)} ${LENGTH.toFixed(2)}" transform="rotate(-90 59 59)"/>` : ''}<text x="59" y="66" text-anchor="middle">${center}</text></svg>
-    <div class="bs-plan-fig">${figures}</div><div class="bs-plan-note">${note}</div></div>`;
+    <div class="bs-plan-fig">${figures.main}</div><div class="bs-plan-note">${note}</div><div class="bs-plan-sub">${figures.sub}</div></div>`;
 }
 
 const card = (body, extra = '') => `<div class="card card-pad bs-section bs-plan${extra}" id="bs-sec-plan">${body}</div>`;
 const editButton = (label) => `<button type="button" class="btn btn-primary btn-sm" data-plan-edit>${label}</button>`;
 
 // plan: dòng annual_plans của năm đang xem (hoặc null); ready: đã hỏi máy chủ xong; error: thiếu bảng / mất mạng.
-export function planSectionHtml({ report, plan, ready, error = '', superAdmin }) {
+export function planSectionHtml({ report, sources = [], plan, ready, error = '', superAdmin }) {
   if (!report || !ready) return '';
   const year = report.year_month.slice(0, 4);
-  const title = `<h3 class="bs-sec-h">Kế hoạch năm ${year}</h3>`;
+  const title = `<h3 class="bs-sec-h">Chỉ tiêu kế hoạch năm ${year}</h3>`;
   const notice = (text, button) => card(`${title}<div class="bs-plan-head"><p>${text}</p>${button}</div>`, ' is-empty');
   if (error) return superAdmin ? notice(escapeHtml(error), '') : '';
   if (!plan) return superAdmin ? notice('Chưa nhập kế hoạch cho năm này.', editButton('Nhập kế hoạch')) : '';
   if (plan.visible === false) return superAdmin ? notice('Đang ẩn: chỉ quản trị toàn quyền thấy dòng này.', editButton('Cài đặt')) : '';
-  const items = planProgress(plan.targets, report.figures?.end);
+  const items = planProgress(plan.targets, report.figures?.end, sources);
   const planned = items.filter((item) => item.target > 0);
   const [y, m, d] = String(report.period_end || '').split('-');
-  const when = d ? `Số liệu đến ${d}/${m}/${y} · đã qua ${Number(m)}/12 tháng` : '';
+  const when = d ? `Số liệu đến ${d}/${m}/${y} · mức tăng so với cuối năm ${year - 1}` : '';
   return card(`${title}<div class="bs-plan-head"><p>${when}</p>
       <div class="bs-plan-side"><span class="bs-plan-count"><b>${planned.filter((item) => item.reached).length}/${planned.length}</b> chỉ tiêu đã đạt</span>${superAdmin ? editButton('Nhập kế hoạch') : ''}</div></div>
-    <div class="bs-plan-tiles">${items.map(tileHtml).join('')}</div>`);
+    <div class="bs-plan-tiles">${items.map((item) => tileHtml(item, Number(year))).join('')}</div>`);
 }
 
 const digits = (text) => String(text ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 15);
 export const groupDigits = (text) => digits(text).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-export const amountHint = (text) => (digits(text) ? `= ${billion(Number(digits(text)))} tỷ` : '');
 
-export function planFormHtml({ year, plan }) {
-  return `<p class="bs-account-period">Nhập số kế hoạch cả năm ${year}, đơn vị đồng. Số thực hiện lấy từ bảng cân đối.</p>
+// Dòng nhỏ dưới ô nhập: đổi ra tỷ, kèm mức tăng so với cuối năm trước.
+export function amountHint(text, base = null, year = '') {
+  if (!digits(text)) return base === null ? '' : `Cuối năm ${year - 1}: ${billion(base)} tỷ`;
+  const target = Number(digits(text));
+  const hint = `= ${billion(target)} tỷ`;
+  if (base === null) return hint;
+  const need = target - base;
+  const rate = base > 0 ? ` (${vi(Math.abs(need) / base * 100, 1)}%)` : '';
+  return `${hint} · ${verb(need).toLowerCase()} ${billion(Math.abs(need))} tỷ${rate} so với ${billion(base)} tỷ cuối ${year - 1}`;
+}
+
+export function planFormHtml({ year, plan, sources = [] }) {
+  return `<p class="bs-account-period">Nhập mức kế hoạch phải đạt đến cuối năm ${year}, đơn vị đồng. Số thực hiện lấy từ bảng cân đối.</p>
     ${PLAN_ITEMS.map((item) => {
       const value = plan?.targets?.[item.key] ? String(plan.targets[item.key]) : '';
-      return `<div class="field bs-plan-field"><label for="plan-${item.key}">${item.inputLabel || item.label}</label><input id="plan-${item.key}" inputmode="numeric" autocomplete="off" data-target="${item.key}" value="${groupDigits(value)}"><small>${amountHint(value)}</small></div>`;
+      const base = item.flow ? null : planBase(item, sources);
+      return `<div class="field bs-plan-field"><label for="plan-${item.key}">${item.inputLabel || item.label}</label><input id="plan-${item.key}" inputmode="numeric" autocomplete="off" data-target="${item.key}" value="${groupDigits(value)}"><small>${amountHint(value, base, Number(year))}</small></div>`;
     }).join('')}
-    <label class="bs-plan-show"><input type="checkbox" data-visible ${plan?.visible === false ? '' : 'checked'}> Hiện mục Kế hoạch năm ${year}</label>`;
+    <label class="bs-plan-show"><input type="checkbox" data-visible ${plan?.visible === false ? '' : 'checked'}> Hiện mục Chỉ tiêu kế hoạch năm ${year}</label>`;
 }
 
 export function planTargetsFrom(entries) {

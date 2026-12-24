@@ -12,7 +12,7 @@ import { escapeHtml, formatNumber, formatVND, compactParts } from '../../utils.j
 import { icon } from '../../icons.js';
 import { periodStepperHtml } from '../../components/ui.js';
 import { capitalUseHtml, mountCapitalUse } from '../../lib/capitalUse.js';
-import { planSectionHtml, planFormHtml, planTargetsFrom, groupDigits, amountHint } from '../../lib/annualPlan.js';
+import { PLAN_ITEMS, planBase, planSectionHtml, planFormHtml, planTargetsFrom, groupDigits, amountHint } from '../../lib/annualPlan.js';
 import { kvGet, kvSet } from '../../lib/kvCache.js';
 import { trailText } from '../../lib/activityLabels.js';
 
@@ -587,16 +587,22 @@ async function loadPlans() {
   if (changed && hasLoaded && latestContentEl && onThisPage()) draw(latestContentEl);
 }
 
-function editPlan(year, contentEl) {
+// Số cuối năm trước: cuối kỳ tháng 12, không có thì đầu kỳ tháng 01.
+const planSources = (yearMonth) => [previousDecemberReport(reports, yearMonth)?.figures?.end, yearOpeningReport(reports, yearMonth)?.figures?.start].filter(Boolean);
+
+function editPlan(yearMonth, contentEl) {
+  const year = yearMonth.slice(0, 4);
   const plan = plans.rows.get(year);
+  const sources = planSources(yearMonth);
+  const baseOf = (key) => { const item = PLAN_ITEMS.find((x) => x.key === key); return item.flow ? null : planBase(item, sources); };
   openModal({
-    title: `Kế hoạch năm ${year}`,
-    bodyHtml: planFormHtml({ year, plan }),
+    title: `Chỉ tiêu kế hoạch năm ${year}`,
+    bodyHtml: planFormHtml({ year, plan, sources }),
     footHtml: '<button class="btn btn-outline" data-cancel>Hủy</button><button class="btn btn-primary" data-save>Lưu kế hoạch</button>',
     onMount(sheet, close) {
       sheet.querySelectorAll('[data-target]').forEach((input) => input.addEventListener('input', () => {
         input.value = groupDigits(input.value);
-        input.parentElement.querySelector('small').textContent = amountHint(input.value);
+        input.parentElement.querySelector('small').textContent = amountHint(input.value, baseOf(input.dataset.target), Number(year));
       }));
       sheet.querySelector('[data-cancel]').addEventListener('click', close);
       sheet.querySelector('[data-save]').addEventListener('click', async (event) => {
@@ -680,7 +686,6 @@ function draw(contentEl) {
         ${stat('Tiền gửi tại TCTD', end.tctdDeposits, start.tctdDeposits, 'c-orange')}
         ${stat('Lợi nhuận lũy kế', end.profit, start.profit, 'c-pink', true)}
       </div>` : ''}</div>
-    ${planSectionHtml({ report, plan: plans.rows.get(report?.year_month.slice(0, 4)), ready: plans.ready, error: plans.error, superAdmin })}
     ${!report ? `<div class="card card-pad"><p>Chưa có bảng cân đối nào. Quản trị viên toàn quyền có thể nạp file .xls hoặc .xlsx của từng tháng.</p></div>` : `
     <div class="card card-pad bs-section bs-trend-section" id="bs-sec-trend"><h3 class="bs-sec-h">Biến động</h3>${trendChart(reports)}</div>
     ${profitSection(report)}
@@ -693,10 +698,11 @@ function draw(contentEl) {
         ${managementRow('Tổng nguồn vốn', 'liabilities', start, end, yearStart, { total: true })}`)}
       <p class="bs-balance-note">Chênh lệch Tài sản − Nguồn vốn cuối kỳ: <strong>${signed(end.assets - end.liabilities)}</strong></p></div>
     ${provisionComparison(report)}
-    ${ratiosHtml}`}</div></div>`;
+    ${ratiosHtml}
+    ${planSectionHtml({ report, sources: report ? planSources(report.year_month) : [], plan: plans.rows.get(report?.year_month.slice(0, 4)), ready: plans.ready, error: plans.error, superAdmin })}`}</div></div>`;
 
   mountCapitalUse(contentEl);
-  contentEl.querySelector('[data-plan-edit]')?.addEventListener('click', () => editPlan(report.year_month.slice(0, 4), contentEl));
+  contentEl.querySelector('[data-plan-edit]')?.addEventListener('click', () => editPlan(report.year_month, contentEl));
   contentEl.querySelectorAll('.bs-bar .period-step-btn').forEach((button) => button.addEventListener('click', () => {
     const target = reports[reports.findIndex((r) => r.year_month === selectedMonth) + Number(button.dataset.step)];
     if (!target) return;
