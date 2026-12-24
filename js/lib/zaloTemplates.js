@@ -26,7 +26,7 @@ export const ZALO_TEMPLATE_PARAMS = [
   ['SO_KHE_UOC', 'Số khế ước (chưa có thì lấy số hợp đồng)'],
   ['SO_DU', 'Dư nợ gốc, gửi chữ số thuần (VD 3000000): chọn ô loại số / tiền của Zalo, Zalo tự chấm nghìn và đã có chữ đ trong mẫu'],
   ['LAI_SUAT', 'Lãi suất đang tính, ghi theo tháng (lãi năm × 30 ÷ 365, làm tròn 2 số lẻ), VD 10.34%/năm ghi 0.85%/tháng; đổi lãi trong kỳ ghi cả các mức kèm ngày áp mức mới: 0.85% → 0.90%/tháng (từ 13/08/2026). Mẫu Báo lãi dùng ô 200 ký tự để ghi đủ; ô ngắn hơn thì hệ thống tự bỏ phần (từ …), rồi chỉ ghi mức đang tính'],
-  ['KY_TINH_LAI', 'VD 12/10/2026 – 07/12/2026 (56 ngày); đổi lãi hoặc quá hạn có thêm cách tính: … : 44 ngày × 10.34% + 12 ngày × 15.51%. Mẫu Báo lãi dùng ô 200 ký tự để ghi đủ cách tính; mẫu Gần đến hạn / Quá hạn ghi cách tính khi không quá 100 ký tự. Ô trong mẫu ngắn hơn thì Zalo báo quá dài và hệ thống tự rút gọn (bỏ cách tính, rồi năm 2 số, rồi chỉ số ngày) rồi gửi lại'],
+  ['KY_TINH_LAI', 'VD 12/10/2026 – 07/12/2026 (56 ngày); đổi lãi hoặc quá hạn có thêm cách tính: … : 44 ngày × 10.34% + 12 ngày × 15.51%. Mẫu Báo lãi dùng ô 200 ký tự để ghi đủ cách tính; mẫu Gần đến hạn / Quá hạn gửi sẵn dạng ngắn 12/10/26 – 07/12/26 (56 ngày), không kèm cách tính. Ô trong mẫu ngắn hơn thì Zalo báo quá dài và hệ thống tự rút gọn (bỏ cách tính, rồi năm 2 số, rồi chỉ số ngày) rồi gửi lại'],
   ['LAI_PHAI_TRA', 'Tổng lãi tạm tính đến ngày gửi (đã gồm lãi quá hạn nếu có), chỉ chữ số'],
   ['LAI_TRONG_HAN', 'Lãi trong hạn tạm tính đến ngày gửi, chỉ chữ số (chưa quá hạn thì bằng tổng lãi)'],
   ['LAI_QUA_HAN', 'Lãi quá hạn = 1,5 lần lãi trong hạn, tính từ ngày sau ngày đến hạn, chỉ chữ số (chưa quá hạn: 0)'],

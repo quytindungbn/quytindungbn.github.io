@@ -91,14 +91,14 @@ test('gửi tự động: ghi chú đã tích → mẫu Gần đến hạn "báo
   assert.deepEqual(calls[0].data, {
     TEN_KHACH_HANG: 'Nguyễn Văn A', SO_DU: '36000000', GOC_PHAI_TRA: '2000000', LAI_PHAI_TRA: String(interest), SO_TIEN_CHUYEN_KHOAN: String(2e6 + interest),
     NGAY_KE_HOACH: '09/12/2026', NOI_DUNG_CHUYEN_KHOAN: 'TRA GOC VA LAI HDTD 465 26 NGUYEN VAN A', NGAY_DAO_HAN: '09/12/2026',
-    SO_HDTD: '465/26', SO_KHE_UOC: '465/26', LAI_SUAT: '0.90%/tháng', KY_TINH_LAI: '09/11/2026 – 09/12/2026 (30 ngày)',
+    SO_HDTD: '465/26', SO_KHE_UOC: '465/26', LAI_SUAT: '0.90%/tháng', KY_TINH_LAI: '09/11/26 – 09/12/26 (30 ngày)',
     LAI_TRONG_HAN: String(interest), LAI_QUA_HAN: '0', SO_NGAY: '0 ngày',
   });
   assert.deepEqual(log.map((r) => [r.status, r.kind, r.template_id]), [['success', 'gan_den_han', 'T_GAN']]);
   const card = zaloMessageCard('gan_den_han', log[0].template_data);
   assert.deepEqual(card.rows.map((r) => [r.label, r.value]), [
     ['Ngày đến hạn', '09/12/2026'], ['Thời gian còn lại', '0 ngày'], ['Số dư nợ gốc', '36.000.000 đ'], ['Gốc phải trả', '2.000.000 đ'],
-    ['Kỳ tính lãi', '09/11/2026 – 09/12/2026 (30 ngày)'], ['Số tiền lãi', '324.000 đ'], ['Tổng cần thanh toán', '2.324.000 đ'],
+    ['Kỳ tính lãi', '09/11/26 – 09/12/26 (30 ngày)'], ['Số tiền lãi', '324.000 đ'], ['Tổng cần thanh toán', '2.324.000 đ'],
   ], 'Lịch sử OA xem lại đúng nội dung tin');
 });
 
@@ -255,7 +255,7 @@ test('gửi tay chỉnh ngày tính lãi sang 12/12 khi hôm nay 09/12: ngày đ
     [manual.calls[0].data.GOC_PHAI_TRA, manual.calls[0].data.LAI_PHAI_TRA, manual.calls[0].data.SO_TIEN_CHUYEN_KHOAN, manual.calls[0].data.NGAY_DAO_HAN, manual.calls[0].data.NGAY_KE_HOACH, manual.calls[0].data.SO_NGAY, manual.calls[0].data.NOI_DUNG_CHUYEN_KHOAN],
     ['2000000', String(interest), String(2e6 + interest), '12/12/2026', '12/12/2026', '3 ngày', 'TRA GOC VA LAI HDTD 465 26 NGUYEN VAN A'],
   );
-  assert.equal(manual.calls[0].data.KY_TINH_LAI, '09/11/2026 – 12/12/2026 (33 ngày)');
+  assert.equal(manual.calls[0].data.KY_TINH_LAI, '09/11/26 – 12/12/26 (33 ngày)');
   const month = await manualRun(t, { asOf: '2027-01-09' }); // chỉnh sang một tháng sau: còn 31 ngày
   assert.deepEqual([month.calls[0].data.NGAY_DAO_HAN, month.calls[0].data.SO_NGAY, month.calls[0].data.GOC_PHAI_TRA], ['09/01/2027', '31 ngày', '2000000']);
 });
@@ -268,7 +268,7 @@ test('gửi tay lúc 6h43 sáng giờ Việt Nam ngày 10/12 (máy chủ UTC cò
   assert.equal(early.res.body.ok, true, JSON.stringify(early.res.body));
   const interest = hand(36e6, 31, 10.95); // 09/11 → 10/12 = 31 ngày (trước khi sửa tính đến 09/12 = 30 ngày)
   assert.equal(early.calls[0].templateId, 'T_GAN');
-  assert.deepEqual(DATA_KEYS(early.calls[0].data), ['2000000', String(interest), String(2e6 + interest), '10/12/2026', '10/12/2026', '0 ngày', '09/11/2026 – 10/12/2026 (31 ngày)']);
+  assert.deepEqual(DATA_KEYS(early.calls[0].data), ['2000000', String(interest), String(2e6 + interest), '10/12/2026', '10/12/2026', '0 ngày', '09/11/26 – 10/12/26 (31 ngày)']);
   const morning = await manualRun(t, { now: '2026-12-10T01:00:00Z' }); // 8h sáng giờ Việt Nam cùng ngày 10/12
   assert.deepEqual(early.calls[0].data, morning.calls[0].data);
   // ranh giới: 6h59 sáng (23:59 UTC) vẫn là ngày 10/12; 0h00 giờ Việt Nam (17:00 UTC hôm trước) là ngày mới

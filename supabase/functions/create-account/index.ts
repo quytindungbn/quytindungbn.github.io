@@ -377,7 +377,9 @@ function zaloExtraData(input: {
     SO_HDTD: zaloContractNumber(input.code, input.agreementCode, max),
     SO_KHE_UOC: zaloText(input.agreementCode) || zaloText(input.code),
     LAI_SUAT: zaloRateText(input.parts.segments, input.rateNow, input.paidUntilIso),
-    KY_TINH_LAI: zaloPeriodText(input.paidUntilIso, input.asOfIso, input.parts.segments, input.due ? ZALO_PERIOD_MAX : ZALO_PERIOD_MAX_INTEREST),
+    // Ô của mẫu đến hạn / quá hạn chỉ chứa khoảng 30 ký tự: gửi sẵn dạng ngắn để Zalo khỏi từ chối.
+    KY_TINH_LAI: input.due ? zaloFitValue('KY_TINH_LAI', zaloPeriodText(input.paidUntilIso, input.asOfIso, input.parts.segments), 2)
+      : zaloPeriodText(input.paidUntilIso, input.asOfIso, input.parts.segments, ZALO_PERIOD_MAX_INTEREST),
     LAI_TRONG_HAN: String(Math.round(input.parts.inTermInterest)),
     LAI_QUA_HAN: String(Math.round(input.parts.overdueInterest)),
   };

@@ -4644,6 +4644,13 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Dòng ngày, nút lọc trạng thái và ô "Thành công 30 ngày" trong Quản lý OA đếm mỗi người nhận một lượt, khớp cách Zalo đếm tin. "Lần gửi" vẫn đếm theo lần. Chỉ sửa web.
 
+### 10.215 Mẫu Gần đến hạn / Quá hạn gửi sẵn Kỳ tính lãi dạng ngắn (1.0.129)
+
+- Ngày 23/12/2026 Zalo báo 6 lỗi -1121 "Dữ liệu tham số vượt quá giới hạn ký tự", trùng với 6 tin Gần đến hạn: ô Kỳ tính lãi của mẫu chỉ chứa khoảng 30 ký tự, app gửi năm 4 số (33 ký tự) bị từ chối rồi mới gửi lại năm 2 số.
+- Nay hai mẫu này gửi ngay `12/10/26 – 07/12/26 (56 ngày)`, không kèm cách tính: đúng nội dung khách vẫn nhận trước đây. Mẫu Báo lãi giữ nguyên (đủ năm và cách tính).
+- Nếu sau này nới ô trên mẫu Zalo và muốn hiện đủ: sửa dòng `KY_TINH_LAI` trong `zaloExtraData` (3 bản zalo-core).
+- Phải deploy lại `create-account` và `send-due-reminders`.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
