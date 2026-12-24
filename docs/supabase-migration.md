@@ -4651,6 +4651,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Nếu sau này nới ô trên mẫu Zalo và muốn hiện đủ: sửa dòng `KY_TINH_LAI` trong `zaloExtraData` (3 bản zalo-core).
 - Phải deploy lại `create-account` và `send-due-reminders`.
 
+### 10.216 Giấy báo: "Tổng lãi tạm tính" khi có hai dòng lãi (1.0.130)
+
+- Giấy có cả "Lãi trong hạn" và "Lãi quá hạn" thì dòng cộng ghi "Tổng lãi tạm tính đến ngày …"; chỉ một mức lãi thì vẫn ghi "Lãi tạm tính đến ngày …". Áp dụng cho bản in, Word và PDF. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

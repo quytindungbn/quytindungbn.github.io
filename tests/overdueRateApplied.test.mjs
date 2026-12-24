@@ -185,7 +185,7 @@ test('giấy báo in và cổng khách: lãi quá hạn đã áp ghi "lãi suấ
   const bdOn = S.contractInterestBreakdown(ticked, DEC9);
   const hidden = txt(buildNoticeHtml({ ...base, contract: ticked, interest: bdOn.interest, breakdown: bdOn }));
   assert.ok(hidden.includes(`Lãi quá hạn (901 ngày, tính lãi suất trong hạn) ${formatVND(FLAT)}`));
-  assert.ok(hidden.includes(`Lãi tạm tính đến ngày 09/12/2026 ${formatVND(IN_TERM + FLAT)}`));
+  assert.ok(hidden.includes(`Tổng lãi tạm tính đến ngày 09/12/2026 ${formatVND(IN_TERM + FLAT)}`));
   const portal = readFileSync(new URL('../js/views/contractDetail.js', import.meta.url), 'utf8');
   assert.match(portal, /hasWaivedLine\(breakdown\) \? 'tính lãi suất trong hạn' : breakdown\.lateApplied \? 'đã áp lãi suất quá hạn' : '150% lãi suất'/);
 });

@@ -119,7 +119,8 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
     const basis = breakdown.waived ? 'tính lãi suất trong hạn' : breakdown.lateApplied ? 'lãi suất quá hạn' : '150% lãi suất trong hạn';
     lines.push({ label: `Lãi quá hạn (${breakdown.overdueDays} ngày, ${basis})`, value: formatVND(breakdown.overdueInterest) });
   }
-  lines.push({ label: `Lãi tạm tính đến ngày ${date}`, value: formatVND(accrued), total: type !== 'due' });
+  const summed = hasOverdueLine(breakdown) && breakdown.inTermInterest > 0;
+  lines.push({ label: `${summed ? 'Tổng lãi' : 'Lãi'} tạm tính đến ngày ${date}`, value: formatVND(accrued), total: type !== 'due' });
   if (type === 'due') lines.push({ label: 'Tổng gốc và lãi tạm tính', value: formatVND(amount), total: true });
   const run = (t, b = false) => ({ t, b });
   // Lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm.
