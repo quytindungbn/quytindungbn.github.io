@@ -128,6 +128,8 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
   // Giấy đến hạn: mục II rồi tới các dòng lãi. Giấy báo lãi: các dòng lãi rồi mới tới tổng, ngay trên "Bằng chữ".
   lines.push(...(due ? [sum, ...parts] : [...parts, sum]));
   if (due) lines.push({ kind: 'total', no: '', label: 'Tổng gốc và lãi tạm tính', value: formatVND(amount) });
+  // Chỉ có một dòng lãi: số tiền đi liền sau nội dung; nhiều dòng thì căn phải.
+  if (lines.length === 1) Object.assign(lines[0], { label: `${lines[0].label}:`, inline: true });
   const run = (t, b = false) => ({ t, b });
   // Lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm.
   const overdue = isOverdueNotice(type, contract.dueDate, asOf);
@@ -207,7 +209,7 @@ export function buildNoticeHtml({ logoUrl = '', ...data }) {
     <div><span>${label}</span><strong>${h(value)}</strong></div>`).join('');
   const amountRows = `
     <section class="statement${data.type === 'due' ? '' : ' single'}">${m.lines.map((l) => `
-      <div class="line ${l.kind}"><b>${l.no || ''}</b><span>${h(l.label)}</span><strong>${h(l.value)}</strong></div>`).join('')}
+      <div class="line ${l.kind}${l.inline ? ' inline' : ''}"><b>${l.no || ''}</b><span>${h(l.label)}</span><strong>${h(l.value)}</strong></div>`).join('')}
       <div class="line words"><strong>Bằng chữ: <em>${h(m.words)}</em></strong></div>
     </section>`;
   const body = m.paragraphs.map((runs) => `
@@ -248,6 +250,7 @@ export function buildNoticeHtml({ logoUrl = '', ...data }) {
       .line.total{grid-template-columns:minmax(0,1fr) auto;border-top:1pt solid var(--ink);margin-top:1.6mm;padding-top:1.8mm;font-weight:700;font-size:11.5pt}.line.total b{display:none}.line.total strong{font-size:14pt}
       .single .line.sub{grid-template-columns:minmax(0,1fr) auto}.single .line.sub b{display:none}
       .single .line.total:first-child{border-top:0;margin-top:0;padding-top:0}
+      .single .line.total.inline{display:flex;align-items:baseline;gap:3mm}
       .line.words{display:block;margin-top:1mm;font-size:10.8pt}.line.words strong{text-align:left;white-space:normal}.line.words em{font-weight:400}
       .sign{display:grid;grid-template-columns:1fr 1fr;margin-top:4mm;text-align:center;break-inside:avoid}
       .sign strong{display:block;font:700 10.5pt ${SERIF};letter-spacing:.1em;text-transform:uppercase}.sign small{display:block;font-style:italic;font-size:10pt;margin-top:.6mm}

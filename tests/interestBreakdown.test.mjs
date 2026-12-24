@@ -183,6 +183,7 @@ test('giấy báo in: hợp đồng quá hạn thêm dòng lãi trong hạn và 
     assert.match(html, /Lãi trong hạn 1\.528\.000 ₫/, type);
     assert.match(html, /Lãi quá hạn \(19 ngày, 150% lãi suất trong hạn\) 188\.000 ₫/, type);
     assert.match(html, /Tổng lãi tạm tính đến ngày 09\/12\/2026 1\.716\.000 ₫/, type);
+    assert.doesNotMatch(html, /class="line [a-z]+ inline"/, 'nhiều dòng lãi: căn phải hết');
     if (type === 'interest') assert.match(html, /Lãi trong hạn 1\.528\.000 ₫.*Lãi quá hạn .*188\.000 ₫.*Tổng lãi tạm tính .*1\.716\.000 ₫.*Bằng chữ/s, 'giấy báo lãi: dòng tổng nằm ngay trên Bằng chữ');
     else assert.match(html, /Tổng lãi tạm tính .*1\.716\.000 ₫.*Lãi trong hạn 1\.528\.000 ₫/s, 'giấy đến hạn: các dòng lãi nằm dưới mục II');
     assert.doesNotMatch(noticeText(buildNoticeHtml({ ...base, type })), /Lãi quá hạn \(/, 'không có phân tích thì giữ nguyên');

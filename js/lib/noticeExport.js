@@ -141,6 +141,7 @@ export function noticeDocx(m, { logo = null, qr = null, qrMm = 23 } = {}) {
       return (m.type === 'due' ? cell(amounts[0], para('')) + cell(amounts[1], label) : cell(amounts[0] + amounts[1], label, { span: 2 })) + cell(amounts[2], value(10.5, false));
     }
     if (main) return cell(amounts[0], para(run(l.no, { b: true, size: 11.5 })), { pad: 40 }) + cell(amounts[1], para(run(l.label, { b: true, size: 11.5 })), { pad: 40 }) + cell(amounts[2], value(11.5, true), { pad: 40 });
+    if (l.inline) return cell(TEXT_W, para(run(`${l.label}  `, { b: true, size: 11.5 }) + run(l.value, { b: true, size: 14 })), { span: 3, pad: 90 });
     const top = m.lines.length > 1 ? 'single' : undefined;
     return cell(amounts[0] + amounts[1], para(run(l.label, { b: true, size: 11.5 })), { top, span: 2, pad: 90 }) + cell(amounts[2], value(14, true), { top, pad: 90 });
   };

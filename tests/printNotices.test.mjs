@@ -40,6 +40,8 @@ test('hai mẫu in dùng đúng hợp đồng, địa chỉ và khoản phải t
     assert.match(html, /<section class="statement[^"]*">[\s\S]*<div class="line words"><strong>Bằng chữ:[\s\S]*<\/section>/);
     assert.doesNotMatch(html, /nếu phát hành/);
   }
+  assert.match(interest, /<div class="line total inline">[^\n]*<span>Lãi tạm tính đến ngày 12\/10\/2026:<\/span><strong>918\.000 ₫/, 'một dòng lãi: số tiền đi liền sau nội dung');
+  assert.doesNotMatch(due, /class="line [a-z]+ inline"/, 'giấy đến hạn nhiều dòng: căn phải');
   assert.match(interest, /Lãi tạm tính đến ngày 12\/10\/2026/);
   assert.match(interest, /918\.000 ₫/);
   assert.match(interest, /Bằng chữ: <em>Chín trăm mười tám nghìn đồng chẵn\.<\/em>/);

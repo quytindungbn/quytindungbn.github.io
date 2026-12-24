@@ -4665,6 +4665,11 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Giấy báo lãi: "Lãi trong hạn", "Lãi quá hạn" (không thụt lề), một dòng kẻ, rồi "Tổng lãi tạm tính" ngay trên "Bằng chữ". Giấy đến hạn / quá hạn giữ nguyên mẫu 10.217. Chỉ sửa web.
 
+### 10.219 Giấy báo lãi một dòng: số tiền đi liền sau nội dung (1.0.133)
+
+- Chỉ có một dòng lãi: "Lãi tạm tính đến ngày …:" rồi tới số tiền ngay sau, căn trái (bản in, PDF, Word).
+- Nhiều dòng (có lãi quá hạn) và giấy đến hạn: số tiền căn phải như cũ. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
