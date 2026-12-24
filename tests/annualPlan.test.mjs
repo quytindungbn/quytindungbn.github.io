@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planProgress, percentText, planSectionHtml, planFormHtml, planTargetsFrom, groupDigits, amountHint } from '../js/lib/annualPlan.js';
+import { planProgress, percentText, billion, planSectionHtml, planFormHtml, planTargetsFrom, groupDigits, amountHint } from '../js/lib/annualPlan.js';
 
 const end = { assets: 236.4e9, grossLoans: 55e9, customerDeposits: 205.7e9, equityParts: { charterCapital: 6.35e9 }, profit: 3.12e9 };
 const lastYear = { assets: 220e9, grossLoans: 50e9, customerDeposits: 180e9, equityParts: { charterCapital: 6e9 }, profit: 2.9e9 };
@@ -56,14 +56,14 @@ test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quy
   assert.match(text(viewer), /Chỉ tiêu kế hoạch năm 2026/);
   assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · mức tăng so với cuối năm 2025/);
   assert.match(text(viewer), /1\/5 chỉ tiêu đã đạt/);
-  assert.match(text(viewer), /▲ 5,00 \/ 10,00 tỷ \(20,0%\)/, 'tam giác, số tăng / kế hoạch tăng, % của kế hoạch tăng');
+  assert.match(text(viewer), /▲ 5 \/ 10 tỷ \(20,0%\)/, 'tam giác, số tăng / kế hoạch tăng, % của kế hoạch tăng');
   assert.match(viewer, /bs-plan-arrow up" role="img" aria-label="Tăng">▲/);
   assert.doesNotMatch(text(viewer), /Tăng \d/, 'không còn chữ Tăng trước số');
   const down = html({ report: { ...report, figures: { end: { ...end, assets: 215e9 } } } });
   assert.match(down, /bs-plan-arrow down" role="img" aria-label="Giảm">▼/);
-  assert.match(text(down), /▼ 5,00 \/ 25,00 tỷ \(11,4%\)/);
+  assert.match(text(down), /▼ 5 \/ 25 tỷ \(11,4%\)/);
   assert.match(text(viewer), /3,12 \/ 3,30 tỷ lũy kế|3,12 \/ 3,30 tỷ /, 'lợi nhuận giữ nguyên, không có % tăng');
-  assert.match(text(viewer), /50,0 → 55,0 · KH 60,0 tỷ/);
+  assert.match(text(viewer), /50 → 55 · KH 60 tỷ/);
   assert.match(text(viewer), /Đạt · vượt 5,70 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);
   assert.match(html({ superAdmin: true }), /data-plan-edit/);
@@ -73,6 +73,10 @@ test('% trong ngoặc là của kế hoạch tăng: 40,16 → 45 tỷ là 12,1%,
   const out = text(planSectionHtml({ report: { ...report, figures: { end: { grossLoans: 45.77e9 } } }, sources: [{ grossLoans: 40.16e9 }], plan: { ...plan, targets: { grossLoans: 45e9 } }, ready: true, superAdmin: false }));
   assert.match(out, /▲ 5,61 \/ 4,84 tỷ \(12,1%\)/);
   assert.doesNotMatch(out, /\(14,0%\)/);
+});
+
+test('số tròn bỏ ",0", số lẻ giữ nguyên', () => {
+  assert.deepEqual([45e9, 40.2e9, 6e9, 6.5e9, 100e9, 205.7e9].map(billion), ['45', '40,2', '6', '6,50', '100', '205,7']);
 });
 
 test('ẩn, chưa nhập hoặc chưa chạy SQL: người xem không thấy gì, toàn quyền thấy dòng nhắc', () => {
@@ -87,9 +91,9 @@ test('ẩn, chưa nhập hoặc chưa chạy SQL: người xem không thấy gì
 
 test('ô nhập: chấm hàng nghìn, đổi ra tỷ kèm mức tăng, nút tích hiện / ẩn', () => {
   assert.equal(groupDigits('0245000000000đ'), '245.000.000.000');
-  assert.equal(amountHint('60.000.000.000', 50e9, 2026), '= 60,0 tỷ · tăng 10,0 tỷ (20,0%) so với 50,0 tỷ cuối 2025');
+  assert.equal(amountHint('60.000.000.000', 50e9, 2026), '= 60 tỷ · tăng 10 tỷ (20,0%) so với 50 tỷ cuối 2025');
   assert.equal(amountHint('3.300.000.000'), '= 3,30 tỷ');
-  assert.equal(amountHint('', 50e9, 2026), 'Cuối năm 2025: 50,0 tỷ');
+  assert.equal(amountHint('', 50e9, 2026), 'Cuối năm 2025: 50 tỷ');
   assert.equal(amountHint(''), '');
   assert.deepEqual(planTargetsFrom([['assets', '245.000.000.000'], ['profit', ''], ['grossLoans', '0']]), { assets: 245e9 });
   assert.match(planFormHtml({ year: '2026', plan }), /data-visible checked/);

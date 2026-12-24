@@ -4749,6 +4749,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - "40,2 → 45,8 · KH 45,0 tỷ", không xuống hàng. Chỉ sửa web.
 
+### 10.226 Chỉ tiêu kế hoạch: số tròn bỏ ",0" (1.0.140)
+
+- "45,0 tỷ" → "45 tỷ", "5,00" → "5"; số lẻ giữ nguyên. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

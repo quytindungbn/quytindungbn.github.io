@@ -37,7 +37,9 @@ export function planProgress(targets, end, sources = []) {
 }
 
 const vi = (n, d) => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
-export const billion = (v) => vi(v / 1e9, Math.abs(v) < 1e10 ? 2 : 1);
+// Số tròn thì bỏ ",0" / ",00": 45,0 → 45.
+const round = (n, d) => vi(n, d).replace(/,0+$/, '');
+export const billion = (v) => round(v / 1e9, Math.abs(v) < 1e10 ? 2 : 1);
 const gapAmount = (v) => (Math.abs(v) < 1e7 ? `${vi(Math.abs(v) / 1e6, 0)} triệu` : `${billion(Math.abs(v))} tỷ`);
 // Chưa đạt thì tối đa 99,9%, để 99,96% không hiện thành 100%.
 export const percentText = (item) => `${vi(!item.reached && item.pct >= 99.95 ? 99.9 : item.pct, 1)}%`;
@@ -46,7 +48,7 @@ const RADIUS = 46;
 const LENGTH = 2 * Math.PI * RADIUS;
 const CHECK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const exact = (v) => vi(Math.abs(v) / 1e9, 2);
+const exact = (v) => round(Math.abs(v) / 1e9, 2);
 const verb = (v) => (v < 0 ? 'Giảm' : 'Tăng');
 // Tam giác xanh / đỏ thay chữ Tăng / Giảm.
 const arrow = (v) => (Math.abs(v) < 5e6 ? '' : `<i class="bs-plan-arrow ${v < 0 ? 'down' : 'up'}" role="img" aria-label="${verb(v)}">${v < 0 ? '▼' : '▲'}</i>`);
