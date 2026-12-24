@@ -58,7 +58,7 @@ function barsHtml(item, year) {
   const change = item.flow || item.done === null || !arrow(item.done) ? '' : ` ${arrow(item.done)}${exact(item.done)}`;
   // Sau chữ "Kế hoạch": (% tăng: số tiền tăng) so với cuối năm trước.
   const ask = item.flow || item.need === null || !(item.base > 0) ? ''
-    : ` <small>(${round((item.need / item.base) * 100, 1)}%: ${item.need < 0 ? '-' : ''}${exact(item.need)})</small>`;
+    : ` <small>(${round((item.need / item.base) * 100, 1)}%: ${item.need < 0 ? '-' : ''}${exact(item.need)} tỷ)</small>`;
   const rows = [
     !item.flow && item.base !== null && { tone: 'base', label: `Cuối ${year - 1}`, value: item.base },
     { tone: item.pct === null ? 'now' : item.reached ? 'ok' : 'miss', label: `Hiện tại${change}`, value: item.actual },
@@ -66,7 +66,10 @@ function barsHtml(item, year) {
   ].filter(Boolean);
   const top = Math.max(...rows.map((row) => row.value ?? 0));
   const width = (v) => (v > 0 ? ((v / top) * 100).toFixed(1) : 0);
-  return `<div class="bs-plan-bars">${rows.map((row) => `<div><p><span>${row.label}</span><b>${row.value === null ? '—' : `${billion(row.value)} tỷ`}</b></p><em class="${row.tone}" style="width:${width(row.value)}%"></em></div>`).join('')}</div>`;
+  const value = (row) => (row.value === null ? '—' : `${billion(row.value)} tỷ`);
+  // --n: số ký tự của hàng, để hàng dài tự thu chữ cho vừa một dòng.
+  const chars = (row) => row.label.replace(/<[^>]+>/g, '').length + value(row).length;
+  return `<div class="bs-plan-bars">${rows.map((row) => `<div><p style="--n:${chars(row)}"><span>${row.label}</span><b>${value(row)}</b></p><em class="${row.tone}" style="width:${width(row.value)}%"></em></div>`).join('')}</div>`;
 }
 
 function statusHtml(item, year) {

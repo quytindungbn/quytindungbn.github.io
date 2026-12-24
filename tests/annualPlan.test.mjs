@@ -56,7 +56,7 @@ test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quy
   assert.match(text(viewer), /Chỉ tiêu kế hoạch năm 2026/);
   assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · mức tăng so với cuối năm 2025/);
   assert.match(text(viewer), /1\/5 chỉ tiêu đã đạt/);
-  assert.match(text(viewer), /Cuối 2025 50 tỷ Hiện tại ▲ 5 55 tỷ Kế hoạch \(20%: 10\) 60 tỷ Còn thiếu 5 tỷ/, 'ba số có tên rồi tới kết quả');
+  assert.match(text(viewer), /Cuối 2025 50 tỷ Hiện tại ▲ 5 55 tỷ Kế hoạch \(20%: 10 tỷ\) 60 tỷ Còn thiếu 5 tỷ/, 'ba số có tên rồi tới kết quả');
   assert.match(viewer, /bs-plan-arrow up" role="img" aria-label="Tăng">▲/);
   assert.match(text(viewer), /Đạt · vượt 5,7 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);
@@ -80,10 +80,10 @@ test('ba thanh: số lớn nhất dài 100%, chưa đạt thanh đỏ, đạt th
   assert.doesNotMatch(text(loans), /%\)/, 'mẫu ba thanh không ghi % trong ngoặc');
 });
 
-test('sau chữ Kế hoạch là (% tăng: số tiền tăng): 40,16 → 45 tỷ là (12,1%: 4,84)', () => {
+test('sau chữ Kế hoạch là (% tăng: số tiền tăng): 40,16 → 45 tỷ là (12,1%: 4,84 tỷ)', () => {
   const out = text(planSectionHtml({ report: { ...report, figures: { end: { grossLoans: 45.77e9 } } }, sources: [{ grossLoans: 40.16e9 }], plan: { ...plan, targets: { grossLoans: 45e9 } }, ready: true, superAdmin: false }));
-  assert.match(out, /Cuối 2025 40,2 tỷ Hiện tại ▲ 5,61 45,8 tỷ Kế hoạch \(12,1%: 4,84\) 45 tỷ Đạt · vượt 0,77 tỷ/);
-  assert.match(text(html({ plan: { ...plan, targets: { assets: 209e9 } } })), /Kế hoạch \(-5%: -11\) 209 tỷ/, 'kế hoạch giảm thì ghi dấu trừ');
+  assert.match(out, /Cuối 2025 40,2 tỷ Hiện tại ▲ 5,61 45,8 tỷ Kế hoạch \(12,1%: 4,84 tỷ\) 45 tỷ Đạt · vượt 0,77 tỷ/);
+  assert.match(text(html({ plan: { ...plan, targets: { assets: 209e9 } } })), /Kế hoạch \(-5%: -11 tỷ\) 209 tỷ/, 'kế hoạch giảm thì ghi dấu trừ');
 });
 
 test('lợi nhuận lũy kế chỉ có hiện tại và kế hoạch; chưa nhập kế hoạch thì không có thanh kế hoạch', () => {

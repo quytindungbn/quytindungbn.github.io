@@ -4756,7 +4756,7 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 ### 10.227 Chỉ tiêu kế hoạch: ba thanh so sánh (1.0.141)
 
 - Dưới vòng tròn là ba thanh: "Cuối <năm trước>", "Hiện tại" (kèm ▲/▼ số tăng giảm), "Kế hoạch"; rồi ô "Còn thiếu …" (đỏ) hoặc "Đạt · vượt …" (xanh).
-- Sau chữ "Kế hoạch" ghi (% tăng: số tiền tăng) so với cuối năm trước, ví dụ "Kế hoạch (12%: 4,84)".
+- Sau chữ "Kế hoạch" ghi (% tăng: số tiền tăng) so với cuối năm trước, ví dụ "Kế hoạch (12%: 4,84 tỷ)".
 - Thay cho dòng "tăng / kế hoạch tăng (%)" của các mục trên. Lợi nhuận lũy kế không có thanh cuối năm. Chỉ sửa web.
 
 ---
