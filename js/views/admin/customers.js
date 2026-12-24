@@ -592,7 +592,8 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
     button.addEventListener('click', () => {
       const type = button.dataset.notice;
       close();
-      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: contract.interestRate, breakdown: S.contractInterestBreakdown(contract) });
+      const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: contract.interestRate, breakdown: S.contractInterestBreakdown(contract),
+        onExport: (kind) => S.logUiAction('print-notice', `Tải ${kind} ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}** (khách hàng "**${customer.name}**")`) });
       if (!opened) toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.', 'error');
       else S.logUiAction('print-notice', `In ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
     });

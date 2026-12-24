@@ -4580,6 +4580,15 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Số dưới 0,01 tỷ ghi bằng triệu, tỷ lệ dưới 0,05% ghi "<0,1%".
 - Chỉ thay đổi web; số TK 36 đã được lưu từ trước nên không cần nạp lại file.
 
+### 10.202 Giấy báo gọn một trang, tải PDF và Word (1.0.115)
+
+- Yêu cầu: giấy báo nợ quá hạn in trong một trang và xuất được Word hoặc PDF đúng mẫu đang in. Trước đó bản in cao khoảng 316mm nên mã QR rơi sang trang 2.
+- `js/lib/printNotices.js`: thu khoảng cách, chừa ô ký 26mm, giữ cỡ chữ. Khi in, chiều cao tối đa `NOTICE_MAX_MM = 272` để vừa cả A4 và Letter; tên hoặc địa chỉ quá dài thì `fitOnePage` thu nhỏ đúng phần cần thiết. Chữ và số của giấy báo gom vào `noticeModel`, dùng chung cho bản in và bản Word.
+- `js/lib/noticeExport.js` (mới): **Tải PDF** vẽ lại đúng trang đang hiển thị thành một trang A4 200 DPI (chữ là ảnh, không bôi chọn được). **Tải Word** tạo file `.docx` sửa được, phông Times New Roman nên ngắt dòng có thể khác bản in đôi chút.
+- Điện thoại mở bảng Chia sẻ nếu trình duyệt nhận loại file, còn lại tải xuống. Mỗi lần tải ghi vào nhật ký thao tác.
+- Chỉ sửa web, không cần chạy SQL hay deploy Edge Function.
+- Đã kiểm trong Chromium với phông thay thế và mở file Word bằng LibreOffice; chưa thử trên điện thoại, máy in thật và Microsoft Word.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

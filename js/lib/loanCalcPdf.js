@@ -31,13 +31,13 @@ export function planPages(rowCount) {
 
 const hexUtf16 = (s) => `<FEFF${[...String(s)].map((c) => c.codePointAt(0).toString(16).padStart(4, '0')).join('')}>`;
 
-export function buildPdf(pages, { title = '' } = {}) {
+export function buildPdf(pages, { title = '', size = [841.89, 595.28] } = {}) {
   const enc = new TextEncoder();
   const chunks = [], offsets = [];
   let offset = 0;
   const push = (d) => { const b = typeof d === 'string' ? enc.encode(d) : d; chunks.push(b); offset += b.length; };
   const begin = (n) => { offsets[n] = offset; push(`${n} 0 obj\n`); };
-  const wPt = 841.89, hPt = 595.28;
+  const [wPt, hPt] = size;
   const total = 3 + pages.length * 3;
   push('%PDF-1.4\n%âãÏÓ\n');
   begin(1); push('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
