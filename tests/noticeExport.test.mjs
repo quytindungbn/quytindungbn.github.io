@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { noticeModel, buildNoticeHtml, fitOnePage, NOTICE_MAX_MM } from '../js/lib/printNotices.js';
 import { noticeDocx, noticeFileName } from '../js/lib/noticeExport.js';
 
@@ -90,4 +91,10 @@ test('lời văn giấy báo không lặp "ông/bà" và không viết hoa giữ
     assert.ok(!text.includes('Ông/Bà'), `${type}: còn chữ viết hoa`);
     assert.equal(text.match(/ông\/bà/g).length, most, type);
   }
+});
+
+test('mở giấy báo chỉ xem trước, không tự bật hộp thoại in', () => {
+  const source = readFileSync(new URL('../js/lib/printNotices.js', import.meta.url), 'utf8');
+  assert.ok(!/page\.print\(\)/.test(source));
+  assert.ok(source.includes("addEventListener('beforeprint'"));
 });

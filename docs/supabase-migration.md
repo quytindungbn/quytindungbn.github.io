@@ -4605,6 +4605,11 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Chủ quỹ đã duyệt. Trong thân giấy, "ông/bà" viết thường và chỉ còn một đến hai lần; dòng "Kính gửi: Ông/Bà" giữ nguyên.
 - Giấy quá hạn: "khoản vay tiếp tục chịu lãi suất quá hạn và các khoản phí phạt phát sinh"; có tài sản thì thêm biện pháp xử lý tài sản bảo đảm. Giấy chưa quá hạn vẫn dùng "phải chịu". Chỉ sửa web.
 
+### 10.206 Giấy báo mở bản xem trước, không tự in (1.0.120)
+
+- Chọn mục in giấy báo chỉ mở cửa sổ xem trước; hộp thoại in chỉ hiện khi bấm "In giấy báo" (hoặc Ctrl+P). Thu vừa một trang chạy lại ngay trước khi in.
+- Nhật ký thao tác ghi "In …" khi bấm nút in, "Tải PDF/Word …" khi tải; mở xem trước thì không ghi. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

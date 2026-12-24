@@ -300,7 +300,10 @@ export function printNotice(data) {
   page.document.close();
   bindPrintPage(page);
   bindNoticeExport(page, noticeModel(data), data.onExport);
+  // Chỉ mở bản xem trước; in khi người dùng bấm nút trong cửa sổ.
+  page.document.querySelector('.toolbar button[data-act="print"]')?.addEventListener('click', () => data.onPrint?.());
+  page.addEventListener('beforeprint', () => fitOnePage(page.document));
   page.focus();
-  whenFontsReady(page).then(() => { try { fitOnePage(page.document); page.print(); } catch {  } });
+  whenFontsReady(page).then(() => { try { fitOnePage(page.document); } catch {  } });
   return true;
 }

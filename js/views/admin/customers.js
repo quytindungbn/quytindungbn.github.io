@@ -592,10 +592,10 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
     button.addEventListener('click', () => {
       const type = button.dataset.notice;
       close();
+      const logNotice = (action) => S.logUiAction('print-notice', `${action} ${noticeName(type, contract.dueDate)} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
       const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: contract.interestRate, breakdown: S.contractInterestBreakdown(contract),
-        onExport: (kind) => S.logUiAction('print-notice', `Tải ${kind} ${noticeName(type, contract.dueDate)} cho hợp đồng **${contract.code}** (khách hàng "**${customer.name}**")`) });
+        onPrint: () => logNotice('In'), onExport: (kind) => logNotice(`Tải ${kind}`) });
       if (!opened) toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.', 'error');
-      else S.logUiAction('print-notice', `In ${noticeName(type, contract.dueDate)} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
     });
   });
   menu.querySelector('button')?.focus();
