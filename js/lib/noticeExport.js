@@ -132,10 +132,18 @@ export function noticeDocx(m, { logo = null, qr = null, qrMm = 23 } = {}) {
   const header = table(logo ? [logoW, TEXT_W - logoW] : [TEXT_W], [(logo ? cell(logoW, para(picture(1, 'rIdLogo', 16, 16))) : '') + cell(TEXT_W - logoW, orgCell)]);
   const strip = [2115, 2644, 2538, 2115];
   const contract = table(strip, [m.cells.map(([label, value], i) => cell(strip[i], para(run(label.toLocaleUpperCase('vi'), { size: 9 }), { after: 40 }) + para(run(value, { b: true, size: 11.5 })), { top: 'single', bottom: 'single', left: i ? 'single' : undefined, padLeft: i ? 160 : 0, pad: 120 })).join('')]);
-  const amounts = [6200, TEXT_W - 6200];
+  const amounts = [520, TEXT_W - 520 - 2600, 2600];
+  const amountRow = (l) => {
+    const main = l.kind === 'main';
+    const value = (size, b) => para(run(l.value, { b, size }), { align: 'right' });
+    if (l.kind === 'sub') return cell(amounts[0], para('')) + cell(amounts[1], para(run(l.label, { size: 10.5 }))) + cell(amounts[2], value(10.5, false));
+    if (main) return cell(amounts[0], para(run(l.no, { b: true, size: 11.5 })), { pad: 40 }) + cell(amounts[1], para(run(l.label, { b: true, size: 11.5 })), { pad: 40 }) + cell(amounts[2], value(11.5, true), { pad: 40 });
+    const top = m.type === 'due' ? 'single' : undefined;
+    return cell(amounts[0] + amounts[1], para(run(l.label, { b: true, size: 11.5 })), { top, span: 2, pad: 90 }) + cell(amounts[2], value(14, true), { top, pad: 90 });
+  };
   const statement = table(amounts, [
-    ...m.lines.map((l) => cell(amounts[0], para(run(l.label, { b: l.total })), { bottom: 'single', pad: 70 }) + cell(amounts[1], para(run(l.value, { b: true, size: l.total ? 14 : 11 }), { align: 'right' }), { bottom: 'single', pad: 70 })),
-    cell(TEXT_W, para(run('Bằng chữ: ', { b: true }) + run(m.words, { b: true, i: true })), { bottom: 'double', span: 2, pad: 80 }),
+    ...m.lines.map(amountRow),
+    cell(TEXT_W, para(run('Bằng chữ: ', { b: true }) + run(m.words, { i: true })), { span: 3, pad: 60 }),
   ]);
   const half = TEXT_W / 2;
   const signs = table([half, half], [m.signs.map(([role, note]) => cell(half, para(run(role, { b: true, size: 10.5, spacing: 14 }), { align: 'center' }) + para(run(note, { i: true, size: 10 }), { align: 'center', after: 1450 }))).join('')]);

@@ -4655,6 +4655,12 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Giấy có cả "Lãi trong hạn" và "Lãi quá hạn" thì dòng cộng ghi "Tổng lãi tạm tính đến ngày …"; chỉ một mức lãi thì vẫn ghi "Lãi tạm tính đến ngày …". Áp dụng cho bản in, Word và PDF. Chỉ sửa web.
 
+### 10.217 Giấy báo: tách rõ gốc và lãi, bớt dòng kẻ (1.0.131)
+
+- Phần số tiền chia hai mục "I. Nợ gốc còn phải trả" và "II. Lãi tạm tính" (hoặc "Tổng lãi…"); lãi trong hạn, quá hạn ghi dưới mục II, số tiền căn chung lề phải, chữ thường.
+- Chỉ còn một dòng kẻ trước "Tổng gốc và lãi tạm tính". Giấy báo lãi không đánh số, không kẻ. Phần còn lại của giấy giữ nguyên.
+- Bản in, PDF và Word giống nhau (`noticeModel().lines` có `kind`: main / sub / total). Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

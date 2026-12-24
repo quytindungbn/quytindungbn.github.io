@@ -112,16 +112,19 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
   const date = formatDate(asOf);
   const [day, month, year] = date.split('/');
   const deadline = writtenDate(noticeDeadlineDate(type, contract.dueDate, asOf));
+  // Hai mục tách riêng: I. nợ gốc, II. lãi (các dòng lãi trong hạn / quá hạn nằm dưới mục lãi).
   const lines = [];
-  if (type === 'due') lines.push({ label: 'Nợ gốc còn phải trả', value: formatVND(loanBalance) });
-  if (hasOverdueLine(breakdown)) {
-    if (breakdown.inTermInterest > 0) lines.push({ label: 'Lãi trong hạn', value: formatVND(breakdown.inTermInterest) });
+  const due = type === 'due';
+  const late = hasOverdueLine(breakdown);
+  const summed = late && breakdown.inTermInterest > 0;
+  if (due) lines.push({ kind: 'main', no: 'I.', label: 'Nợ gốc còn phải trả', value: formatVND(loanBalance) });
+  lines.push({ kind: due ? 'main' : 'total', no: due ? 'II.' : '', label: `${summed ? 'Tổng lãi' : 'Lãi'} tạm tính đến ngày ${date}`, value: formatVND(accrued) });
+  if (late) {
+    if (breakdown.inTermInterest > 0) lines.push({ kind: 'sub', label: 'Lãi trong hạn', value: formatVND(breakdown.inTermInterest) });
     const basis = breakdown.waived ? 'tính lãi suất trong hạn' : breakdown.lateApplied ? 'lãi suất quá hạn' : '150% lãi suất trong hạn';
-    lines.push({ label: `Lãi quá hạn (${breakdown.overdueDays} ngày, ${basis})`, value: formatVND(breakdown.overdueInterest) });
+    lines.push({ kind: 'sub', label: `Lãi quá hạn (${breakdown.overdueDays} ngày, ${basis})`, value: formatVND(breakdown.overdueInterest) });
   }
-  const summed = hasOverdueLine(breakdown) && breakdown.inTermInterest > 0;
-  lines.push({ label: `${summed ? 'Tổng lãi' : 'Lãi'} tạm tính đến ngày ${date}`, value: formatVND(accrued), total: type !== 'due' });
-  if (type === 'due') lines.push({ label: 'Tổng gốc và lãi tạm tính', value: formatVND(amount), total: true });
+  if (due) lines.push({ kind: 'total', no: '', label: 'Tổng gốc và lãi tạm tính', value: formatVND(amount) });
   const run = (t, b = false) => ({ t, b });
   // Lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm.
   const overdue = isOverdueNotice(type, contract.dueDate, asOf);
@@ -201,7 +204,7 @@ export function buildNoticeHtml({ logoUrl = '', ...data }) {
     <div><span>${label}</span><strong>${h(value)}</strong></div>`).join('');
   const amountRows = `
     <section class="statement${data.type === 'due' ? '' : ' single'}">${m.lines.map((l) => `
-      <div class="line${l.total ? ' total' : ''}"><span>${h(l.label)}</span><i></i><strong>${h(l.value)}</strong></div>`).join('')}
+      <div class="line ${l.kind}"><b>${l.no || ''}</b><span>${h(l.label)}</span><strong>${h(l.value)}</strong></div>`).join('')}
       <div class="line words"><strong>Bằng chữ: <em>${h(m.words)}</em></strong></div>
     </section>`;
   const body = m.paragraphs.map((runs) => `
@@ -234,10 +237,14 @@ export function buildNoticeHtml({ logoUrl = '', ...data }) {
       .contract>div{padding:0 3.5mm;border-left:.75pt solid #000}.contract>div:first-child{padding-left:0;border-left:0}
       .contract span{display:block;font-size:9pt;letter-spacing:.05em;text-transform:uppercase;margin-bottom:.8mm}.contract strong{font-weight:700;font-size:11.5pt;white-space:nowrap}
       main{text-align:justify}p{margin:0 0 2.4mm;text-wrap:pretty}
-      .statement{margin:0 0 2.6mm}
-      .line{display:flex;justify-content:space-between;align-items:baseline;gap:6mm;padding:.9mm 0;line-height:1.35;border-bottom:.75pt solid #000;font-size:11pt}.line i{display:none}.line strong{font-weight:700}
-      .line.total{padding:1.2mm 0 1mm;font-weight:700}.line.total strong{font-size:14pt}
-      .line.words{display:block;border-bottom:1pt double var(--ink);padding:1mm 0 1.2mm;font-size:10.8pt;text-align:left}
+      .statement{margin:0 0 2.6mm;text-align:left}
+      .line{display:grid;grid-template-columns:9mm minmax(0,1fr) auto;column-gap:2mm;align-items:baseline;line-height:1.5}
+      .line strong{text-align:right;white-space:nowrap}
+      .line.main{padding:.8mm 0;font-weight:700;font-size:11.5pt}
+      .line.sub{font-size:10.5pt}.line.sub strong{font-weight:400}
+      .line.total{grid-template-columns:minmax(0,1fr) auto;border-top:1pt solid var(--ink);margin-top:1.6mm;padding-top:1.8mm;font-weight:700;font-size:11.5pt}.line.total b{display:none}.line.total strong{font-size:14pt}
+      .single .line.total{border-top:0;margin-top:0;padding-top:0}
+      .line.words{display:block;margin-top:1mm;font-size:10.8pt}.line.words strong{text-align:left;white-space:normal}.line.words em{font-weight:400}
       .sign{display:grid;grid-template-columns:1fr 1fr;margin-top:4mm;text-align:center;break-inside:avoid}
       .sign strong{display:block;font:700 10.5pt ${SERIF};letter-spacing:.1em;text-transform:uppercase}.sign small{display:block;font-style:italic;font-size:10pt;margin-top:.6mm}
       .sign>div::after{content:"";display:block;height:26mm}
