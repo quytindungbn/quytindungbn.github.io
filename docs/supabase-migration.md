@@ -4619,6 +4619,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Câu đề nghị thanh toán đổi thành "gốc và lãi phát sinh". Chỉ sửa web.
 
+### 10.209 Giấy gần đến hạn ghi mức lãi quá hạn (1.0.123)
+
+- Câu cảnh báo đổi thành "lãi suất quá hạn bổ sung (150% lãi trong hạn)" theo yêu cầu chủ quỹ. Cách tính lãi không đổi: nợ quá hạn tính bằng 150% lãi trong hạn, không cộng thêm ngoài lãi trong hạn. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
