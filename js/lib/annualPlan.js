@@ -48,6 +48,8 @@ const CHECK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true
 
 const exact = (v) => vi(Math.abs(v) / 1e9, 2);
 const verb = (v) => (v < 0 ? 'Giảm' : 'Tăng');
+// Tam giác xanh / đỏ thay chữ Tăng / Giảm.
+const arrow = (v) => (Math.abs(v) < 5e6 ? '' : `<i class="bs-plan-arrow ${v < 0 ? 'down' : 'up'}" role="img" aria-label="${verb(v)}">${v < 0 ? '▼' : '▲'}</i>`);
 
 function figuresHtml(item, year) {
   const amount = (v) => (v === null ? '—' : billion(v));
@@ -56,15 +58,10 @@ function figuresHtml(item, year) {
   if (item.done === null) {
     return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: item.actual === null ? '' : `chưa có số cuối năm ${year - 1}` };
   }
-  // % tăng / giảm so với số cuối năm trước.
+  // % trong ngoặc = mức tăng / giảm so với số cuối năm trước.
   const rate = item.base > 0 ? ` (${vi((Math.abs(item.done) / item.base) * 100, 1)}%)` : '';
-  const done = `<b>${exact(item.done)}</b>`;
-  let main = `${verb(item.done)} ${done} tỷ${rate}`;
-  if (item.need !== null) {
-    main = item.done * item.need < 0
-      ? `<span>${verb(item.done)} ${done}${rate}</span> <span>· KH ${verb(item.need).toLowerCase()} ${exact(item.need)} tỷ</span>`
-      : `<span>${verb(item.need)} ${done}${rate}</span> <span>/ ${exact(item.need)} tỷ</span>`;
-  }
+  const need = item.need === null ? '' : ` / ${exact(item.need)}`;
+  const main = `${arrow(item.done)}<b>${exact(item.done)}</b>${need} tỷ${rate}`;
   return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}` };
 }
 

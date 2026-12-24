@@ -4737,6 +4737,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - "Tăng 5,00 (10,0%) / 10,00 tỷ": % trong ngoặc = số tăng ÷ số cuối năm trước. Lợi nhuận giữ nguyên. Chỉ sửa web.
 
+### 10.223 Chỉ tiêu kế hoạch: tam giác tăng / giảm, một hàng (1.0.137)
+
+- "▲ 5,61 / 4,84 tỷ (14,0%)": tam giác xanh là tăng, đỏ là giảm, so với cuối năm trước; cả dòng không xuống hàng, cỡ chữ co theo bề rộng ô. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
