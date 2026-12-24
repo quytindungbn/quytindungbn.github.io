@@ -215,7 +215,7 @@ async function wordImages(doc, model) {
 
 export function noticeFileName(model, ext, date = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
-  const kind = model.type === 'due' ? 'Giay-bao-den-han' : 'Thong-bao-nop-lai';
+  const kind = model.type !== 'due' ? 'Thong-bao-nop-lai' : model.overdue ? 'Thong-bao-qua-han' : 'Giay-bao-den-han';
   const code = model.code.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return `${kind}_HDTD-${code}_${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}.${ext}`;
 }

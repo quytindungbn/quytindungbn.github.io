@@ -18,7 +18,7 @@ test('bản Word dùng đúng chữ và số của bản in', () => {
   const model = noticeModel(data);
   const doc = text(noticeDocx(model, { logo: png, qr: png }));
   const html = buildNoticeHtml(data);
-  for (const s of ['GIẤY BÁO HỢP ĐỒNG ĐẾN HẠN', '589/25', '11.112.000', 'CÁN BỘ TÍN DỤNG', 'QUÉT MÃ ĐỂ THANH TOÁN', '123456789', model.words]) {
+  for (const s of ['THÔNG BÁO HỢP ĐỒNG QUÁ HẠN', '589/25', '11.112.000', 'CÁN BỘ TÍN DỤNG', 'QUÉT MÃ ĐỂ THANH TOÁN', '123456789', model.words]) {
     assert.ok(doc.includes(s), `Word thiếu ${s}`);
     assert.ok(html.includes(s), `Bản in thiếu ${s}`);
   }
@@ -35,7 +35,8 @@ test('không có tài khoản ngân hàng thì Word không có phần QR', () =>
 
 test('tên file theo loại giấy, số hợp đồng và ngày', () => {
   const day = new Date(2026, 11, 24);
-  assert.equal(noticeFileName(noticeModel(data), 'pdf', day), 'Giay-bao-den-han_HDTD-589-25_20261224.pdf');
+  assert.equal(noticeFileName(noticeModel(data), 'pdf', day), 'Thong-bao-qua-han_HDTD-589-25_20261224.pdf');
+  assert.equal(noticeFileName(noticeModel({ ...data, asOf: new Date(2026, 11, 19) }), 'pdf', day), 'Giay-bao-den-han_HDTD-589-25_20261224.pdf');
   assert.equal(noticeFileName(noticeModel({ ...data, type: 'interest' }), 'docx', day), 'Thong-bao-nop-lai_HDTD-589-25_20261224.docx');
 });
 
@@ -57,4 +58,27 @@ test('chỉ thu nhỏ khi giấy cao hơn một trang', () => {
   const [fit, css] = run(300);
   assert.ok(fit < 1 && 300 * fit <= NOTICE_MAX_MM);
   assert.equal(css, String(fit));
+});
+
+test('lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm', () => {
+  const body = (hasCollateral, asOf = data.asOf) => noticeModel({ ...data, asOf, contract: { ...data.contract, hasCollateral } })
+    .paragraphs.map((p) => p.map((x) => x.t).join('')).join(' ');
+  assert.ok(body(true).includes('Quỹ sẽ áp dụng biện pháp xử lý tài sản bảo đảm, đồng thời Ông/Bà phải chịu lãi suất quá hạn'));
+  for (const none of [false, undefined]) {
+    assert.ok(!body(none).includes('tài sản'));
+    assert.ok(body(none).includes('vẫn chưa thanh toán, Ông/Bà phải chịu lãi suất quá hạn'));
+  }
+  assert.ok(body(true).includes('đã đến hạn ngày 19 tháng 12 năm 2026 và hiện đã quá hạn'));
+  for (const asOf of [new Date(2026, 11, 19), new Date(2026, 11, 1)]) {
+    assert.equal(body(true, asOf), body(false, asOf));
+    assert.ok(body(true, asOf).includes('sẽ bị chuyển sang nợ quá hạn'));
+  }
+});
+
+test('tiêu đề đổi theo ngày đến hạn', () => {
+  const title = (type, asOf) => noticeModel({ ...data, type, asOf }).title;
+  assert.equal(title('due', new Date(2026, 11, 19)), 'GIẤY BÁO HỢP ĐỒNG ĐẾN HẠN');
+  assert.equal(title('due', new Date(2026, 11, 20)), 'THÔNG BÁO HỢP ĐỒNG QUÁ HẠN');
+  assert.equal(title('interest', new Date(2026, 11, 20)), 'THÔNG BÁO NỘP LÃI');
+  assert.ok(buildNoticeHtml(data).includes('<h1>THÔNG BÁO HỢP ĐỒNG QUÁ HẠN</h1>'));
 });

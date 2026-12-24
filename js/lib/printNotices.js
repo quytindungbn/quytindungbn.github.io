@@ -88,6 +88,16 @@ export function noticePayment({ type, contract, customer, org, amount }) {
   return { amount, content: asciiOnly(text, 50), payload: buildVietQrPayload({ bin: org.bankBin, accountNo: org.bankAccountNo, amount, content: text }) };
 }
 
+// Giấy đến hạn của hợp đồng đã qua ngày đến hạn thành thông báo quá hạn.
+export function isOverdueNotice(type, dueDate, asOf = vnNow()) {
+  return type === 'due' && localCalendarDate(dueDate) < localCalendarDate(asOf);
+}
+
+export function noticeName(type, dueDate, asOf = vnNow()) {
+  if (type !== 'due') return 'Thông báo nộp lãi';
+  return isOverdueNotice(type, dueDate, asOf) ? 'Thông báo hợp đồng quá hạn' : 'Giấy báo hợp đồng đến hạn';
+}
+
 // Toàn bộ chữ và số của giấy báo, dùng chung cho bản in và bản Word.
 export function noticeModel({ type, contract, customer, org, interest, rate, asOf = vnNow(), breakdown = null }) {
   if (!['interest', 'due'].includes(type) || !contract || !customer) throw new Error('Thiếu dữ liệu giấy báo');
@@ -112,7 +122,14 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
   lines.push({ label: `Lãi tạm tính đến ngày ${date}`, value: formatVND(accrued), total: type !== 'due' });
   if (type === 'due') lines.push({ label: 'Tổng gốc và lãi tạm tính', value: formatVND(amount), total: true });
   const run = (t, b = false) => ({ t, b });
-  const paragraphs = type === 'due' ? [
+  // Lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm.
+  const overdue = isOverdueNotice(type, contract.dueDate, asOf);
+  const subject = contract.hasCollateral ? 'Quỹ sẽ áp dụng biện pháp xử lý tài sản bảo đảm, đồng thời Ông/Bà' : 'Ông/Bà';
+  const paragraphs = overdue ? [
+    [run('Khoản vay của Ông/Bà đã đến hạn '), run(writtenDate(localCalendarDate(contract.dueDate)), true), run(' và hiện đã quá hạn. Đề nghị Ông/Bà thanh toán đầy đủ gốc và lãi cho Quỹ tín dụng Nhân dân Bình Nguyên trước '), run(deadline, true), run('.')],
+    [run(`Nếu quá thời hạn trên mà Ông/Bà vẫn chưa thanh toán, ${subject} phải chịu lãi suất quá hạn, các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, Ông/Bà hoàn toàn chịu trách nhiệm.`)],
+    [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác của ông/bà.')],
+  ] : type === 'due' ? [
     [run('Yêu cầu ông/bà trước '), run(deadline, true), run(' phải thanh toán gốc và lãi phát sinh theo hợp đồng tín dụng đã cam kết cho Quỹ tín dụng Nhân dân Bình Nguyên.')],
     [run('Quá thời hạn nêu trên, khoản vay sẽ bị chuyển sang nợ quá hạn, đồng thời Ông/Bà phải chịu lãi suất quá hạn, các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, Ông/Bà hoàn toàn chịu trách nhiệm.')],
     [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác của ông/bà.')],
@@ -123,8 +140,9 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
   ];
   return {
     type,
+    overdue,
     code,
-    title: type === 'due' ? 'GIẤY BÁO HỢP ĐỒNG ĐẾN HẠN' : 'THÔNG BÁO NỘP LÃI',
+    title: noticeName(type, contract.dueDate, asOf).toLocaleUpperCase('vi'),
     orgName: org?.name || 'Quỹ tín dụng Nhân dân Bình Nguyên',
     contact: [org?.address || '', org?.hotline ? `Hotline: ${org.hotline}` : ''].filter(Boolean).join('  ·  '),
     number: 'Số: ............................',

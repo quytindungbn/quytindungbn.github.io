@@ -4594,6 +4594,12 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Bản 1.0.116 đưa lời nhắc mới cho hợp đồng đã quá hạn lên trang khi chưa được duyệt. Đã gỡ; giấy báo dùng lại lời cũ, phần một trang và Tải PDF, Word (10.202) giữ nguyên.
 - Bản nháp nằm ở commit `c75eeeb`, chỉ đưa lại khi chủ quỹ đồng ý.
 
+### 10.204 Thông báo hợp đồng quá hạn (1.0.118)
+
+- Chủ quỹ đã duyệt. Giấy đến hạn của hợp đồng đã qua ngày đến hạn đổi tiêu đề thành "THÔNG BÁO HỢP ĐỒNG QUÁ HẠN"; mục in trong menu, nhật ký thao tác và tên file tải về đổi theo.
+- Lời nhắc: đề nghị trả gốc và lãi trước hạn nộp; nếu chưa trả thì chịu lãi quá hạn, phí phạt và biện pháp xử lý. Câu xử lý tài sản bảo đảm chỉ có khi hợp đồng có tài sản (`contract.hasCollateral`, loại 01, 02, 04, 06).
+- Hợp đồng chưa quá hạn và Thông báo nộp lãi giữ nguyên. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

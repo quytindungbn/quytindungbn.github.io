@@ -18,7 +18,7 @@ import { checkCoPhone, sanitizeCoPhoneInput, normPersonName, shortPersonName, sa
 import { parseCoPhoneRows, CO_PHONE_STATUS } from '../../lib/coPhoneFile.js';
 import { compareContractsNewestFirst } from '../../lib/contractOrder.js';
 import { buildLoanSummaryText } from '../../lib/loanSummary.js';
-import { printNotice } from '../../lib/printNotices.js';
+import { printNotice, noticeName } from '../../lib/printNotices.js';
 import { breakdownLines, breakdownTermText, hasOverdueLine, hasWaivedLine, isoAddDays } from '../../lib/interestBreakdown.js';
 import { openImportPreview, openImportHistory, importSummaryHtml, importDetailsHtml, bindImportDetails } from './importReview.js';
 
@@ -566,7 +566,7 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
   menu.innerHTML = `
     <div class="customer-notice-menu-heading">${anchor ? 'Giấy báo – ' : ''}HĐTD ${escapeHtml(contract.code)}</div>
     <button type="button" role="menuitem" data-notice="interest">${itemIcon}<span>In thông báo nộp lãi</span></button>
-    <button type="button" role="menuitem" data-notice="due">${itemIcon}<span>In giấy báo hợp đồng đến hạn</span></button>`;
+    <button type="button" role="menuitem" data-notice="due">${itemIcon}<span>In ${noticeName('due', contract.dueDate).replace(/^./, (c) => c.toLocaleLowerCase('vi'))}</span></button>`;
   document.body.append(menu);
   const bounds = menu.getBoundingClientRect();
   const left = anchor ? clientX - bounds.width : clientX;
@@ -593,9 +593,9 @@ function showContractNoticeMenu(contractId, clientX, clientY, { anchor = null } 
       const type = button.dataset.notice;
       close();
       const opened = printNotice({ type, contract, customer, org: S.getOrg(), interest: S.accruedInterest(contract), rate: contract.interestRate, breakdown: S.contractInterestBreakdown(contract),
-        onExport: (kind) => S.logUiAction('print-notice', `Tải ${kind} ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}** (khách hàng "**${customer.name}**")`) });
+        onExport: (kind) => S.logUiAction('print-notice', `Tải ${kind} ${noticeName(type, contract.dueDate)} cho hợp đồng **${contract.code}** (khách hàng "**${customer.name}**")`) });
       if (!opened) toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.', 'error');
-      else S.logUiAction('print-notice', `In ${type === 'due' ? 'Giấy báo hợp đồng đến hạn' : 'Thông báo nộp lãi'} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
+      else S.logUiAction('print-notice', `In ${noticeName(type, contract.dueDate)} cho hợp đồng **${contract.code}**${customer ? ` (khách hàng "**${customer.name}**")` : ''}`);
     });
   });
   menu.querySelector('button')?.focus();
