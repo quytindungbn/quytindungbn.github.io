@@ -102,3 +102,8 @@ test('mở giấy báo chỉ xem trước, không tự bật hộp thoại in', 
   assert.ok(!/page\.print\(\)/.test(source));
   assert.ok(source.includes("addEventListener('beforeprint'"));
 });
+
+test('giấy quá hạn đề nghị trả gốc và lãi phát sinh', () => {
+  const text = noticeModel(data).paragraphs.flat().map((x) => x.t).join('');
+  assert.ok(text.includes('thanh toán đầy đủ gốc và lãi phát sinh cho Quỹ'));
+});

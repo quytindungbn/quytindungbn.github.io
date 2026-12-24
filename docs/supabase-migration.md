@@ -4615,6 +4615,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - File PDF, Word tải về đặt tên `Họ tên_loại giấy_HDTD-số_ngày lập`, ví dụ `Huỳnh Văn Dũng_Thong-bao-qua-han_HDTD-601-25_20261224.pdf`. Ký tự không dùng được trong tên file bị bỏ.
 - Tiêu đề cửa sổ xem trước đặt cùng tên đó, để "Lưu thành PDF" trong hộp thoại in cũng ra đúng tên. Chỉ sửa web.
 
+### 10.208 Giấy quá hạn ghi "lãi phát sinh" (1.0.122)
+
+- Câu đề nghị thanh toán đổi thành "gốc và lãi phát sinh". Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
