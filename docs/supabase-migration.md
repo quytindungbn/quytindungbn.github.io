@@ -4589,6 +4589,12 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Chỉ sửa web, không cần chạy SQL hay deploy Edge Function.
 - Đã kiểm trong Chromium với phông thay thế và mở file Word bằng LibreOffice; chưa thử trên điện thoại, máy in thật và Microsoft Word.
 
+### 10.203 Lời nhắc riêng cho hợp đồng đã quá hạn (1.0.116)
+
+- Giấy báo đến hạn của hợp đồng đã qua ngày đến hạn không còn câu "sẽ bị chuyển sang nợ quá hạn". Thay bằng lời mềm hơn: ngày đến hạn, hạn đề nghị thanh toán, và các biện pháp xử lý nếu vẫn chưa trả (lãi quá hạn, tài sản bảo đảm nếu có, khởi kiện khi cần thiết, thông tin CIC).
+- Hợp đồng chưa quá hạn và Thông báo nộp lãi giữ nguyên lời văn. Tiêu đề giấy chưa đổi.
+- Chỉ sửa web (`noticeModel` trong `js/lib/printNotices.js`).
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

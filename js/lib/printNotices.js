@@ -112,7 +112,13 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
   lines.push({ label: `Lãi tạm tính đến ngày ${date}`, value: formatVND(accrued), total: type !== 'due' });
   if (type === 'due') lines.push({ label: 'Tổng gốc và lãi tạm tính', value: formatVND(amount), total: true });
   const run = (t, b = false) => ({ t, b });
-  const paragraphs = type === 'due' ? [
+  // Đã qua ngày đến hạn hợp đồng thì dùng lời nhắc nợ quá hạn.
+  const overdue = type === 'due' && localCalendarDate(contract.dueDate) < localCalendarDate(asOf);
+  const paragraphs = overdue ? [
+    [run('Khoản vay của Ông/Bà đã đến hạn '), run(writtenDate(localCalendarDate(contract.dueDate)), true), run(' và hiện đã quá hạn. Đề nghị Ông/Bà thanh toán đầy đủ gốc và lãi cho Quỹ tín dụng Nhân dân Bình Nguyên trước '), run(deadline, true), run('.')],
+    [run('Nếu quá thời hạn trên mà Ông/Bà vẫn chưa thanh toán, Quỹ sẽ áp dụng các biện pháp xử lý theo hợp đồng tín dụng và quy định của pháp luật: tiếp tục tính lãi quá hạn, xử lý tài sản bảo đảm (nếu có), khởi kiện tại Toà án khi cần thiết. Thông tin nợ quá hạn được ghi nhận tại Trung tâm Thông tin tín dụng Quốc gia (CIC), có thể ảnh hưởng đến việc vay vốn của Ông/Bà sau này.')],
+    [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác của ông/bà.')],
+  ] : type === 'due' ? [
     [run('Yêu cầu ông/bà trước '), run(deadline, true), run(' phải thanh toán gốc và lãi phát sinh theo hợp đồng tín dụng đã cam kết cho Quỹ tín dụng Nhân dân Bình Nguyên.')],
     [run('Quá thời hạn nêu trên, khoản vay sẽ bị chuyển sang nợ quá hạn, đồng thời Ông/Bà phải chịu lãi suất quá hạn, các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, Ông/Bà hoàn toàn chịu trách nhiệm.')],
     [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác của ông/bà.')],

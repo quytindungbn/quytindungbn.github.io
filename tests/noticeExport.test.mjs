@@ -58,3 +58,14 @@ test('chỉ thu nhỏ khi giấy cao hơn một trang', () => {
   assert.ok(fit < 1 && 300 * fit <= NOTICE_MAX_MM);
   assert.equal(css, String(fit));
 });
+
+test('hợp đồng đã quá hạn có lời nhắc riêng, chưa quá hạn giữ lời cũ', () => {
+  const body = (asOf) => noticeModel({ ...data, asOf }).paragraphs.map((p) => p.map((x) => x.t).join('')).join(' ');
+  const late = body(new Date(2026, 11, 20));
+  assert.ok(late.includes('đã đến hạn ngày 19 tháng 12 năm 2026 và hiện đã quá hạn'));
+  assert.ok(late.includes('Quỹ sẽ áp dụng các biện pháp xử lý'));
+  assert.ok(!late.includes('sẽ bị chuyển sang nợ quá hạn') && !late.includes('thu hồi nợ'));
+  for (const asOf of [new Date(2026, 11, 19), new Date(2026, 11, 1)]) {
+    assert.ok(body(asOf).includes('sẽ bị chuyển sang nợ quá hạn'));
+  }
+});
