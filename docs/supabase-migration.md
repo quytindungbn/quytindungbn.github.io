@@ -4661,6 +4661,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Chỉ còn một dòng kẻ trước "Tổng gốc và lãi tạm tính". Giấy báo lãi không đánh số, không kẻ. Phần còn lại của giấy giữ nguyên.
 - Bản in, PDF và Word giống nhau (`noticeModel().lines` có `kind`: main / sub / total). Chỉ sửa web.
 
+### 10.218 Giấy báo lãi có lãi quá hạn: dòng tổng nằm trên "Bằng chữ" (1.0.132)
+
+- Giấy báo lãi: "Lãi trong hạn", "Lãi quá hạn" (không thụt lề), một dòng kẻ, rồi "Tổng lãi tạm tính" ngay trên "Bằng chữ". Giấy đến hạn / quá hạn giữ nguyên mẫu 10.217. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
