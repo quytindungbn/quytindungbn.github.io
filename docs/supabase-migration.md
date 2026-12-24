@@ -4733,6 +4733,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 - Số cuối năm trước = cuối kỳ tháng 12, không có thì đầu kỳ tháng 01. Không có cả hai thì để "—".
 - Chỉ sửa web, không phải chạy thêm SQL.
 
+### 10.222 Chỉ tiêu kế hoạch: số tăng kèm % (1.0.136)
+
+- "Tăng 5,00 (10,0%) / 10,00 tỷ": % trong ngoặc = số tăng ÷ số cuối năm trước. Lợi nhuận giữ nguyên. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

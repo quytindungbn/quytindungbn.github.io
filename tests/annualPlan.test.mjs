@@ -56,7 +56,8 @@ test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quy
   assert.match(text(viewer), /Chỉ tiêu kế hoạch năm 2026/);
   assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · mức tăng so với cuối năm 2025/);
   assert.match(text(viewer), /1\/5 chỉ tiêu đã đạt/);
-  assert.match(text(viewer), /Tăng 5,00 \/ 10,00 tỷ/);
+  assert.match(text(viewer), /Tăng 5,00 \(10,0%\) \/ 10,00 tỷ/, 'số tăng kèm % so với cuối năm trước');
+  assert.match(text(viewer), /3,12 \/ 3,30 tỷ lũy kế|3,12 \/ 3,30 tỷ /, 'lợi nhuận giữ nguyên, không có % tăng');
   assert.match(text(viewer), /50,0 → 55,0 · KH 60,0/);
   assert.match(text(viewer), /Đạt · vượt 5,70 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);

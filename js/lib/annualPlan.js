@@ -56,11 +56,14 @@ function figuresHtml(item, year) {
   if (item.done === null) {
     return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: item.actual === null ? '' : `chưa có số cuối năm ${year - 1}` };
   }
-  let main = `${verb(item.done)} <b>${exact(item.done)}</b> tỷ`;
+  // % tăng / giảm so với số cuối năm trước.
+  const rate = item.base > 0 ? ` (${vi((Math.abs(item.done) / item.base) * 100, 1)}%)` : '';
+  const done = `<b>${exact(item.done)}</b>`;
+  let main = `${verb(item.done)} ${done} tỷ${rate}`;
   if (item.need !== null) {
     main = item.done * item.need < 0
-      ? `${verb(item.done)} <b>${exact(item.done)}</b> · KH ${verb(item.need).toLowerCase()} ${exact(item.need)} tỷ`
-      : `${verb(item.need)} <b>${exact(item.done)}</b> / ${exact(item.need)} tỷ`;
+      ? `<span>${verb(item.done)} ${done}${rate}</span> <span>· KH ${verb(item.need).toLowerCase()} ${exact(item.need)} tỷ</span>`
+      : `<span>${verb(item.need)} ${done}${rate}</span> <span>/ ${exact(item.need)} tỷ</span>`;
   }
   return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}` };
 }
