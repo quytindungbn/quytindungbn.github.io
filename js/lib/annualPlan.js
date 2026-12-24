@@ -62,7 +62,7 @@ function figuresHtml(item, year) {
   const rate = item.base > 0 ? ` (${vi((Math.abs(item.need ?? item.done) / item.base) * 100, 1)}%)` : '';
   const need = item.need === null ? '' : ` / ${exact(item.need)}`;
   const main = `${arrow(item.done)}<b>${exact(item.done)}</b>${need} tỷ${rate}`;
-  return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}` };
+  return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}${item.target > 0 ? ' tỷ' : ''}` };
 }
 
 function tileHtml(item, year) {

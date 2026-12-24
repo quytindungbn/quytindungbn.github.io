@@ -63,7 +63,7 @@ test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quy
   assert.match(down, /bs-plan-arrow down" role="img" aria-label="Giảm">▼/);
   assert.match(text(down), /▼ 5,00 \/ 25,00 tỷ \(11,4%\)/);
   assert.match(text(viewer), /3,12 \/ 3,30 tỷ lũy kế|3,12 \/ 3,30 tỷ /, 'lợi nhuận giữ nguyên, không có % tăng');
-  assert.match(text(viewer), /50,0 → 55,0 · KH 60,0/);
+  assert.match(text(viewer), /50,0 → 55,0 · KH 60,0 tỷ/);
   assert.match(text(viewer), /Đạt · vượt 5,70 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);
   assert.match(html({ superAdmin: true }), /data-plan-edit/);
