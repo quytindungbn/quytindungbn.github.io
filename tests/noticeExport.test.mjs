@@ -63,10 +63,11 @@ test('chỉ thu nhỏ khi giấy cao hơn một trang', () => {
 test('lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm', () => {
   const body = (hasCollateral, asOf = data.asOf) => noticeModel({ ...data, asOf, contract: { ...data.contract, hasCollateral } })
     .paragraphs.map((p) => p.map((x) => x.t).join('')).join(' ');
-  assert.ok(body(true).includes('Quỹ sẽ áp dụng biện pháp xử lý tài sản bảo đảm, đồng thời Ông/Bà phải chịu lãi suất quá hạn'));
+  assert.ok(body(true).includes('khoản vay tiếp tục chịu lãi suất quá hạn'));
+  assert.ok(body(true).includes('Quỹ sẽ áp dụng biện pháp xử lý tài sản bảo đảm và các biện pháp khác'));
   for (const none of [false, undefined]) {
     assert.ok(!body(none).includes('tài sản'));
-    assert.ok(body(none).includes('vẫn chưa thanh toán, Ông/Bà phải chịu lãi suất quá hạn'));
+    assert.ok(body(none).includes('Quỹ sẽ áp dụng các biện pháp xử lý theo quy định'));
   }
   assert.ok(body(true).includes('đã đến hạn ngày 19 tháng 12 năm 2026 và hiện đã quá hạn'));
   for (const asOf of [new Date(2026, 11, 19), new Date(2026, 11, 1)]) {
@@ -81,4 +82,12 @@ test('tiêu đề đổi theo ngày đến hạn', () => {
   assert.equal(title('due', new Date(2026, 11, 20)), 'THÔNG BÁO HỢP ĐỒNG QUÁ HẠN');
   assert.equal(title('interest', new Date(2026, 11, 20)), 'THÔNG BÁO NỘP LÃI');
   assert.ok(buildNoticeHtml(data).includes('<h1>THÔNG BÁO HỢP ĐỒNG QUÁ HẠN</h1>'));
+});
+
+test('lời văn giấy báo không lặp "ông/bà" và không viết hoa giữa câu', () => {
+  for (const [type, asOf, most] of [['due', data.asOf, 2], ['due', new Date(2026, 11, 1), 2], ['interest', data.asOf, 1]]) {
+    const text = noticeModel({ ...data, type, asOf }).paragraphs.flat().map((x) => x.t).join(' ');
+    assert.ok(!text.includes('Ông/Bà'), `${type}: còn chữ viết hoa`);
+    assert.equal(text.match(/ông\/bà/g).length, most, type);
+  }
 });

@@ -124,19 +124,19 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
   const run = (t, b = false) => ({ t, b });
   // Lời nhắc quá hạn chỉ nhắc tài sản khi hợp đồng có tài sản bảo đảm.
   const overdue = isOverdueNotice(type, contract.dueDate, asOf);
-  const subject = contract.hasCollateral ? 'Quỹ sẽ áp dụng biện pháp xử lý tài sản bảo đảm, đồng thời Ông/Bà' : 'Ông/Bà';
+  const measures = contract.hasCollateral ? 'biện pháp xử lý tài sản bảo đảm và các biện pháp khác' : 'các biện pháp xử lý';
   const paragraphs = overdue ? [
-    [run('Khoản vay của Ông/Bà đã đến hạn '), run(writtenDate(localCalendarDate(contract.dueDate)), true), run(' và hiện đã quá hạn. Đề nghị Ông/Bà thanh toán đầy đủ gốc và lãi cho Quỹ tín dụng Nhân dân Bình Nguyên trước '), run(deadline, true), run('.')],
-    [run(`Nếu quá thời hạn trên mà Ông/Bà vẫn chưa thanh toán, ${subject} phải chịu lãi suất quá hạn, các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, Ông/Bà hoàn toàn chịu trách nhiệm.`)],
-    [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác của ông/bà.')],
+    [run('Khoản vay của ông/bà đã đến hạn '), run(writtenDate(localCalendarDate(contract.dueDate)), true), run(' và hiện đã quá hạn. Đề nghị thanh toán đầy đủ gốc và lãi cho Quỹ tín dụng Nhân dân Bình Nguyên trước '), run(deadline, true), run('.')],
+    [run(`Nếu quá thời hạn trên vẫn chưa thanh toán, khoản vay tiếp tục chịu lãi suất quá hạn và các khoản phí phạt phát sinh, đồng thời Quỹ sẽ áp dụng ${measures} theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, ông/bà hoàn toàn chịu trách nhiệm.`)],
+    [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác.')],
   ] : type === 'due' ? [
     [run('Yêu cầu ông/bà trước '), run(deadline, true), run(' phải thanh toán gốc và lãi phát sinh theo hợp đồng tín dụng đã cam kết cho Quỹ tín dụng Nhân dân Bình Nguyên.')],
-    [run('Quá thời hạn nêu trên, khoản vay sẽ bị chuyển sang nợ quá hạn, đồng thời Ông/Bà phải chịu lãi suất quá hạn, các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, Ông/Bà hoàn toàn chịu trách nhiệm.')],
-    [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác của ông/bà.')],
+    [run('Quá thời hạn nêu trên, khoản vay sẽ bị chuyển sang nợ quá hạn, đồng thời phải chịu lãi suất quá hạn, các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, ông/bà hoàn toàn chịu trách nhiệm.')],
+    [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác.')],
   ] : [
     [run('Đề nghị ông/bà thanh toán lãi phát sinh cho Quỹ tín dụng nhân dân Bình Nguyên trước '), run(deadline, true), run(', theo đúng cam kết tại hợp đồng tín dụng.')],
     [run('Nếu quá thời hạn trên mà Quỹ chưa nhận được khoản thanh toán, Quỹ sẽ thực hiện các biện pháp xử lý nợ theo hợp đồng tín dụng và quy định pháp luật, bao gồm xem xét thu hồi nợ trước hạn khi đủ điều kiện. Lãi chậm trả và các nghĩa vụ phát sinh (nếu có) được xác định theo thỏa thuận đã ký.')],
-    [run('Đề nghị ông/bà nghiêm túc thực hiện. Quỹ trân trọng cảm ơn sự hợp tác của ông/bà.')],
+    [run('Đề nghị nghiêm túc thực hiện. Quỹ trân trọng cảm ơn sự hợp tác.')],
   ];
   return {
     type,

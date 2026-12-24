@@ -4600,6 +4600,11 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Lời nhắc: đề nghị trả gốc và lãi trước hạn nộp; nếu chưa trả thì chịu lãi quá hạn, phí phạt và biện pháp xử lý. Câu xử lý tài sản bảo đảm chỉ có khi hợp đồng có tài sản (`contract.hasCollateral`, loại 01, 02, 04, 06).
 - Hợp đồng chưa quá hạn và Thông báo nộp lãi giữ nguyên. Chỉ sửa web.
 
+### 10.205 Lời văn giấy báo bớt lặp "ông/bà" (1.0.119)
+
+- Chủ quỹ đã duyệt. Trong thân giấy, "ông/bà" viết thường và chỉ còn một đến hai lần; dòng "Kính gửi: Ông/Bà" giữ nguyên.
+- Giấy quá hạn: "khoản vay tiếp tục chịu lãi suất quá hạn và các khoản phí phạt phát sinh"; có tài sản thì thêm biện pháp xử lý tài sản bảo đảm. Giấy chưa quá hạn vẫn dùng "phải chịu". Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
