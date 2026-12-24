@@ -4741,6 +4741,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - "▲ 5,61 / 4,84 tỷ (14,0%)": tam giác xanh là tăng, đỏ là giảm, so với cuối năm trước; cả dòng không xuống hàng, cỡ chữ co theo bề rộng ô. Chỉ sửa web.
 
+### 10.224 Chỉ tiêu kế hoạch: % trong ngoặc là của kế hoạch tăng (1.0.138)
+
+- "▲ 5,61 / 4,84 tỷ (12,1%)": % = kế hoạch tăng ÷ số cuối năm trước. Tỷ lệ đạt kế hoạch vẫn là số trong vòng tròn. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

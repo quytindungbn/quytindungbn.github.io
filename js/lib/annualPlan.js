@@ -58,8 +58,8 @@ function figuresHtml(item, year) {
   if (item.done === null) {
     return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: item.actual === null ? '' : `chưa có số cuối năm ${year - 1}` };
   }
-  // % trong ngoặc = mức tăng / giảm so với số cuối năm trước.
-  const rate = item.base > 0 ? ` (${vi((Math.abs(item.done) / item.base) * 100, 1)}%)` : '';
+  // % trong ngoặc đi với số đứng ngay trước nó: kế hoạch tăng; chưa nhập kế hoạch thì số đã tăng.
+  const rate = item.base > 0 ? ` (${vi((Math.abs(item.need ?? item.done) / item.base) * 100, 1)}%)` : '';
   const need = item.need === null ? '' : ` / ${exact(item.need)}`;
   const main = `${arrow(item.done)}<b>${exact(item.done)}</b>${need} tỷ${rate}`;
   return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}` };

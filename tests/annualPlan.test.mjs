@@ -56,17 +56,23 @@ test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quy
   assert.match(text(viewer), /Chỉ tiêu kế hoạch năm 2026/);
   assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · mức tăng so với cuối năm 2025/);
   assert.match(text(viewer), /1\/5 chỉ tiêu đã đạt/);
-  assert.match(text(viewer), /▲ 5,00 \/ 10,00 tỷ \(10,0%\)/, 'tam giác, số tăng / kế hoạch tăng, % so cuối năm trước ở cuối');
+  assert.match(text(viewer), /▲ 5,00 \/ 10,00 tỷ \(20,0%\)/, 'tam giác, số tăng / kế hoạch tăng, % của kế hoạch tăng');
   assert.match(viewer, /bs-plan-arrow up" role="img" aria-label="Tăng">▲/);
   assert.doesNotMatch(text(viewer), /Tăng \d/, 'không còn chữ Tăng trước số');
   const down = html({ report: { ...report, figures: { end: { ...end, assets: 215e9 } } } });
   assert.match(down, /bs-plan-arrow down" role="img" aria-label="Giảm">▼/);
-  assert.match(text(down), /▼ 5,00 \/ 25,00 tỷ \(2,3%\)/);
+  assert.match(text(down), /▼ 5,00 \/ 25,00 tỷ \(11,4%\)/);
   assert.match(text(viewer), /3,12 \/ 3,30 tỷ lũy kế|3,12 \/ 3,30 tỷ /, 'lợi nhuận giữ nguyên, không có % tăng');
   assert.match(text(viewer), /50,0 → 55,0 · KH 60,0/);
   assert.match(text(viewer), /Đạt · vượt 5,70 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);
   assert.match(html({ superAdmin: true }), /data-plan-edit/);
+});
+
+test('% trong ngoặc là của kế hoạch tăng: 40,16 → 45 tỷ là 12,1%, không phải % đã tăng', () => {
+  const out = text(planSectionHtml({ report: { ...report, figures: { end: { grossLoans: 45.77e9 } } }, sources: [{ grossLoans: 40.16e9 }], plan: { ...plan, targets: { grossLoans: 45e9 } }, ready: true, superAdmin: false }));
+  assert.match(out, /▲ 5,61 \/ 4,84 tỷ \(12,1%\)/);
+  assert.doesNotMatch(out, /\(14,0%\)/);
 });
 
 test('ẩn, chưa nhập hoặc chưa chạy SQL: người xem không thấy gì, toàn quyền thấy dòng nhắc', () => {
