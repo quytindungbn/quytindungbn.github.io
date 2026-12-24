@@ -131,7 +131,7 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
     [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác.')],
   ] : type === 'due' ? [
     [run('Yêu cầu ông/bà trước '), run(deadline, true), run(' phải thanh toán gốc và lãi phát sinh theo hợp đồng tín dụng đã cam kết cho Quỹ tín dụng Nhân dân Bình Nguyên.')],
-    [run('Quá thời hạn nêu trên, khoản vay sẽ bị chuyển sang nợ quá hạn, đồng thời phải chịu lãi suất quá hạn bổ sung (150% lãi trong hạn), các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, ông/bà hoàn toàn chịu trách nhiệm.')],
+    [run('Quá thời hạn nêu trên, khoản vay sẽ bị chuyển sang nợ quá hạn, đồng thời phải chịu lãi suất quá hạn (150% lãi trong hạn), các khoản phí phạt phát sinh và các biện pháp xử lý theo quy định của pháp luật và điều lệ của Quỹ. Mọi hậu quả phát sinh do việc chậm trễ thanh toán, ông/bà hoàn toàn chịu trách nhiệm.')],
     [run('Chúng tôi xin trân trọng cảm ơn sự hợp tác.')],
   ] : [
     [run('Đề nghị ông/bà thanh toán lãi phát sinh cho Quỹ tín dụng nhân dân Bình Nguyên trước '), run(deadline, true), run(', theo đúng cam kết tại hợp đồng tín dụng.')],

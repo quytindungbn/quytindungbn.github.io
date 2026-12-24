@@ -110,7 +110,7 @@ test('giấy quá hạn đề nghị trả gốc và lãi phát sinh', () => {
 
 test('giấy gần đến hạn ghi mức lãi quá hạn 150%', () => {
   const text = noticeModel({ ...data, asOf: new Date(2026, 11, 1) }).paragraphs.flat().map((x) => x.t).join('');
-  assert.ok(text.includes('lãi suất quá hạn bổ sung (150% lãi trong hạn), các khoản phí phạt'));
+  assert.ok(text.includes('lãi suất quá hạn (150% lãi trong hạn), các khoản phí phạt'));
 });
 
 test('giấy quá hạn nói biện pháp xử lý trước, lãi quá hạn sau', () => {

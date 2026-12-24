@@ -4631,6 +4631,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Sau "lãi suất quá hạn" thêm "(150% lãi trong hạn)". Chỉ sửa web.
 
+### 10.212 Giấy gần đến hạn bỏ chữ "bổ sung" (1.0.126)
+
+- Ghi "lãi suất quá hạn (150% lãi trong hạn)", thống nhất với giấy quá hạn và không gây hiểu là cộng thêm ngoài lãi trong hạn. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
