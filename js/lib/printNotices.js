@@ -4,7 +4,7 @@ import { asciiOnly, buildVietQrPayload, vietQrSvg } from './vietQrLocal.js';
 import { transferContent } from './transferContent.js';
 import { hasOverdueLine } from './interestBreakdown.js';
 import { bindPrintPage } from './printPage.js';
-import { bindNoticeExport } from './noticeExport.js';
+import { bindNoticeExport, noticeFileName } from './noticeExport.js';
 
 const DIGITS = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 const UNITS = ['', 'nghìn', 'triệu', 'tỷ'];
@@ -142,6 +142,8 @@ export function noticeModel({ type, contract, customer, org, interest, rate, asO
     type,
     overdue,
     code,
+    name,
+    asOf,
     title: noticeName(type, contract.dueDate, asOf).toLocaleUpperCase('vi'),
     orgName: org?.name || 'Quỹ tín dụng Nhân dân Bình Nguyên',
     contact: [org?.address || '', org?.hotline ? `Hotline: ${org.hotline}` : ''].filter(Boolean).join('  ·  '),
@@ -204,7 +206,7 @@ export function buildNoticeHtml({ logoUrl = '', ...data }) {
   const body = m.paragraphs.map((runs) => `
     <p>${runs.map((x) => (x.b ? `<strong>${h(x.t)}</strong>` : h(x.t))).join('')}</p>`).join('');
   const signs = m.signs.map(([role, note]) => `<div><strong>${role}</strong><small>${note}</small></div>`).join('');
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${h(m.title)} - HĐTD ${code}</title>
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${h(noticeFileName(m, ''))}</title>
     <link data-fonts rel="stylesheet" href="${FONTS_CSS_URL}">
     <style>
       :root{--ink:#000;--fit:1}

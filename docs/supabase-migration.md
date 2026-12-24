@@ -4610,6 +4610,11 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Chọn mục in giấy báo chỉ mở cửa sổ xem trước; hộp thoại in chỉ hiện khi bấm "In giấy báo" (hoặc Ctrl+P). Thu vừa một trang chạy lại ngay trước khi in.
 - Nhật ký thao tác ghi "In …" khi bấm nút in, "Tải PDF/Word …" khi tải; mở xem trước thì không ghi. Chỉ sửa web.
 
+### 10.207 Tên file giấy báo có họ tên người vay (1.0.121)
+
+- File PDF, Word tải về đặt tên `Họ tên_loại giấy_HDTD-số_ngày lập`, ví dụ `Huỳnh Văn Dũng_Thong-bao-qua-han_HDTD-601-25_20261224.pdf`. Ký tự không dùng được trong tên file bị bỏ.
+- Tiêu đề cửa sổ xem trước đặt cùng tên đó, để "Lưu thành PDF" trong hộp thoại in cũng ra đúng tên. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

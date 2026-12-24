@@ -34,11 +34,15 @@ test('không có tài khoản ngân hàng thì Word không có phần QR', () =>
   assert.ok(!doc.includes('QUÉT MÃ') && !doc.includes('rIdQr') && !doc.includes('rIdLogo'));
 });
 
-test('tên file theo loại giấy, số hợp đồng và ngày', () => {
-  const day = new Date(2026, 11, 24);
-  assert.equal(noticeFileName(noticeModel(data), 'pdf', day), 'Thong-bao-qua-han_HDTD-589-25_20261224.pdf');
-  assert.equal(noticeFileName(noticeModel({ ...data, asOf: new Date(2026, 11, 19) }), 'pdf', day), 'Giay-bao-den-han_HDTD-589-25_20261224.pdf');
-  assert.equal(noticeFileName(noticeModel({ ...data, type: 'interest' }), 'docx', day), 'Thong-bao-nop-lai_HDTD-589-25_20261224.docx');
+test('tên file gồm họ tên, loại giấy, số hợp đồng và ngày lập', () => {
+  const named = { ...data, customer: { ...data.customer, name: 'Huỳnh Văn Dũng' } };
+  const file = (extra, ext = 'pdf') => noticeFileName(noticeModel({ ...named, ...extra }), ext);
+  assert.equal(file({}), 'Huỳnh Văn Dũng_Thong-bao-qua-han_HDTD-589-25_20261224.pdf');
+  assert.equal(file({ asOf: new Date(2026, 11, 19) }), 'Huỳnh Văn Dũng_Giay-bao-den-han_HDTD-589-25_20261219.pdf');
+  assert.equal(file({ type: 'interest' }, 'docx'), 'Huỳnh Văn Dũng_Thong-bao-nop-lai_HDTD-589-25_20261224.docx');
+  assert.equal(noticeFileName(noticeModel(data), 'pdf'), 'Nguyễn A & B_Thong-bao-qua-han_HDTD-589-25_20261224.pdf');
+  assert.equal(noticeFileName(noticeModel({ ...data, customer: {} }), 'pdf'), 'Thong-bao-qua-han_HDTD-589-25_20261224.pdf');
+  assert.ok(buildNoticeHtml(named).includes('<title>Huỳnh Văn Dũng_Thong-bao-qua-han_HDTD-589-25_20261224</title>'));
 });
 
 test('cửa sổ in có đủ ba nút, nút in đứng đầu', () => {

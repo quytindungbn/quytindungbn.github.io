@@ -213,11 +213,14 @@ async function wordImages(doc, model) {
   return images;
 }
 
-export function noticeFileName(model, ext, date = new Date()) {
+// Tên file: Họ tên người vay_loại giấy_số hợp đồng_ngày lập.
+export function noticeFileName(model, ext, date = model.asOf || new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   const kind = model.type !== 'due' ? 'Thong-bao-nop-lai' : model.overdue ? 'Thong-bao-qua-han' : 'Giay-bao-den-han';
+  const name = String(model.name || '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '').slice(0, 80).trim();
   const code = model.code.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `${kind}_HDTD-${code}_${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}.${ext}`;
+  const base = [name, kind, `HDTD-${code}`, `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}`].filter(Boolean).join('_');
+  return ext ? `${base}.${ext}` : base;
 }
 
 // Điện thoại mở bảng Chia sẻ (nếu nhận loại file này), còn lại tải xuống.
