@@ -3973,7 +3973,7 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .bs-plan-side .bs-plan-count { margin-left: auto; color: var(--text-muted); font-size: 13px; }
 .bs-plan-count b { margin-right: 4px; font: 700 22px var(--font-serif); color: var(--text); }
 .bs-plan-tiles { display: flex; flex-wrap: wrap; gap: 10px; }
-.bs-plan-tile { display: flex; flex: 1 1 150px; flex-direction: column; align-items: center; gap: 8px; min-width: 0; container-type: inline-size; padding: 14px 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-alt); text-align: center; }
+.bs-plan-tile { display: flex; flex: 1 1 150px; flex-direction: column; align-items: center; gap: 8px; min-width: 0; container-type: inline-size; padding: 14px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-alt); text-align: center; }
 .bs-plan-name { font: 700 13.5px var(--font-serif); }
 .bs-plan-ring { width: 118px; max-width: 100%; height: auto; }
 .bs-plan-ring circle { fill: none; stroke-width: 11; }
@@ -3981,14 +3981,22 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .bs-plan-ring .fill { stroke: var(--color-primary); }
 .is-reached .bs-plan-ring .fill { stroke: var(--success); }
 .bs-plan-ring text { font: 700 20px var(--font-serif); fill: var(--text); }
-.bs-plan-fig, .bs-plan-note { color: var(--text-muted); font-size: 12.5px; }
-.bs-plan-sub { margin-top: auto; white-space: nowrap; color: var(--text-muted); font-size: min(11.5px, 7.6cqi); }
-.bs-plan-fig b { color: var(--text); }
-.bs-plan-fig { white-space: nowrap; font-size: min(12.5px, 8cqi); }
-.bs-plan-arrow { margin-right: 3px; font-size: .8em; font-style: normal; }
+.bs-plan-bars { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; }
+.bs-plan-bars p { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; margin: 0 0 2px; white-space: nowrap; color: var(--text-muted); font-size: min(11.5px, 7.8cqi); }
+.bs-plan-bars b { color: var(--text); font-size: min(12.5px, 8.5cqi); }
+.bs-plan-bars small { font-size: .92em; }
+.bs-plan-bars em { display: block; height: 7px; border-radius: 4px; }
+.bs-plan-bars em.base { background: #b9c6c1; }
+.bs-plan-bars em.now, .bs-plan-bars em.plan { background: var(--color-primary); }
+.bs-plan-bars em.ok { background: var(--success); }
+.bs-plan-bars em.miss { background: var(--danger); }
+.bs-plan-arrow { margin-right: 2px; font-size: .8em; font-style: normal; }
 .bs-plan-arrow.up { color: var(--success); }
 .bs-plan-arrow.down { color: var(--danger); }
-.bs-plan-ok { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border-radius: 99px; background: var(--success-bg); color: #16703a; font-weight: 600; }
+.bs-plan-note { width: 100%; margin-top: auto; color: var(--text-muted); font-size: 12px; }
+.bs-plan-ok, .bs-plan-miss { display: flex; justify-content: center; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 8px; white-space: nowrap; font-size: min(13px, 8.8cqi); font-weight: 700; }
+.bs-plan-ok { background: var(--success-bg); color: #16703a; }
+.bs-plan-miss { background: #fdecea; color: #b3261e; }
 .bs-plan-field small { display: block; min-height: 16px; margin-top: 2px; text-align: right; color: var(--color-primary); font-size: 12px; }
 .bs-plan-show { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 .bs-plan-show input { width: 18px; height: 18px; accent-color: var(--color-primary); }

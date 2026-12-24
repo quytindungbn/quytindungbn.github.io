@@ -4753,6 +4753,12 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - "45,0 tỷ" → "45 tỷ", "5,00" → "5"; số lẻ giữ nguyên. Chỉ sửa web.
 
+### 10.227 Chỉ tiêu kế hoạch: ba thanh so sánh (1.0.141)
+
+- Dưới vòng tròn là ba thanh: "Cuối <năm trước>", "Hiện tại" (kèm ▲/▼ số tăng giảm), "Kế hoạch"; rồi ô "Còn thiếu …" (đỏ) hoặc "Đạt · vượt …" (xanh).
+- Sau chữ "Kế hoạch" ghi (% tăng: số tiền tăng) so với cuối năm trước, ví dụ "Kế hoạch (12%: 4,84)".
+- Thay cho dòng "tăng / kế hoạch tăng (%)" của các mục trên. Lợi nhuận lũy kế không có thanh cuối năm. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

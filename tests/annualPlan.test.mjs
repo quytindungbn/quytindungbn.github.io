@@ -39,7 +39,7 @@ test('số cuối năm lấy tháng 12, không có thì đầu kỳ tháng 01; k
   assert.equal(planProgress(targets, end, [{}, lastYear])[0].base, 220e9);
   const items = planProgress(targets, end, []);
   assert.deepEqual(items.map((i) => i.pct === null), [true, true, true, true, false]);
-  assert.match(text(html({ sources: [] })), /chưa có số cuối năm 2025/);
+  assert.match(text(html({ sources: [] })), /Chưa có số cuối năm 2025/);
 });
 
 test('gần đạt không được làm tròn thành 100%; thiếu số thì để trống', () => {
@@ -56,27 +56,47 @@ test('người xem thấy 5 vòng tròn nhưng không có nút nhập; toàn quy
   assert.match(text(viewer), /Chỉ tiêu kế hoạch năm 2026/);
   assert.match(text(viewer), /Số liệu đến 30\/11\/2026 · mức tăng so với cuối năm 2025/);
   assert.match(text(viewer), /1\/5 chỉ tiêu đã đạt/);
-  assert.match(text(viewer), /▲ 5 \/ 10 tỷ \(20,0%\)/, 'tam giác, số tăng / kế hoạch tăng, % của kế hoạch tăng');
+  assert.match(text(viewer), /Cuối 2025 50 tỷ Hiện tại ▲ 5 55 tỷ Kế hoạch \(20%: 10\) 60 tỷ Còn thiếu 5 tỷ/, 'ba số có tên rồi tới kết quả');
   assert.match(viewer, /bs-plan-arrow up" role="img" aria-label="Tăng">▲/);
-  assert.doesNotMatch(text(viewer), /Tăng \d/, 'không còn chữ Tăng trước số');
-  const down = html({ report: { ...report, figures: { end: { ...end, assets: 215e9 } } } });
-  assert.match(down, /bs-plan-arrow down" role="img" aria-label="Giảm">▼/);
-  assert.match(text(down), /▼ 5 \/ 25 tỷ \(11,4%\)/);
-  assert.match(text(viewer), /3,12 \/ 3,30 tỷ lũy kế|3,12 \/ 3,30 tỷ /, 'lợi nhuận giữ nguyên, không có % tăng');
-  assert.match(text(viewer), /50 → 55 · KH 60 tỷ/);
-  assert.match(text(viewer), /Đạt · vượt 5,70 tỷ/);
+  assert.match(text(viewer), /Đạt · vượt 5,7 tỷ/);
   assert.doesNotMatch(viewer, /data-plan-edit/);
   assert.match(html({ superAdmin: true }), /data-plan-edit/);
 });
 
-test('% trong ngoặc là của kế hoạch tăng: 40,16 → 45 tỷ là 12,1%, không phải % đã tăng', () => {
+const only = (key, over) => {
+  const all = html(over);
+  const from = all.indexOf(`data-plan="${key}"`), next = all.indexOf('data-plan="', from + 1);
+  return all.slice(from, next < 0 ? all.length : next);
+};
+
+test('ba thanh: số lớn nhất dài 100%, chưa đạt thanh đỏ, đạt thanh xanh, giảm có tam giác đỏ', () => {
+  const loans = only('grossLoans');
+  assert.deepEqual([...loans.matchAll(/<em class="(\w+)" style="width:([\d.]+)%">/g)].map((m) => [m[1], m[2]]), [['base', '83.3'], ['miss', '91.7'], ['plan', '100.0']]);
+  assert.match(only('customerDeposits'), /<em class="ok" style="width:100\.0%">/);
+  const down = only('assets', { report: { ...report, figures: { end: { ...end, assets: 215e9 } } } });
+  assert.match(down, /bs-plan-arrow down" role="img" aria-label="Giảm">▼/);
+  assert.match(text(down), /Hiện tại ▼ 5 215 tỷ/);
+  assert.match(down, /<em class="miss"/);
+  assert.doesNotMatch(text(loans), /%\)/, 'mẫu ba thanh không ghi % trong ngoặc');
+});
+
+test('sau chữ Kế hoạch là (% tăng: số tiền tăng): 40,16 → 45 tỷ là (12,1%: 4,84)', () => {
   const out = text(planSectionHtml({ report: { ...report, figures: { end: { grossLoans: 45.77e9 } } }, sources: [{ grossLoans: 40.16e9 }], plan: { ...plan, targets: { grossLoans: 45e9 } }, ready: true, superAdmin: false }));
-  assert.match(out, /▲ 5,61 \/ 4,84 tỷ \(12,1%\)/);
-  assert.doesNotMatch(out, /\(14,0%\)/);
+  assert.match(out, /Cuối 2025 40,2 tỷ Hiện tại ▲ 5,61 45,8 tỷ Kế hoạch \(12,1%: 4,84\) 45 tỷ Đạt · vượt 0,77 tỷ/);
+  assert.match(text(html({ plan: { ...plan, targets: { assets: 209e9 } } })), /Kế hoạch \(-5%: -11\) 209 tỷ/, 'kế hoạch giảm thì ghi dấu trừ');
+});
+
+test('lợi nhuận lũy kế chỉ có hiện tại và kế hoạch; chưa nhập kế hoạch thì không có thanh kế hoạch', () => {
+  const profit = only('profit');
+  assert.equal(profit.match(/<em /g).length, 2);
+  assert.match(text(profit), /Hiện tại 3,12 tỷ Kế hoạch 3,3 tỷ Còn thiếu 0,18 tỷ/);
+  const none = only('grossLoans', { plan: { ...plan, targets: { assets: 245e9 } } });
+  assert.match(text(none), /Chưa nhập kế hoạch/);
+  assert.doesNotMatch(none, /class="plan"/);
 });
 
 test('số tròn bỏ ",0", số lẻ giữ nguyên', () => {
-  assert.deepEqual([45e9, 40.2e9, 6e9, 6.5e9, 100e9, 205.7e9].map(billion), ['45', '40,2', '6', '6,50', '100', '205,7']);
+  assert.deepEqual([45e9, 40.2e9, 6e9, 6.5e9, 100e9, 205.7e9].map(billion), ['45', '40,2', '6', '6,5', '100', '205,7']);
 });
 
 test('ẩn, chưa nhập hoặc chưa chạy SQL: người xem không thấy gì, toàn quyền thấy dòng nhắc', () => {
@@ -92,7 +112,7 @@ test('ẩn, chưa nhập hoặc chưa chạy SQL: người xem không thấy gì
 test('ô nhập: chấm hàng nghìn, đổi ra tỷ kèm mức tăng, nút tích hiện / ẩn', () => {
   assert.equal(groupDigits('0245000000000đ'), '245.000.000.000');
   assert.equal(amountHint('60.000.000.000', 50e9, 2026), '= 60 tỷ · tăng 10 tỷ (20,0%) so với 50 tỷ cuối 2025');
-  assert.equal(amountHint('3.300.000.000'), '= 3,30 tỷ');
+  assert.equal(amountHint('3.300.000.000'), '= 3,3 tỷ');
   assert.equal(amountHint('', 50e9, 2026), 'Cuối năm 2025: 50 tỷ');
   assert.equal(amountHint(''), '');
   assert.deepEqual(planTargetsFrom([['assets', '245.000.000.000'], ['profit', ''], ['grossLoans', '0']]), { assets: 245e9 });

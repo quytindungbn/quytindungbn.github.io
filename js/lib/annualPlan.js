@@ -37,8 +37,8 @@ export function planProgress(targets, end, sources = []) {
 }
 
 const vi = (n, d) => new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
-// Số tròn thì bỏ ",0" / ",00": 45,0 → 45.
-const round = (n, d) => vi(n, d).replace(/,0+$/, '');
+// Bỏ số 0 thừa sau dấu phẩy: 45,0 → 45; 7,30 → 7,3.
+const round = (n, d) => vi(n, d).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '');
 export const billion = (v) => round(v / 1e9, Math.abs(v) < 1e10 ? 2 : 1);
 const gapAmount = (v) => (Math.abs(v) < 1e7 ? `${vi(Math.abs(v) / 1e6, 0)} triệu` : `${billion(Math.abs(v))} tỷ`);
 // Chưa đạt thì tối đa 99,9%, để 99,96% không hiện thành 100%.
@@ -53,30 +53,35 @@ const verb = (v) => (v < 0 ? 'Giảm' : 'Tăng');
 // Tam giác xanh / đỏ thay chữ Tăng / Giảm.
 const arrow = (v) => (Math.abs(v) < 5e6 ? '' : `<i class="bs-plan-arrow ${v < 0 ? 'down' : 'up'}" role="img" aria-label="${verb(v)}">${v < 0 ? '▼' : '▲'}</i>`);
 
-function figuresHtml(item, year) {
-  const amount = (v) => (v === null ? '—' : billion(v));
-  const target = item.target > 0 ? billion(item.target) : '—';
-  if (item.flow) return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: 'lũy kế từ đầu năm' };
-  if (item.done === null) {
-    return { main: `<b>${amount(item.actual)}</b> / ${target} tỷ`, sub: item.actual === null ? '' : `chưa có số cuối năm ${year - 1}` };
-  }
-  // % trong ngoặc đi với số đứng ngay trước nó: kế hoạch tăng; chưa nhập kế hoạch thì số đã tăng.
-  const rate = item.base > 0 ? ` (${vi((Math.abs(item.need ?? item.done) / item.base) * 100, 1)}%)` : '';
-  const need = item.need === null ? '' : ` / ${exact(item.need)}`;
-  const main = `${arrow(item.done)}<b>${exact(item.done)}</b>${need} tỷ${rate}`;
-  return { main, sub: `${billion(item.base)} → ${billion(item.actual)} · KH ${target}${item.target > 0 ? ' tỷ' : ''}` };
+// Ba thanh so sánh: cuối năm trước, hiện tại, kế hoạch; số lớn nhất dài hết ô.
+function barsHtml(item, year) {
+  const change = item.flow || item.done === null || !arrow(item.done) ? '' : ` ${arrow(item.done)}${exact(item.done)}`;
+  // Sau chữ "Kế hoạch": (% tăng: số tiền tăng) so với cuối năm trước.
+  const ask = item.flow || item.need === null || !(item.base > 0) ? ''
+    : ` <small>(${round((item.need / item.base) * 100, 1)}%: ${item.need < 0 ? '-' : ''}${exact(item.need)})</small>`;
+  const rows = [
+    !item.flow && item.base !== null && { tone: 'base', label: `Cuối ${year - 1}`, value: item.base },
+    { tone: item.pct === null ? 'now' : item.reached ? 'ok' : 'miss', label: `Hiện tại${change}`, value: item.actual },
+    item.target > 0 && { tone: 'plan', label: `Kế hoạch${ask}`, value: item.target },
+  ].filter(Boolean);
+  const top = Math.max(...rows.map((row) => row.value ?? 0));
+  const width = (v) => (v > 0 ? ((v / top) * 100).toFixed(1) : 0);
+  return `<div class="bs-plan-bars">${rows.map((row) => `<div><p><span>${row.label}</span><b>${row.value === null ? '—' : `${billion(row.value)} tỷ`}</b></p><em class="${row.tone}" style="width:${width(row.value)}%"></em></div>`).join('')}</div>`;
+}
+
+function statusHtml(item, year) {
+  if (!(item.target > 0)) return 'Chưa nhập kế hoạch';
+  if (item.reached) return `<span class="bs-plan-ok">${CHECK}${item.gap > 0 ? `Đạt · vượt ${gapAmount(item.gap)}` : 'Đạt kế hoạch'}</span>`;
+  if (item.pct !== null) return `<span class="bs-plan-miss">Còn thiếu ${gapAmount(item.gap)}</span>`;
+  return item.actual === null ? '' : `Chưa có số cuối năm ${year - 1}`;
 }
 
 function tileHtml(item, year) {
   const share = item.pct === null ? 0 : Math.min(Math.max(item.pct, 0), 100) / 100;
   const center = item.pct === null ? '—' : percentText(item);
-  const figures = figuresHtml(item, year);
-  let note = item.target > 0 ? '' : '<span>Chưa nhập kế hoạch</span>';
-  if (item.reached) note = `<span class="bs-plan-ok">${CHECK}${item.gap > 0 ? `Đạt · vượt ${gapAmount(item.gap)}` : 'Đạt kế hoạch'}</span>`;
-  else if (item.pct !== null) note = `<span>còn thiếu ${gapAmount(item.gap)}</span>`;
   return `<div class="bs-plan-tile${item.reached ? ' is-reached' : ''}" data-plan="${item.key}"><strong class="bs-plan-name">${item.label}</strong>
     <svg class="bs-plan-ring" viewBox="0 0 118 118" role="img" aria-label="${item.label}: ${center}"><circle class="track" cx="59" cy="59" r="${RADIUS}"/>${share > 0 ? `<circle class="fill" cx="59" cy="59" r="${RADIUS}" stroke-dasharray="${(share * LENGTH).toFixed(2)} ${LENGTH.toFixed(2)}" transform="rotate(-90 59 59)"/>` : ''}<text x="59" y="66" text-anchor="middle">${center}</text></svg>
-    <div class="bs-plan-fig">${figures.main}</div><div class="bs-plan-note">${note}</div><div class="bs-plan-sub">${figures.sub}</div></div>`;
+    ${barsHtml(item, year)}<div class="bs-plan-note">${statusHtml(item, year)}</div></div>`;
 }
 
 const card = (body, extra = '') => `<div class="card card-pad bs-section bs-plan${extra}" id="bs-sec-plan">${body}</div>`;
