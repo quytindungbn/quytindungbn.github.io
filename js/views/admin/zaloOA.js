@@ -94,8 +94,7 @@ function summaryHtml(isSuper) {
   const missing = zaloTemplateStatus(org).missing.map((name) => `“${name}”`);
   const since = Date.now() - 30 * 86400000;
   const recent = S.listZaloSendLog().filter((l) => new Date(l.sentAt).getTime() >= since && S.isZaloLogVisible(l));
-  const sends = groupSendLogs(recent);
-  const ok = sends.filter((g) => g.logs.every((l) => l.status === 'success')).length;
+  const ok = recent.filter((l) => l.status === 'success').length;
 
   const autoCount = S.summarizeZaloAutoByOwner().total;
   const banner = missing.length && activeTab !== 'config' ? `
@@ -111,7 +110,7 @@ function summaryHtml(isSuper) {
   return `${banner}<div class="oa-kps">
     ${tile(S.listZaloCustomers().length, 'Khách OA', 'đã thêm')}
     ${autoTile}
-    ${tile(sends.length ? `${ok}<small>/${sends.length}</small>` : '0', 'Thành công', '30 ngày qua', 'e')}
+    ${tile(recent.length ? `${ok}<small>/${recent.length}</small>` : '0', 'Thành công', '30 ngày qua', 'e')}
   </div>`;
 }
 function bindSummary(root, contentEl) {
@@ -1074,8 +1073,9 @@ function drawLogTab(slot) {
     logItemsById = new Map(items.map((x) => [String(x.id), x]));
     if (logQuery.trim()) items = items.filter(logMatchesQuery(logQuery));
 
-    const statusCnt = { all: items.length, success: items.filter((x) => x.allOk).length };
-    statusCnt.error = items.length - statusCnt.success;
+    const sentAll = items.flatMap((x) => x.recips);
+    const statusCnt = { all: sentAll.length, success: sentAll.filter((r) => r.l.status === 'success').length };
+    statusCnt.error = statusCnt.all - statusCnt.success;
     const rows = items.filter((x) => logStatusFilter === 'all' || (logStatusFilter === 'success' ? x.allOk : !x.allOk));
     const hasFilter = logStatusFilter !== 'all' || logFromDate || logToDate || logQuery.trim();
 
@@ -1101,7 +1101,7 @@ function drawLogTab(slot) {
       <div class="card card-pad mb-16 lg-card">
       <div class="oa-sec-h"><h2>Lịch sử gửi tin</h2></div>
       <div class="text-sm text-muted mb-8">${rows.length} lần gửi${hasFilter ? ' (đã lọc)' : ''}${fromMs === null ? (logViewFrom === null ? ' trong 1 tháng gần nhất' : (logCoveredFrom === -Infinity && viewFromMs <= 0 ? ' (toàn bộ lịch sử)' : ` từ ${formatDate(new Date(viewFromMs))} đến nay`)) : ''} · <b style="color:var(--success)">${successCount} thành công</b> · <b style="color:var(--danger)">${errorCount} lỗi</b></div>
-      ${rows.length ? days.map((g) => { const ok = g.items.filter((x) => x.allOk).length, bad = g.items.length - ok, people = countReached(g.items.flatMap((x) => x.recips.map((r) => r.l))); return `<div class="oa-day lg-day"><span>${dayLabel(g)}</span><em>${g.items.length} lần gửi<i class="lg-dc is-zero">${people} người nhận</i><i class="lg-dc ${ok ? 'is-ok' : 'is-zero'}">${ok} thành công</i><i class="lg-dc ${bad ? 'is-err' : 'is-zero'}">${bad} lỗi</i></em></div>${g.items.map(logRowHtml).join('')}`; }).join('')
+      ${rows.length ? days.map((g) => { const sent = g.items.flatMap((x) => x.recips.map((r) => r.l)), ok = sent.filter((l) => l.status === 'success').length, bad = sent.length - ok, people = countReached(sent); return `<div class="oa-day lg-day"><span>${dayLabel(g)}</span><em>${g.items.length} lần gửi<i class="lg-dc is-zero">${people} người nhận</i><i class="lg-dc ${ok ? 'is-ok' : 'is-zero'}">${ok} thành công</i><i class="lg-dc ${bad ? 'is-err' : 'is-zero'}">${bad} lỗi</i></em></div>${g.items.map(logRowHtml).join('')}`; }).join('')
         : emptyState({ iconName: 'message', title: 'Không có lần gửi nào phù hợp', message: hasFilter ? 'Thử bỏ bớt từ khóa, bộ lọc trạng thái hoặc thời gian.' : 'Log sẽ hiện ở đây sau khi hệ thống gửi tin Zalo (tự động hoặc gửi tay).' })}
       ${moreHtml}
       </div>

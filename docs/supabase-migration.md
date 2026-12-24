@@ -4640,6 +4640,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Dòng ngày ghi "X lần gửi · Y người nhận". Một lần gửi cho cả người vay và người cùng vay tính 1 lần, 2 người nhận.
 - Người nhận đếm theo số điện thoại gửi thành công (`countReached` trong `js/lib/sendLogGroups.js`), nên một số nhận tin của hai hợp đồng vẫn tính 1 người; khi đó ít hơn số tin Zalo đếm. Chỉ sửa web.
 
+### 10.214 "Thành công" và "Lỗi" đếm theo từng người nhận (1.0.128)
+
+- Dòng ngày, nút lọc trạng thái và ô "Thành công 30 ngày" trong Quản lý OA đếm mỗi người nhận một lượt, khớp cách Zalo đếm tin. "Lần gửi" vẫn đếm theo lần. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
