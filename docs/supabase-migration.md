@@ -4759,6 +4759,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 - Sau chữ "Kế hoạch" ghi (% tăng: số tiền tăng) so với cuối năm trước, ví dụ "Kế hoạch (12%: 4,84 tỷ)".
 - Thay cho dòng "tăng / kế hoạch tăng (%)" của các mục trên. Lợi nhuận lũy kế không có thanh cuối năm. Chỉ sửa web.
 
+### 10.228 Chỉ tiêu kế hoạch: sau "Kế hoạch" chỉ còn mũi tên và % (1.0.143)
+
+- "Kế hoạch (▲24,5%)" thay cho "(24,5%: 9,84 tỷ)" ở mục 10.227, để hàng không bị thu chữ. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

@@ -56,9 +56,9 @@ const arrow = (v) => (Math.abs(v) < 5e6 ? '' : `<i class="bs-plan-arrow ${v < 0 
 // Ba thanh so sánh: cuối năm trước, hiện tại, kế hoạch; số lớn nhất dài hết ô.
 function barsHtml(item, year) {
   const change = item.flow || item.done === null || !arrow(item.done) ? '' : ` ${arrow(item.done)}${exact(item.done)}`;
-  // Sau chữ "Kế hoạch": (% tăng: số tiền tăng) so với cuối năm trước.
+  // Sau chữ "Kế hoạch": mũi tên và % kế hoạch tăng / giảm so với cuối năm trước.
   const ask = item.flow || item.need === null || !(item.base > 0) ? ''
-    : ` <small>(${round((item.need / item.base) * 100, 1)}%: ${item.need < 0 ? '-' : ''}${exact(item.need)} tỷ)</small>`;
+    : ` (${arrow(item.need)}${round((Math.abs(item.need) / item.base) * 100, 1)}%)`;
   const rows = [
     !item.flow && item.base !== null && { tone: 'base', label: `Cuối ${year - 1}`, value: item.base },
     { tone: item.pct === null ? 'now' : item.reached ? 'ok' : 'miss', label: `Hiện tại${change}`, value: item.actual },

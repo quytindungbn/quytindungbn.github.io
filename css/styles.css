@@ -3984,7 +3984,6 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 .bs-plan-bars { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; }
 .bs-plan-bars p { display: flex; justify-content: space-between; align-items: baseline; gap: 2px; margin: 0 0 2px; white-space: nowrap; color: var(--text-muted); font-size: min(11.5px, calc(208cqi / var(--n, 20))); }
 .bs-plan-bars b { color: var(--text); font-size: 1.08em; }
-.bs-plan-bars small { font-size: .92em; }
 .bs-plan-bars em { display: block; height: 7px; border-radius: 4px; }
 .bs-plan-bars em.base { background: #b9c6c1; }
 .bs-plan-bars em.now, .bs-plan-bars em.plan { background: var(--color-primary); }
