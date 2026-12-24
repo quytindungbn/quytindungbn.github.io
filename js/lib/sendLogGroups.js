@@ -20,3 +20,9 @@ export function groupSendLogs(logs, windowMs = SEND_GROUP_WINDOW_MS) {
   }
   return out;
 }
+
+// Số người thật sự nhận được tin: đếm số điện thoại khác nhau đã gửi thành công.
+export function countReached(logs) {
+  return new Set((logs || []).filter((l) => l.status === 'success' && l.phone)
+    .map((l) => String(l.phone).replace(/\D/g, '').replace(/^84/, '0'))).size;
+}

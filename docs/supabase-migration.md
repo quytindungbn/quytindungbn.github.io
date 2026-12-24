@@ -4635,6 +4635,11 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Ghi "lãi suất quá hạn (150% lãi trong hạn)", thống nhất với giấy quá hạn và không gây hiểu là cộng thêm ngoài lãi trong hạn. Chỉ sửa web.
 
+### 10.213 Lịch sử OA ghi thêm số người nhận theo ngày (1.0.127)
+
+- Dòng ngày ghi "X lần gửi · Y người nhận". Một lần gửi cho cả người vay và người cùng vay tính 1 lần, 2 người nhận.
+- Người nhận đếm theo số điện thoại gửi thành công (`countReached` trong `js/lib/sendLogGroups.js`), nên một số nhận tin của hai hợp đồng vẫn tính 1 người; khi đó ít hơn số tin Zalo đếm. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
