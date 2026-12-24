@@ -12,6 +12,7 @@ import { escapeHtml, formatNumber, formatVND, compactParts } from '../../utils.j
 import { icon } from '../../icons.js';
 import { periodStepperHtml } from '../../components/ui.js';
 import { capitalUseHtml, mountCapitalUse } from '../../lib/capitalUse.js';
+import { planSectionHtml, planFormHtml, planTargetsFrom, groupDigits, amountHint } from '../../lib/annualPlan.js';
 import { kvGet, kvSet } from '../../lib/kvCache.js';
 import { trailText } from '../../lib/activityLabels.js';
 
@@ -26,6 +27,8 @@ let skipCache = false;
 const remoteProvisions = new Map();
 const pendingProvisions = new Set();
 const openRows = new Set();
+// Kế hoạch năm: { year: dòng annual_plans }; ready = đã hỏi máy chủ xong.
+let plans = { rows: new Map(), ready: false, error: '' };
 
 const monthName = (ym) => `Tháng ${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
 const logMonthPick = (ym) => S.logUiActionLater('bs-month', 'bs-view', `Quản trị: xem bảng cân đối **${monthName(ym)}**`);
@@ -148,6 +151,7 @@ function resetIfChangedUser() {
   selectedMonth = null;
   loadedFor = session?.id;
   hasLoaded = false;
+  plans = { rows: new Map(), ready: false, error: '' };
   requestId++;
   loadingPromise = null;
   remoteProvisions.clear();
@@ -246,6 +250,7 @@ function startLoad() {
 export async function render(contentEl) {
   resetIfChangedUser();
   latestContentEl = contentEl;
+  void loadPlans();
   if (hasLoaded) { remoteProvisions.delete(selectedMonth); draw(contentEl); return; }
   contentEl.innerHTML = '<div class="card card-pad text-muted">Đang tải bảng cân đối kế toán...</div>';
 
@@ -564,6 +569,58 @@ function provisionComparison(report) {
     </tbody></table></div></div>`;
 }
 
+async function loadPlans() {
+  const uid = loadedFor;
+  let next;
+  try {
+    const { data, error } = await makeClient().from('annual_plans').select('year, targets, visible');
+    if (error) throw new Error(error.message);
+    next = { rows: new Map((data || []).map((row) => [String(row.year), row])), ready: true, error: '' };
+  } catch (e) {
+    const missing = /annual_plans/.test(e?.message || '');
+    next = { rows: plans.rows, ready: true, error: missing ? 'Chưa chạy SQL tạo bảng kế hoạch (docs mục 10.220).' : 'Không tải được kế hoạch. Bấm Làm mới để thử lại.' };
+  }
+  if (uid !== loadedFor) return;
+  const key = (p) => JSON.stringify([p.ready, p.error, [...p.rows]]);
+  const changed = key(next) !== key(plans);
+  plans = next;
+  if (changed && hasLoaded && latestContentEl && onThisPage()) draw(latestContentEl);
+}
+
+function editPlan(year, contentEl) {
+  const plan = plans.rows.get(year);
+  openModal({
+    title: `Kế hoạch năm ${year}`,
+    bodyHtml: planFormHtml({ year, plan }),
+    footHtml: '<button class="btn btn-outline" data-cancel>Hủy</button><button class="btn btn-primary" data-save>Lưu kế hoạch</button>',
+    onMount(sheet, close) {
+      sheet.querySelectorAll('[data-target]').forEach((input) => input.addEventListener('input', () => {
+        input.value = groupDigits(input.value);
+        input.parentElement.querySelector('small').textContent = amountHint(input.value);
+      }));
+      sheet.querySelector('[data-cancel]').addEventListener('click', close);
+      sheet.querySelector('[data-save]').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const session = S.getSession();
+        if (!S.isSuperAdmin(session?.id)) { toast('Chỉ quản trị viên toàn quyền được nhập kế hoạch.', 'error'); close(); return; }
+        button.disabled = true;
+        const targets = planTargetsFrom([...sheet.querySelectorAll('[data-target]')].map((input) => [input.dataset.target, input.value]));
+        const visible = sheet.querySelector('[data-visible]').checked;
+        const { error } = await makeClient().from('annual_plans')
+          .upsert({ year: Number(year), targets, visible, updated_by: session.id, updated_at: new Date().toISOString() }, { onConflict: 'year' });
+        if (error) { toast(/annual_plans/.test(error.message || '') ? 'Chưa chạy SQL tạo bảng kế hoạch (docs mục 10.220).' : `Không lưu được: ${error.message}`, 'error'); button.disabled = false; return; }
+        S.logUiAction('settings', `Quản trị: lưu kế hoạch năm **${year}**${visible ? '' : ' (đang ẩn)'}`);
+        close();
+        toast(`Đã lưu kế hoạch năm ${year}`, 'success');
+        plans.rows.set(year, { year: Number(year), targets, visible });
+        plans.error = '';
+        draw(contentEl);
+        void loadPlans();
+      });
+    },
+  });
+}
+
 function draw(contentEl) {
   const superAdmin = S.isSuperAdmin(S.getSession()?.id);
   const report = reports.find((r) => r.year_month === selectedMonth);
@@ -623,6 +680,7 @@ function draw(contentEl) {
         ${stat('Tiền gửi tại TCTD', end.tctdDeposits, start.tctdDeposits, 'c-orange')}
         ${stat('Lợi nhuận lũy kế', end.profit, start.profit, 'c-pink', true)}
       </div>` : ''}</div>
+    ${planSectionHtml({ report, plan: plans.rows.get(report?.year_month.slice(0, 4)), ready: plans.ready, error: plans.error, superAdmin })}
     ${!report ? `<div class="card card-pad"><p>Chưa có bảng cân đối nào. Quản trị viên toàn quyền có thể nạp file .xls hoặc .xlsx của từng tháng.</p></div>` : `
     <div class="card card-pad bs-section bs-trend-section" id="bs-sec-trend"><h3 class="bs-sec-h">Biến động</h3>${trendChart(reports)}</div>
     ${profitSection(report)}
@@ -638,6 +696,7 @@ function draw(contentEl) {
     ${ratiosHtml}`}</div></div>`;
 
   mountCapitalUse(contentEl);
+  contentEl.querySelector('[data-plan-edit]')?.addEventListener('click', () => editPlan(report.year_month.slice(0, 4), contentEl));
   contentEl.querySelectorAll('.bs-bar .period-step-btn').forEach((button) => button.addEventListener('click', () => {
     const target = reports[reports.findIndex((r) => r.year_month === selectedMonth) + Number(button.dataset.step)];
     if (!target) return;

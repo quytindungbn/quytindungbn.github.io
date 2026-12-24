@@ -4670,6 +4670,61 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 - Chỉ có một dòng lãi: "Lãi tạm tính đến ngày …:" rồi tới số tiền ngay sau, căn trái (bản in, PDF, Word).
 - Nhiều dòng (có lãi quá hạn) và giấy đến hạn: số tiền căn phải như cũ. Chỉ sửa web.
 
+### 10.220 Kế hoạch năm trên trang Quản trị (1.0.134)
+
+- Mục "Kế hoạch năm" nằm sau "Tổng hợp": 5 vòng tròn tỷ lệ (tổng tài sản, dư nợ cho vay, huy động tiền gửi, vốn điều lệ, lợi nhuận lũy kế).
+- Tỷ lệ = số cuối kỳ trên bảng cân đối đang xem chia kế hoạch cả năm. Lợi nhuận = thu trừ chi trên bảng cân đối.
+- Chỉ quản trị toàn quyền nhập kế hoạch và tích "Hiện mục" (theo từng năm). Khi ẩn, người khác không đọc được cả ở máy chủ.
+- Số kế hoạch để ở bảng riêng `annual_plans`, không để ở `orgs` vì bảng đó ai cũng đọc được.
+- Cần chạy SQL dưới đây một lần (file `supabase/migrations/20261224_annual_plans.sql`). Không cần deploy hàm.
+
+```sql
+-- Kế hoạch năm (docs mục 10.220). Chạy trong SQL Editor, chạy lại vẫn an toàn.
+create table if not exists public.annual_plans (
+  year int primary key check (year between 2000 and 2100),
+  targets jsonb not null default '{}'::jsonb check (jsonb_typeof(targets) = 'object'),
+  visible boolean not null default true,
+  updated_by text not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.annual_plans enable row level security;
+revoke all on public.annual_plans from public, anon;
+grant select, insert, update on public.annual_plans to authenticated;
+
+-- Đọc: quản trị toàn quyền; người được xem cân đối chỉ đọc được khi mục đang hiện.
+drop policy if exists "annual plan reads" on public.annual_plans;
+create policy "annual plan reads" on public.annual_plans for select to authenticated
+  using ((auth.jwt() ->> 'app_role') = 'admin' and exists (
+    select 1 from public.admins a where a.id = (auth.jwt() ->> 'row_id')
+      and (a.role = 'super' or (a.can_view_balance_sheet and annual_plans.visible))));
+
+-- Ghi: chỉ quản trị toàn quyền.
+drop policy if exists "annual plan super inserts" on public.annual_plans;
+create policy "annual plan super inserts" on public.annual_plans for insert to authenticated
+  with check ((auth.jwt() ->> 'app_role') = 'admin' and updated_by = (auth.jwt() ->> 'row_id') and exists (
+    select 1 from public.admins a where a.id = (auth.jwt() ->> 'row_id') and a.role = 'super'));
+
+drop policy if exists "annual plan super updates" on public.annual_plans;
+create policy "annual plan super updates" on public.annual_plans for update to authenticated
+  using ((auth.jwt() ->> 'app_role') = 'admin' and exists (
+    select 1 from public.admins a where a.id = (auth.jwt() ->> 'row_id') and a.role = 'super'))
+  with check ((auth.jwt() ->> 'app_role') = 'admin' and updated_by = (auth.jwt() ->> 'row_id') and exists (
+    select 1 from public.admins a where a.id = (auth.jwt() ->> 'row_id') and a.role = 'super'));
+
+-- Phiên đã bị thu hồi thì không đọc / ghi được (giống các bảng khác).
+do $$ begin
+  if to_regprocedure('public.session_live()') is not null then
+    drop policy if exists "session live" on public.annual_plans;
+    create policy "session live" on public.annual_plans as restrictive for all to authenticated
+      using ((select public.session_live())) with check ((select public.session_live()));
+  end if;
+end $$;
+
+select 'Đã tạo bảng kế hoạch năm' as ket_qua, count(*) as so_quy_tac
+from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
+```
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

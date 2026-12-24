@@ -46,7 +46,7 @@ declare
 begin
   foreach t in array array['admins', 'customers', 'contracts', 'requests', 'chat_messages', 'push_subscriptions', 'customer_notes', 'customer_note_log',
                            'call_log', 'monthly_snapshots', 'balance_sheet_reports', 'zalo_auto_send_list', 'zalo_customers', 'zalo_send_log',
-                           'activity_log', 'interest_rate_table'] loop
+                           'activity_log', 'interest_rate_table', 'annual_plans'] loop
     if to_regclass('public.' || t) is not null then
       execute format('drop policy if exists "session live" on public.%I', t);
       execute format('create policy "session live" on public.%I as restrictive for all to authenticated using ((select public.session_live())) with check ((select public.session_live()))', t);
