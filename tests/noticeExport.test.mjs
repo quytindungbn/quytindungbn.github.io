@@ -115,5 +115,5 @@ test('giấy gần đến hạn ghi mức lãi quá hạn 150%', () => {
 
 test('giấy quá hạn nói biện pháp xử lý trước, lãi quá hạn sau', () => {
   const text = noticeModel(data).paragraphs.flat().map((x) => x.t).join('');
-  assert.ok(text.includes('điều lệ của Quỹ, đồng thời khoản vay tiếp tục chịu lãi suất quá hạn và các khoản phí phạt phát sinh.'));
+  assert.ok(text.includes('điều lệ của Quỹ, đồng thời khoản vay tiếp tục chịu lãi suất quá hạn (150% lãi trong hạn) và các khoản phí phạt phát sinh.'));
 });

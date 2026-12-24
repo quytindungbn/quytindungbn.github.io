@@ -4627,6 +4627,10 @@ Hàm `create-account` gửi thêm `hasCollateral`, `collateralType`, `collateral
 
 - Nói biện pháp xử lý trước, rồi đến lãi quá hạn và phí phạt. Chỉ sửa web.
 
+### 10.211 Giấy quá hạn ghi mức 150% (1.0.125)
+
+- Sau "lãi suất quá hạn" thêm "(150% lãi trong hạn)". Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
