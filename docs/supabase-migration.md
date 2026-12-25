@@ -4767,6 +4767,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - Trong cửa sổ hợp đồng, bấm dòng đó mở "Lịch sử gửi tin OA" của riêng hợp đồng (tối đa 200 lần gần nhất, cả lần lỗi); bấm từng lần để xem nội dung tin. Chỉ sửa web.
 
+### 10.230 Lịch sử gửi OA mở từ hợp đồng: theo khách hàng (1.0.145)
+
+- Thay mục 10.229: bấm dòng "Đã gửi … ngày …" ra mọi lần gửi cho khách hàng đó (mọi hợp đồng, cả lần lỗi, tối đa 200 lần gần nhất). Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

@@ -21,7 +21,7 @@ import { buildLoanSummaryText } from '../../lib/loanSummary.js';
 import { printNotice, noticeName } from '../../lib/printNotices.js';
 import { breakdownLines, breakdownTermText, hasOverdueLine, hasWaivedLine, isoAddDays } from '../../lib/interestBreakdown.js';
 import { openImportPreview, openImportHistory, importSummaryHtml, importDetailsHtml, bindImportDetails } from './importReview.js';
-import { openContractSendHistory } from './zaloOA.js';
+import { openCustomerSendHistory } from './zaloOA.js';
 
 export function renderHeader(headerEl) {
   headerEl.innerHTML = pageHeader({ title: 'Khách hàng & Hợp đồng' });
@@ -1522,7 +1522,7 @@ function zaloHintHtml(inZaloList, zaloCooldownDaysLeft, lastZaloSend) {
 
   const how = lastZaloSend.triggeredBy === 'auto' ? 'tự động' : 'bằng tay';
   const lastText = `Đã gửi ${how} ngày <strong>${formatDate(vnWall(lastZaloSend.sentAt))}</strong>`;
-  // Bấm vào dòng này để xem lịch sử gửi của hợp đồng.
+  // Bấm vào dòng này để xem lịch sử gửi của khách hàng.
   const link = (cls, mark, body) => `<button type="button" class="field-hint zalo-history-link${cls}" data-zalo-history title="Xem lịch sử gửi tin OA">${mark}<span>${body}</span><span class="zalo-history-go">${icon('chevronRight', 'icon-sm')}</span></button>`;
   if (zaloCooldownDaysLeft > 0) {
     return link(' text-danger', icon('alert', 'icon-sm'), `${lastText} (còn <strong style="white-space:nowrap">${zaloCooldownDaysLeft} ngày</strong> gửi lại được)`);
@@ -2160,7 +2160,7 @@ export function openContractView(customerId, contract, { readOnly = false, reope
       if (oaSlot) bindOaSlot();
 
       if (zaloHintWrap) zaloHintWrap.addEventListener('click', (e) => {
-        if (e.target.closest('[data-zalo-history]')) openContractSendHistory(contract);
+        if (e.target.closest('[data-zalo-history]')) openCustomerSendHistory(customerId);
       });
       if (zaloHintWrap) S.fetchLastSuccessfulZaloSend(contract.id).then((row) => {
         if (!row || !zaloHintWrap.isConnected) return;

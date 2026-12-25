@@ -1018,9 +1018,10 @@ function openLogMessage(it, { inContract = false } = {}) {
   });
 }
 
-// Lịch sử gửi OA của một hợp đồng, mở từ dòng "Đã gửi … ngày …" trong cửa sổ hợp đồng (docs mục 10.229).
-export function openContractSendHistory(contract) {
-  oaLog('oa-view', 'Lịch sử gửi', `mở **Lịch sử gửi tin** của hợp đồng **${trailText(contract.code)}**`);
+// Lịch sử gửi OA của khách hàng, mở từ dòng "Đã gửi … ngày …" trong cửa sổ hợp đồng (docs mục 10.230).
+export function openCustomerSendHistory(customerId) {
+  const name = S.getCustomer(customerId)?.name || '';
+  oaLog('oa-view', 'Lịch sử gửi', `mở **Lịch sử gửi tin** của khách **${trailText(name)}**`);
   openModal({
     title: 'Lịch sử gửi tin OA',
     sheetClass: 'sheet-zm',
@@ -1035,8 +1036,8 @@ export function openContractSendHistory(contract) {
       box.addEventListener('keydown', (e) => {
         if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('is-link')) { e.preventDefault(); openRow(e.target); }
       });
-      S.fetchContractZaloSendLog(contract.id).then((logs) => {
-        const items = buildLogItems(logs);
+      S.fetchCustomerZaloSendLog(customerId).then((logs) => {
+        const items = buildLogItems(logs.filter((l) => S.isZaloLogVisible(l)));
         byId = new Map(items.map((x) => [String(x.id), x]));
         let day = '';
         const rows = items.map((it) => {
@@ -1045,7 +1046,7 @@ export function openContractSendHistory(contract) {
           day = date;
           return head + logRowHtml(it);
         }).join('');
-        box.innerHTML = `<p class="text-sm text-muted mb-8">HĐTD ${escapeHtml(contract.code)} · ${items.length} lần gửi${items.length ? ' · bấm vào từng lần để xem nội dung' : ''}</p>${rows}`;
+        box.innerHTML = `<p class="text-sm text-muted mb-8">${escapeHtml(name)} · ${items.length} lần gửi${items.length ? ' · bấm vào từng lần để xem nội dung' : ''}</p>${rows}`;
       }, (err) => { box.innerHTML = `<div class="zm-none">${icon('info', 'icon-sm')}<span>${escapeHtml(err.message)}</span></div>`; });
     },
   });
