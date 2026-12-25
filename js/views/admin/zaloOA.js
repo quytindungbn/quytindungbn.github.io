@@ -995,10 +995,10 @@ function logMessageBodyHtml(it) {
     </div>`;
 }
 
-function openLogMessage(it) {
+function openLogMessage(it, { inContract = false } = {}) {
   const { customer, contract } = it;
   const customerId = customer ? customer.id : (contract ? contract.customerId : '');
-  const canOpen = !!(contract || customerId);
+  const canOpen = !inContract && !!(contract || customerId);
   oaLog('oa-open', 'Lịch sử gửi', `mở **Nội dung tin đã gửi**${contract ? ` của hợp đồng **${trailText(contract.code)}**` : ''}`);
   return openModal({
     title: 'Nội dung tin đã gửi',
@@ -1014,6 +1014,39 @@ function openLogMessage(it) {
         else if (S.getCustomer(customerId)) openCustomerDetail(customerId, { readOnly: false, context: 'customer' });
         else toast('Không tìm thấy hợp đồng này (có thể đã bị xóa).', 'error');
       });
+    },
+  });
+}
+
+// Lịch sử gửi OA của một hợp đồng, mở từ dòng "Đã gửi … ngày …" trong cửa sổ hợp đồng (docs mục 10.229).
+export function openContractSendHistory(contract) {
+  oaLog('oa-view', 'Lịch sử gửi', `mở **Lịch sử gửi tin** của hợp đồng **${trailText(contract.code)}**`);
+  openModal({
+    title: 'Lịch sử gửi tin OA',
+    sheetClass: 'sheet-zm',
+    bodyHtml: '<div data-ct-log><p class="text-sm text-muted">Đang tải lịch sử gửi...</p></div>',
+    footHtml: '<button class="btn btn-primary btn-block" data-close-zm>Đóng</button>',
+    onMount(sheet, close) {
+      sheet.querySelector('[data-close-zm]').addEventListener('click', close);
+      const box = sheet.querySelector('[data-ct-log]');
+      let byId = new Map();
+      const openRow = (row) => { const it = row && byId.get(row.dataset.log); if (it) openLogMessage(it, { inContract: true }); };
+      box.addEventListener('click', (e) => openRow(e.target.closest('.lg-row.is-link')));
+      box.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('is-link')) { e.preventDefault(); openRow(e.target); }
+      });
+      S.fetchContractZaloSendLog(contract.id).then((logs) => {
+        const items = buildLogItems(logs);
+        byId = new Map(items.map((x) => [String(x.id), x]));
+        let day = '';
+        const rows = items.map((it) => {
+          const date = formatDate(vnWall(it.time));
+          const head = date === day ? '' : `<div class="oa-day lg-day"><span>${date}</span></div>`;
+          day = date;
+          return head + logRowHtml(it);
+        }).join('');
+        box.innerHTML = `<p class="text-sm text-muted mb-8">HĐTD ${escapeHtml(contract.code)} · ${items.length} lần gửi${items.length ? ' · bấm vào từng lần để xem nội dung' : ''}</p>${rows}`;
+      }, (err) => { box.innerHTML = `<div class="zm-none">${icon('info', 'icon-sm')}<span>${escapeHtml(err.message)}</span></div>`; });
     },
   });
 }

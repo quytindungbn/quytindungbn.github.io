@@ -273,7 +273,23 @@ test('mã nguồn màn hình hợp đồng: nút gửi chỉ tắt khi bị ch�
   assert.ok(customersSrc.includes("${!oa.inZaloList || oa.blocked || manualOaSending.has(ct.id) ? 'disabled' : ''}"));
   assert.equal((customersSrc.match(/!st\.inZaloList \|\| st\.blocked/g) || []).length, 2);
   assert.ok(!/cooldownDaysLeft > 0 \? 'disabled'|CooldownDaysLeft > 0 \? 'disabled'|\|\| st\.cooldownDaysLeft > 0/.test(customersSrc), 'không còn tắt nút theo số ngày còn lại');
-  assert.match(customersSrc, /if \(zaloCooldownDaysLeft > 0\) \{\s*return `<div class="field-hint text-danger">/, 'cảnh báo đỏ giữ nguyên');
-  assert.ok(customersSrc.includes("(còn <strong style=\"white-space:nowrap\">${zaloCooldownDaysLeft} ngày</strong> gửi lại được)</div>`;"), 'lời cảnh báo: Đã gửi bằng tay ngày …, (còn N ngày gửi lại được)');
+  assert.match(customersSrc, /if \(zaloCooldownDaysLeft > 0\) \{\s*return link\(' text-danger', /, 'cảnh báo đỏ giữ nguyên');
+  assert.ok(customersSrc.includes("(còn <strong style=\"white-space:nowrap\">${zaloCooldownDaysLeft} ngày</strong> gửi lại được)`);"), 'lời cảnh báo: Đã gửi bằng tay ngày …, (còn N ngày gửi lại được)');
   assert.ok(!customersSrc.includes('mới gửi lại được (giới hạn 5 ngày/lần)') && !customersSrc.includes('gần nhất ngày <strong>'), 'bỏ lời cũ');
+});
+
+test('bấm dòng "Đã gửi … ngày …" mở lịch sử gửi OA của đúng hợp đồng', () => {
+  const from = customersSrc.indexOf('function zaloHintHtml');
+  const src = customersSrc.slice(from, customersSrc.indexOf('function zaloAutoStatusHtml'));
+  const hint = new Function('icon', 'formatDate', 'vnWall', `${src}\nreturn zaloHintHtml;`)(() => '', () => '21/12/2026', (x) => x);
+  for (const days of [1, 0]) {
+    const out = hint(true, days, { sentAt: '2026-12-21T01:00:00Z', triggeredBy: 'manual' });
+    assert.match(out, /^<button type="button" class="field-hint zalo-history-link[^"]*" data-zalo-history/);
+    assert.match(out, /Đã gửi bằng tay ngày <strong>21\/12\/2026<\/strong>/);
+  }
+  assert.doesNotMatch(hint(false, 0, null), /data-zalo-history/, 'chưa có trong Danh sách OA thì không phải nút');
+  assert.equal(hint(true, 0, null), '', 'chưa gửi lần nào thì không có dòng');
+  assert.match(customersSrc, /closest\('\[data-zalo-history\]'\)\) openContractSendHistory\(contract\);/);
+  const state = readFileSync(new URL('../js/state.js', import.meta.url), 'utf8');
+  assert.match(state, /fetchContractZaloSendLog[\s\S]{0,300}\.eq\('contract_id', contractId\)[\s\S]{0,200}keepInMyTerritory/, 'chỉ hợp đồng đó, đúng địa bàn được xem');
 });

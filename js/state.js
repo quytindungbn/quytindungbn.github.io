@@ -1258,6 +1258,14 @@ export async function fetchOlderZaloSendLog({ before, limit = 500 }) {
   return { rows: keepInMyTerritory(all), hasMore: all.length >= limit };
 }
 
+// Toàn bộ lần gửi (cả lỗi) của một hợp đồng, mới nhất trước.
+export async function fetchContractZaloSendLog(contractId) {
+  const sb = getSupabaseClient(getSession()?.sbToken);
+  const { data, error } = await sb.from('zalo_send_log').select('*').eq('contract_id', contractId).order('sent_at', { ascending: false }).limit(200);
+  if (error) throw new Error('Không tải được lịch sử gửi tin, thử lại sau.');
+  return keepInMyTerritory((data || []).map(mapZaloSendLogRow));
+}
+
 export function lastSuccessfulZaloSend(contractId) {
   const rows = (state.zaloSendLog || []).filter((l) => l.contractId === contractId && l.status === 'success');
   const known = lastSendFromServer.get(contractId);

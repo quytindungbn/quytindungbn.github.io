@@ -56,7 +56,7 @@ test('không có dữ liệu hoặc dữ liệu sai kiểu thì không dựng đ
 test('web: dòng lịch sử mở cửa sổ nội dung tin (có nút Xem hợp đồng); trạng thái đọc cột template_data; SQL thêm cột', () => {
   const view = read('../js/views/admin/zaloOA.js');
   assert.ok(view.includes('data-log="${escapeHtml(String(it.id))}"'));
-  assert.ok(view.includes('function openLogMessage(it)') && view.includes("title: 'Nội dung tin đã gửi'"));
+  assert.ok(view.includes('function openLogMessage(it,') && view.includes("title: 'Nội dung tin đã gửi'"));
   assert.ok(view.includes('openLogMessage(it)') && view.includes('data-zm-open'));
   assert.ok(view.includes("icon('chevronRight', 'icon-sm')"), 'dòng có mũi tên báo bấm được');
   assert.ok(view.includes('Tin này gửi trước khi hệ thống lưu nội dung') && view.includes('chưa có mẫu tin Zalo'));

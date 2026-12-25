@@ -4763,6 +4763,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - "Kế hoạch (▲24,5%)" thay cho "(24,5%: 9,84 tỷ)" ở mục 10.227, để hàng không bị thu chữ. Chỉ sửa web.
 
+### 10.229 Bấm dòng "Đã gửi … ngày …" để xem lịch sử gửi OA (1.0.144)
+
+- Trong cửa sổ hợp đồng, bấm dòng đó mở "Lịch sử gửi tin OA" của riêng hợp đồng (tối đa 200 lần gần nhất, cả lần lỗi); bấm từng lần để xem nội dung tin. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
