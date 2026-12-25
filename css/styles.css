@@ -4003,4 +4003,8 @@ button.cw-btn { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 /* Dòng "Đã gửi … ngày …" bấm được để xem lịch sử (docs mục 10.229) */
 .field-hint.zalo-history-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 0; border: 0; background: none; text-align: left; font-family: inherit; cursor: pointer; }
 .zalo-history-go { display: flex; flex: none; }
+/* Lịch sử gửi OA của một khách: trên máy tính rộng như trang Lịch sử gửi, không phải kéo ngang */
+.sheet-oa-hist .oa-hist-wait { min-height: 46vh; }
+@media (min-width: 760px) { .modal-sheet.sheet-oa-hist { width: min(1100px, calc(100vw - 40px)); max-width: none; } }
+@media (max-width: 759px) { .sheet-oa-hist .lg-day em { display: none; } }
 .zalo-history-link:hover > span, .zalo-history-link:focus-visible > span { text-decoration: underline; }

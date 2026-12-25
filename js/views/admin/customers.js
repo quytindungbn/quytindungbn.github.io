@@ -2159,19 +2159,32 @@ export function openContractView(customerId, contract, { readOnly = false, reope
       }
       if (oaSlot) bindOaSlot();
 
+      // Tải sẵn lịch sử khi dòng này hiện ra, bấm vào là có ngay (docs mục 10.231).
+      let historyReady = null;
+      function loadHistory() {
+        if (!historyReady && zaloHintWrap?.querySelector('[data-zalo-history]')) {
+          historyReady = S.fetchCustomerZaloSendLog(customerId);
+          historyReady.catch(() => { historyReady = null; });
+        }
+        return historyReady;
+      }
+      loadHistory();
       if (zaloHintWrap) zaloHintWrap.addEventListener('click', (e) => {
-        if (e.target.closest('[data-zalo-history]')) openCustomerSendHistory(customerId);
+        if (e.target.closest('[data-zalo-history]')) openCustomerSendHistory(customerId, loadHistory());
       });
       if (zaloHintWrap) S.fetchLastSuccessfulZaloSend(contract.id).then((row) => {
         if (!row || !zaloHintWrap.isConnected) return;
         const st = manualOaState(contract);
         zaloHintWrap.innerHTML = zaloHintHtml(st.inZaloList, st.cooldownDaysLeft, st.lastZaloSend);
+        loadHistory();
         const btn = sheet.querySelector('#btn-zalo-manual-ct');
         if (btn && !manualOaSending.has(contract.id)) btn.disabled = !st.inZaloList || st.blocked;
       });
 
       if (zaloManualBtn) zaloManualBtn.addEventListener('click', () => sendManualOa(contract.id, zaloManualBtn, (sentAt) => {
         if (zaloHintWrap) zaloHintWrap.innerHTML = zaloHintHtml(true, 5, { sentAt, triggeredBy: 'manual' });
+        historyReady = null;
+        loadHistory();
       }, oaAsOf));
       const delBtn = sheet.querySelector('#del-contract');
       if (delBtn) delBtn.addEventListener('click', () => {

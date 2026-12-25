@@ -289,7 +289,7 @@ test('bấm dòng "Đã gửi … ngày …" mở lịch sử gửi OA của kh�
   }
   assert.doesNotMatch(hint(false, 0, null), /data-zalo-history/, 'chưa có trong Danh sách OA thì không phải nút');
   assert.equal(hint(true, 0, null), '', 'chưa gửi lần nào thì không có dòng');
-  assert.match(customersSrc, /closest\('\[data-zalo-history\]'\)\) openCustomerSendHistory\(customerId\);/);
+  assert.match(customersSrc, /closest\('\[data-zalo-history\]'\)\) openCustomerSendHistory\(customerId, loadHistory\(\)\);/);
   const state = readFileSync(new URL('../js/state.js', import.meta.url), 'utf8');
   assert.match(state, /fetchCustomerZaloSendLog[\s\S]{0,300}\.eq\('customer_id', customerId\)[\s\S]{0,200}keepInMyTerritory/, 'mọi hợp đồng của khách đó, đúng địa bàn được xem');
 });

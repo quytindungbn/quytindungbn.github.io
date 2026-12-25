@@ -4771,6 +4771,11 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - Thay mục 10.229: bấm dòng "Đã gửi … ngày …" ra mọi lần gửi cho khách hàng đó (mọi hợp đồng, cả lần lỗi, tối đa 200 lần gần nhất). Chỉ sửa web.
 
+### 10.231 Cửa sổ lịch sử gửi của khách: rộng trên máy tính, mở không giật (1.0.146)
+
+- Máy tính (từ 760px): cửa sổ rộng tối đa 1100px, cùng bố cục với trang Lịch sử gửi; trước đây dùng cửa sổ 400px nên chữ bị dồn và phải kéo ngang. Dòng đầu mỗi ngày có số lần gửi, người nhận, thành công, lỗi (điện thoại giữ như cũ).
+- Lịch sử được tải sẵn khi mở hợp đồng (chỉ khi có dòng "Đã gửi …"), tải lại sau khi gửi tay. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

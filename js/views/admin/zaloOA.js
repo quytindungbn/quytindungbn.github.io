@@ -1018,14 +1018,20 @@ function openLogMessage(it, { inContract = false } = {}) {
   });
 }
 
+// Dòng đầu mỗi ngày: số lần gửi, người nhận, thành công, lỗi.
+function dayHeadHtml(label, items) {
+  const sent = items.flatMap((x) => x.recips.map((r) => r.l)), ok = sent.filter((l) => l.status === 'success').length, bad = sent.length - ok, people = countReached(sent);
+  return `<div class="oa-day lg-day"><span>${label}</span><em>${items.length} lần gửi<i class="lg-dc is-zero">${people} người nhận</i><i class="lg-dc ${ok ? 'is-ok' : 'is-zero'}">${ok} thành công</i><i class="lg-dc ${bad ? 'is-err' : 'is-zero'}">${bad} lỗi</i></em></div>`;
+}
+
 // Lịch sử gửi OA của khách hàng, mở từ dòng "Đã gửi … ngày …" trong cửa sổ hợp đồng (docs mục 10.230).
-export function openCustomerSendHistory(customerId) {
+export function openCustomerSendHistory(customerId, ready) {
   const name = S.getCustomer(customerId)?.name || '';
   oaLog('oa-view', 'Lịch sử gửi', `mở **Lịch sử gửi tin** của khách **${trailText(name)}**`);
   openModal({
     title: 'Lịch sử gửi tin OA',
-    sheetClass: 'sheet-zm',
-    bodyHtml: '<div data-ct-log><p class="text-sm text-muted">Đang tải lịch sử gửi...</p></div>',
+    sheetClass: 'sheet-oa-hist',
+    bodyHtml: '<div data-ct-log><p class="text-sm text-muted oa-hist-wait">Đang tải lịch sử gửi...</p></div>',
     footHtml: '<button class="btn btn-primary btn-block" data-close-zm>Đóng</button>',
     onMount(sheet, close) {
       sheet.querySelector('[data-close-zm]').addEventListener('click', close);
@@ -1036,16 +1042,16 @@ export function openCustomerSendHistory(customerId) {
       box.addEventListener('keydown', (e) => {
         if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('is-link')) { e.preventDefault(); openRow(e.target); }
       });
-      S.fetchCustomerZaloSendLog(customerId).then((logs) => {
+      (ready || S.fetchCustomerZaloSendLog(customerId)).then((logs) => {
         const items = buildLogItems(logs.filter((l) => S.isZaloLogVisible(l)));
         byId = new Map(items.map((x) => [String(x.id), x]));
-        let day = '';
-        const rows = items.map((it) => {
+        const days = [];
+        for (const it of items) {
           const date = formatDate(vnWall(it.time));
-          const head = date === day ? '' : `<div class="oa-day lg-day"><span>${date}</span></div>`;
-          day = date;
-          return head + logRowHtml(it);
-        }).join('');
+          if (days[days.length - 1]?.date !== date) days.push({ date, items: [] });
+          days[days.length - 1].items.push(it);
+        }
+        const rows = days.map((g) => dayHeadHtml(g.date, g.items) + g.items.map(logRowHtml).join('')).join('');
         box.innerHTML = `<p class="text-sm text-muted mb-8">${escapeHtml(name)} · ${items.length} lần gửi${items.length ? ' · bấm vào từng lần để xem nội dung' : ''}</p>${rows}`;
       }, (err) => { box.innerHTML = `<div class="zm-none">${icon('info', 'icon-sm')}<span>${escapeHtml(err.message)}</span></div>`; });
     },
@@ -1135,7 +1141,7 @@ function drawLogTab(slot) {
       <div class="card card-pad mb-16 lg-card">
       <div class="oa-sec-h"><h2>Lịch sử gửi tin</h2></div>
       <div class="text-sm text-muted mb-8">${rows.length} lần gửi${hasFilter ? ' (đã lọc)' : ''}${fromMs === null ? (logViewFrom === null ? ' trong 1 tháng gần nhất' : (logCoveredFrom === -Infinity && viewFromMs <= 0 ? ' (toàn bộ lịch sử)' : ` từ ${formatDate(new Date(viewFromMs))} đến nay`)) : ''} · <b style="color:var(--success)">${successCount} thành công</b> · <b style="color:var(--danger)">${errorCount} lỗi</b></div>
-      ${rows.length ? days.map((g) => { const sent = g.items.flatMap((x) => x.recips.map((r) => r.l)), ok = sent.filter((l) => l.status === 'success').length, bad = sent.length - ok, people = countReached(sent); return `<div class="oa-day lg-day"><span>${dayLabel(g)}</span><em>${g.items.length} lần gửi<i class="lg-dc is-zero">${people} người nhận</i><i class="lg-dc ${ok ? 'is-ok' : 'is-zero'}">${ok} thành công</i><i class="lg-dc ${bad ? 'is-err' : 'is-zero'}">${bad} lỗi</i></em></div>${g.items.map(logRowHtml).join('')}`; }).join('')
+      ${rows.length ? days.map((g) => dayHeadHtml(dayLabel(g), g.items) + g.items.map(logRowHtml).join('')).join('')
         : emptyState({ iconName: 'message', title: 'Không có lần gửi nào phù hợp', message: hasFilter ? 'Thử bỏ bớt từ khóa, bộ lọc trạng thái hoặc thời gian.' : 'Log sẽ hiện ở đây sau khi hệ thống gửi tin Zalo (tự động hoặc gửi tay).' })}
       ${moreHtml}
       </div>
