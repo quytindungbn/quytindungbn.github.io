@@ -684,7 +684,7 @@ async function loadCustomerSessionData(customerId, token) {
     return false;
   }
   state.customers = custRes.data ? [mapCustomerRow(custRes.data)] : [];
-  state.contracts = contractRes.data.map(mapContractRow);
+  state.contracts = reloadContracts(contractRes.data);
   if (queryOk(requestRes)) state.requests = requestRes.data.map(mapRequestRow);
   if (chatUnreadRes && !chatUnreadRes.error) state.chatUnreadCount = chatUnreadRes.count || 0;
   applyRateRows(rateRes);
@@ -730,6 +730,15 @@ function mapCustomerRow(row) {
     createdAt: row.created_at,
   };
 }
+// Cập nhật vào đúng đối tượng cũ: cửa sổ hợp đồng đang mở vẫn là bản mới nhất, ô tích không mất (docs mục 10.232).
+function reloadContracts(rows) {
+  const old = new Map((state.contracts || []).map((ct) => [ct.id, ct]));
+  return rows.map((row) => {
+    const next = mapContractRow(row), cur = old.get(next.id);
+    return cur ? Object.assign(cur, next, { noOverdueInterest: cur.noOverdueInterest === true }) : next;
+  });
+}
+
 function mapContractRow(row) {
   return {
     id: row.id, customerId: row.customer_id, code: row.code,
@@ -1882,7 +1891,7 @@ async function loadAdminSessionData(token, { snapshots = true } = {}) {
   }
   state.admins = adminRes.data.map(mapAdminRow);
   state.customers = customerRes.data.map(mapCustomerRow);
-  state.contracts = contractRes.data.map(mapContractRow);
+  state.contracts = reloadContracts(contractRes.data);
   if (queryOk(requestRes)) state.requests = requestRes.data.map(mapRequestRow);
   if (queryOk(snapshotRes)) { state.monthlySnapshots = snapshotRes.data.map(mapMonthlySnapshotRow); snapshotsLoadedAt = Date.now(); }
 
