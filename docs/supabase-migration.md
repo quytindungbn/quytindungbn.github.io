@@ -4793,7 +4793,7 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 ### 10.235 Mở hồ sơ không mất Nhắc việc đến hạn; thanh đề danh sách sát mép trên (1.0.150)
 
 - "Mở hồ sơ" mở đè lên cửa sổ nhắc việc; đóng hồ sơ thì danh sách còn đó và vẽ lại theo số liệu mới (`openModal` có thêm `onReveal`).
-- Cửa sổ danh sách hợp đồng quá hạn / gần đến hạn: thanh đề bảng trước đây dừng cách mép trên 16px nên danh sách lọt qua khe; nay dính sát, góc vuông. Chỉ sửa web.
+- Cửa sổ danh sách hợp đồng quá hạn / gần đến hạn: thanh đề bảng trước đây dừng cách mép trên 16px nên danh sách lọt qua khe; nay dính sát, vẫn bo góc như cũ (1.0.151: nền trắng phía sau che hai góc). Chỉ sửa web.
 
 ---
 

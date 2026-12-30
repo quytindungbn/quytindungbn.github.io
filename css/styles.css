@@ -845,12 +845,13 @@ svg { display: block; }
 .more-sheet .modal-foot { border-top: 0; background: #f4f8f6; }
 .modal-sheet.attention-ledger-sheet { width: min(1200px, calc(100vw - 40px)); max-width: none; }
 .attention-ledger-sheet .customer-ledger-heading { top: 0; }
-/* Thanh đề dính sát mép trên, góc vuông, danh sách không lọt lên trên (docs mục 10.235). */
+/* Thanh đề dính sát mép trên, giữ góc bo, nền trắng phía sau che hai góc (docs mục 10.235). */
 @media (min-width: 961px) {
   .attention-ledger-sheet:not(.nt-scope) .modal-body { padding-top: 0; }
   .attention-ledger-sheet:not(.nt-scope) .customer-list-summary { margin-top: 18px; }
-  .attention-ledger-sheet .customer-ledger-wrap { border-radius: 0 0 16px 16px; }
-  .attention-ledger-sheet .customer-ledger-heading { border-radius: 0; }
+  .attention-ledger-sheet .customer-ledger-heading { border-radius: 0; background: #fff; }
+  .attention-ledger-sheet .customer-ledger-heading::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 15px 15px 0 0; background: #0c4a3f; }
+  .attention-ledger-sheet .customer-ledger-columns { background: transparent; }
 }
 @media (max-width: 639px) {
   .modal-sheet.attention-ledger-sheet { width: 100%; }
