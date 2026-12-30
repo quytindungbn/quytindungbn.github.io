@@ -2832,10 +2832,9 @@ button.cdo-ck.need:disabled { cursor: not-allowed; }
 .nv-a { grid-area: a; text-align: right; }
 .nv-a b { display: block; font: 700 14.5px/1.2 var(--lux-sans, system-ui, sans-serif); color: var(--cd-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nv-a span { display: block; margin-top: 3px; font: 600 9.5px/1 var(--lux-sans, system-ui, sans-serif); letter-spacing: .14em; text-transform: uppercase; color: var(--cd-gold); }
-.nv-b { grid-area: b; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed #e6ecf0; }
-.nv-w { display: flex; align-items: center; gap: 8px; min-width: 0; font: 600 12.5px/1.25 var(--lux-sans, system-ui, sans-serif); color: var(--cd-ink); }
-.nv-w i { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font: 700 9px/1 var(--lux-sans, system-ui, sans-serif); font-style: normal; }
-.nv-w small { display: block; margin-top: 2px; font: 500 11px/1.2 var(--lux-sans, system-ui, sans-serif); color: var(--cd-mut); }
+.nv-b { grid-area: b; display: flex; justify-content: flex-end; }
+/* Đủ rộng thì nút nằm cùng hàng với nội dung (docs mục 10.234). */
+@media (min-width: 760px) { .nv-r { grid-template-columns: 42px minmax(0, 1fr) auto auto; grid-template-areas: "d m a b"; align-items: center; column-gap: 14px; } }
 
 .nt-form { display: flex; flex-direction: column; gap: 16px; }
 .nt-cust { display: flex; align-items: center; gap: 11px; padding: 8px 12px 8px 8px; border: 1px solid var(--cd-line); border-radius: 12px; background: #f7faf8; }

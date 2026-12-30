@@ -260,7 +260,7 @@ function dueRowHtml(note, today, ui) {
     ${tileHtml(note)}
     <div class="nv-m"><div class="nv-n">${escapeHtml(note.text)}<span class="nt-pill">${pillLabel(note, today)}</span></div>${chips}</div>
     <div class="nv-a">${note.amount ? `<b>${formatVND(note.amount)}</b><span>${note.kind === 'monthly' ? 'Cần thu' : 'Hẹn trả'}</span>` : ''}</div>
-    <div class="nv-b"><div class="nv-w"><i style="background:${colorFor(note.createdByName || '?')}">${escapeHtml(initials(note.createdByName))}</i><div>${escapeHtml(note.createdByName || 'Quản trị viên')}<small>tạo ${formatVnDate(isoOf(vnWall(note.createdAt)))}</small></div></div>${actionsHtml(note, ui)}</div>
+    <div class="nv-b">${actionsHtml(note, ui)}</div>
   </div>`;
 }
 
@@ -412,6 +412,7 @@ export function openNoteForm({ customerId, note = null, onSaved, onDeleted }) {
       <div id="nf-when">${whenHtml(f, today)}</div>
       <div id="nf-oa-wrap">${oaBlockHtml(f)}</div>
       <div class="nt-f"><span class="nt-lb">Ai thấy ghi chú</span><div class="nt-who" id="nf-who">${whoHtml()}</div></div>
+      ${note?.createdAt ? byHtml(note.createdByName, `${note.createdByName || 'Quản trị viên'} · tạo ${formatVnDate(isoOf(vnWall(note.createdAt)))}`) : ''}
       <p class="nt-err" id="nf-err" hidden></p>
     </form>`,
     footHtml: `<div class="nt-foot">${note ? `<button type="button" class="nt-del" id="nf-del" aria-label="Xóa ghi chú">${ic('trash')}</button>` : ''}<button type="button" class="nt-cancel" id="nf-cancel">Hủy</button><button type="button" class="nt-save" id="nf-save">Lưu ghi chú</button></div>`,

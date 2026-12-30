@@ -4785,6 +4785,11 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 
 - Khung viền xanh đậm, đầu khung nền xanh đậm chữ trắng, các khung cách nhau 22px; bỏ ô con quanh từng việc (nhiều việc của một khách ngăn bằng gạch đứt). Nội dung và nút giữ nguyên. Chỉ sửa giao diện.
 
+### 10.234 Nhắc việc đến hạn: nút lên cùng hàng, người tạo chuyển vào Sửa (1.0.149)
+
+- Danh sách bỏ dòng "người tạo"; từ 760px các nút Đã xử lý / Hoãn / Sửa nằm cùng hàng với nội dung (điện thoại: nút ở hàng dưới, rộng hết khung).
+- Màn hình "Sửa ghi chú" hiện ai tạo và ngày tạo. Chỉ sửa giao diện.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,
