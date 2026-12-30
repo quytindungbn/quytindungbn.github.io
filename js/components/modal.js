@@ -28,8 +28,11 @@ function scheduleHistoryBack() {
   deferredCloseTimers.push(id);
 }
 
+let closingAll = false;
 export function closeAllModals() {
+  closingAll = true;
   [...openOverlays].forEach((entry) => entry.cleanupDom());
+  closingAll = false;
   openOverlays.clear();
 
   deferredCloseTimers.splice(0).forEach((id) => clearTimeout(id));
@@ -61,6 +64,9 @@ export function openModal(opts) {
     document.body.style.overflow = openOverlays.size ? document.body.style.overflow : '';
     overlay.remove();
     if (opts.onClose) opts.onClose();
+    // Cửa sổ nằm dưới vừa lộ ra lại thì được báo để vẽ lại.
+    const below = closingAll ? null : [...openOverlays].pop();
+    if (below) below.reveal();
   }
 
   function close() {
@@ -68,7 +74,7 @@ export function openModal(opts) {
     cleanupDom();
     scheduleHistoryBack();
   }
-  entry = { cleanupDom, fromBackButton: cleanupDom, close };
+  entry = { cleanupDom, fromBackButton: cleanupDom, close, reveal: () => opts.onReveal && opts.onReveal() };
   openOverlays.add(entry);
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) close();

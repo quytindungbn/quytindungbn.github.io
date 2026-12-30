@@ -288,12 +288,14 @@ function dueBodyHtml(ui) {
 export function openDueNotesModal({ onOpenCustomer, onChange } = {}) {
   const ui = { snoozeId: null, snoozeDays: SNOOZE_DEFAULT };
   let busy = false;
+  let onBack = () => {};
   S.logUiAction('note-open', `Xem **Nhắc việc đến hạn** (${S.listDueNotes().length} việc)`);
   openModal({
     title: `Nhắc việc đến hạn (${S.listDueNotes().length})`,
     sheetClass: 'attention-ledger-sheet nt-scope',
     bodyHtml: dueBodyHtml(ui),
-    onMount(sheet, closeFn) {
+    onReveal: () => onBack(),
+    onMount(sheet) {
       const body = sheet.querySelector('.modal-body');
       const title = sheet.querySelector('.modal-head h3');
       const draw = () => { body.innerHTML = dueBodyHtml(ui); if (title) title.textContent = `Nhắc việc đến hạn (${S.listDueNotes().length})`; };
@@ -310,6 +312,7 @@ export function openDueNotesModal({ onOpenCustomer, onChange } = {}) {
         draw();
         if (onChange) onChange();
       };
+      onBack = () => { draw(); if (onChange) onChange(); };
       body.addEventListener('input', (e) => onSnoozeInput(body, ui, e));
       body.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && e.target.matches('[data-nt-snz-input]')) { e.preventDefault(); body.querySelector('[data-nt-snz-ok]')?.click(); }
@@ -319,7 +322,7 @@ export function openDueNotesModal({ onOpenCustomer, onChange } = {}) {
         const call = t.closest('[data-nt-call]');
         if (call) { const c = S.getCustomer(call.dataset.ntCall); if (c) S.logCall(c.id, c.phone); return; }
         const open = t.closest('[data-nt-open]');
-        if (open) { closeFn(); if (onOpenCustomer) onOpenCustomer(open.dataset.ntOpen); return; }
+        if (open) { if (onOpenCustomer) onOpenCustomer(open.dataset.ntOpen); return; }
         const done = t.closest('[data-nt-done]');
         if (done) { run(S.completeNote(done.dataset.ntDone), 'Đã ghi nhận hoàn thành.'); return; }
         const stp = t.closest('[data-nt-snz-step]');

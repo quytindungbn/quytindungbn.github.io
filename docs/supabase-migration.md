@@ -4790,6 +4790,11 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 - Danh sách bỏ dòng "người tạo"; từ 760px các nút Đã xử lý / Hoãn / Sửa nằm cùng hàng với nội dung (điện thoại: nút ở hàng dưới, rộng hết khung).
 - Màn hình "Sửa ghi chú" hiện ai tạo và ngày tạo. Chỉ sửa giao diện.
 
+### 10.235 Mở hồ sơ không mất Nhắc việc đến hạn; thanh đề danh sách sát mép trên (1.0.150)
+
+- "Mở hồ sơ" mở đè lên cửa sổ nhắc việc; đóng hồ sơ thì danh sách còn đó và vẽ lại theo số liệu mới (`openModal` có thêm `onReveal`).
+- Cửa sổ danh sách hợp đồng quá hạn / gần đến hạn: thanh đề bảng trước đây dừng cách mép trên 16px nên danh sách lọt qua khe; nay dính sát, góc vuông. Chỉ sửa web.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

@@ -23,7 +23,7 @@ test('Nút mở hồ sơ hợp lệ: bên trong chỉ có thẻ span/b/small (kh
 test('Giữ nút "Mở hồ sơ ›" ở máy tính; cùng một cách bắt sự kiện mở hồ sơ cho cả hai nút', () => {
   assert.ok(body.includes('<button type="button" class="nz-open" data-nt-open="${g.c.id}">Mở hồ sơ ›</button>'));
   assert.equal(src.split("t.closest('[data-nt-open]')").length - 1, 1);
-  assert.ok(src.includes("if (open) { closeFn(); if (onOpenCustomer) onOpenCustomer(open.dataset.ntOpen); return; }"));
+  assert.ok(src.includes("if (open) { if (onOpenCustomer) onOpenCustomer(open.dataset.ntOpen); return; }"));
 });
 
 test('Kiểu nút: con trỏ bàn tay, chiếm hết chỗ còn lại và co được (địa chỉ dài vẫn cắt …), rê chuột có nền nhạt + tên chuyển vàng; điện thoại KHÔNG bị ẩn', () => {
