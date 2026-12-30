@@ -4781,6 +4781,10 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 - Nguyên nhân: app tự tải lại dữ liệu (chuyển sang app khác rồi quay lại) và tạo đối tượng hợp đồng mới, trong khi cửa sổ đang mở vẫn giữ đối tượng cũ. Cờ được đặt vào bản mới còn màn hình tính theo bản cũ.
 - Sửa: khi tải lại, cập nhật vào đúng đối tượng cũ. Cùng lỗi này làm lưu kỳ điều chỉnh lãi trong cửa sổ đang mở không hiện ngay. Chỉ sửa web.
 
+### 10.233 Nhắc việc đến hạn: mỗi khách một khung đậm (1.0.148)
+
+- Khung viền xanh đậm, đầu khung nền xanh đậm chữ trắng, các khung cách nhau 22px; bỏ ô con quanh từng việc (nhiều việc của một khách ngăn bằng gạch đứt). Nội dung và nút giữ nguyên. Chỉ sửa giao diện.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

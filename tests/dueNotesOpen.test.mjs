@@ -29,8 +29,8 @@ test('Giữ nút "Mở hồ sơ ›" ở máy tính; cùng một cách bắt s�
 test('Kiểu nút: con trỏ bàn tay, chiếm hết chỗ còn lại và co được (địa chỉ dài vẫn cắt …), rê chuột có nền nhạt + tên chuyển vàng; điện thoại KHÔNG bị ẩn', () => {
   assert.match(rule('.nz-who'), /cursor: pointer;/);
   assert.match(rule('.nz-who'), /flex: 1; min-width: 0;/);
-  assert.match(rule('.nz-who:hover'), /background: #eef4f1;/);
-  assert.match(rule('.nz-who:hover .nz-gt b'), /color: #8a6a22;/);
+  assert.match(rule('.nz-who:hover'), /background: rgba\(255, 255, 255, \.1\);/);
+  assert.match(rule('.nz-who:hover .nz-gt b'), /color: #f3dfa2;/);
   assert.ok(!/\.nz-who[^{]*\{[^}]*display: none/.test(css));
   assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*?\.nz-open \{ display: none; \}/);
 });
