@@ -156,7 +156,7 @@ test('thẻ ghi chú: nhãn "Zalo OA · kèm gốc" chỉ hiện khi đã tích 
   const note = { kind: 'monthly', monthlyDay: 23, contractId: 'k465', amount: 2000000, visibility: 'all', remindOn: '2026-12-23', oaPrincipal: true };
   assert.match(text(chipsHtml(note)), /HĐ 465\/26 Hàng tháng · ngày 23 Nhắc mọi nhân viên Zalo OA · kèm gốc/);
   assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, oaPrincipal: false })));
-  assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, kind: 'none' })), 'hợp đồng đã tất toán thì ghi chú thành thường, bỏ nhãn');
+  assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, kind: 'none' })), 'ghi chú thường thì không có nhãn');
   assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, amount: null })));
   assert.ok(!/Zalo OA/.test(chipsHtml({ ...note, contractId: null })));
 });

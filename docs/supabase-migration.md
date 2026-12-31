@@ -4795,6 +4795,12 @@ from pg_policies where schemaname = 'public' and tablename = 'annual_plans';
 - "Mở hồ sơ" mở đè lên cửa sổ nhắc việc; đóng hồ sơ thì danh sách còn đó và vẽ lại theo số liệu mới (`openModal` có thêm `onReveal`).
 - Cửa sổ danh sách hợp đồng quá hạn / gần đến hạn: thanh đề bảng trước đây dừng cách mép trên 16px nên danh sách lọt qua khe; nay dính sát, vẫn bo góc như cũ (1.0.151: nền trắng phía sau che hai góc). Chỉ sửa web.
 
+### 10.236 Hợp đồng đã tất toán thì không hiển thị ghi chú của hợp đồng đó nữa (1.0.152 — CẦN chạy SQL `20261231_note_hide_settled.sql`, KHÔNG cần deploy)
+
+- Ghi chú gắn một hợp đồng đã tất toán (dư nợ 0, hoặc đã bị xóa khi nhập file) không còn hiện ở thẻ "Ghi chú & nhắc việc" (cả "Đã xong") và "Nhắc việc đến hạn". Ghi chú chung cả khách hàng vẫn như cũ. Dữ liệu ghi chú không bị xóa.
+- Vì sao cần SQL: nhập file xóa hợp đồng đã tất toán, ghi chú mất liên kết (`on delete set null`) và thành ghi chú chung nên vẫn nhắc. SQL thêm cột `closed_contract_code` và 2 trigger trên `contracts`; hợp đồng có lại (hoàn tác lần nhập) thì ghi chú gắn trở lại.
+- Ghi chú đã lỡ mất liên kết từ trước: SQL chỉ nhận lại được ghi chú từng bấm Đã thu / Hoãn; số còn lại phải xóa tay.
+
 ---
 
 *Tài liệu hướng dẫn — code triển khai thật đã có trong repo này (`js/state.js`, `js/lib/`,

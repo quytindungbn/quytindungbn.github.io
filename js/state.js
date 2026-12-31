@@ -2293,6 +2293,7 @@ function mapNoteRow(row) {
     visibility: row.visibility === 'me' ? 'me' : 'all', status: row.status === 'done' ? 'done' : 'open', oaPrincipal: row.zalo_oa === true,
     createdBy: row.created_by || null, createdByName: row.created_by_name || '', createdAt: row.created_at,
     updatedAt: row.updated_at || row.created_at, doneBy: row.done_by || null, doneByName: row.done_by_name || '', doneAt: row.done_at || null,
+    closedContractCode: row.closed_contract_code || null,
   };
 }
 
@@ -2318,22 +2319,22 @@ function adminSeesCustomer(adminId, customerId) {
 
 function noteVisible(n, sessionId) { return n.visibility === 'all' || n.createdBy === sessionId; }
 
-export function noteView(n) {
-  if (n.status === 'open' && n.contractId) {
-    const ct = getContract(n.contractId);
-    if (ct && effectiveContractStatus(ct) === 'da_tat_toan') return { ...n, remindOn: null, kind: 'none', settled: true };
-  }
-  return n;
+// Ghi chú của hợp đồng đã tất toán không hiển thị nữa (docs mục 10.236).
+// closedContractCode: hợp đồng đã bị xóa khi nhập file, máy chủ đánh dấu lại trên ghi chú.
+function noteOfSettledContract(n) {
+  if (n.closedContractCode) return true;
+  const ct = n.contractId ? getContract(n.contractId) : null;
+  return !!ct && effectiveContractStatus(ct) === 'da_tat_toan';
 }
 
 export function listNotesByCustomer(customerId) {
   const sid = state.session?.id;
-  return (state.customerNotes || []).filter((n) => n.customerId === customerId && noteVisible(n, sid)).map(noteView);
+  return (state.customerNotes || []).filter((n) => n.customerId === customerId && noteVisible(n, sid) && !noteOfSettledContract(n));
 }
 
 export function listNoteLogByCustomer(customerId) {
   const sid = state.session?.id;
-  const visible = new Set((state.customerNotes || []).filter((n) => n.customerId === customerId && noteVisible(n, sid)).map((n) => n.id));
+  const visible = new Set(listNotesByCustomer(customerId).map((n) => n.id));
   return (state.customerNoteLog || []).filter((l) => l.customerId === customerId && visible.has(l.noteId)).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
@@ -2342,8 +2343,7 @@ export function listDueNotes(today = todayIso()) {
   if (!session || session.role !== 'admin') return [];
   return (state.customerNotes || [])
     .filter((n) => n.status === 'open' && noteVisible(n, session.id) && adminSeesCustomer(session.id, n.customerId))
-    .map(noteView)
-    .filter((n) => isDue(n, today));
+    .filter((n) => !noteOfSettledContract(n) && isDue(n, today));
 }
 
 export async function loadNotesForCustomer(customerId) {
@@ -2382,7 +2382,7 @@ export function loadOpenNotes({ force = false } = {}) {
       if (error) return false;
       const fresh = (data || []).map(mapNoteRow);
       const ids = new Set(fresh.map((n) => n.id));
-      const openSig = (list) => list.filter((n) => n.status === 'open').map((n) => `${n.id}|${n.remindOn}|${n.updatedAt}|${n.text}`).sort().join('\n');
+      const openSig = (list) => list.filter((n) => n.status === 'open').map((n) => `${n.id}|${n.remindOn}|${n.updatedAt}|${n.text}|${n.closedContractCode || ''}`).sort().join('\n');
       const before = openSig(state.customerNotes || []);
       state.customerNotes = (state.customerNotes || []).filter((n) => n.status === 'done' && !ids.has(n.id)).concat(fresh);
       notesRev += 1;
